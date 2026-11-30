@@ -1,0 +1,150 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-test-realm
+  namespace: mcp-platform
+data:
+  realm.json: |
+    {
+      "realm": "mcp-runtime",
+      "enabled": true,
+      "displayName": "MCP Runtime Local Test",
+      "sslRequired": "none",
+      "registrationAllowed": false,
+      "loginWithEmailAllowed": true,
+      "duplicateEmailsAllowed": false,
+      "clients": [
+        {
+          "clientId": "mcp-auth",
+          "name": "MCP Auth local test client",
+          "enabled": true,
+          "protocol": "openid-connect",
+          "publicClient": false,
+          "secret": "local-mcp-auth-client-secret",
+          "standardFlowEnabled": true,
+          "directAccessGrantsEnabled": false,
+          "serviceAccountsEnabled": false,
+          "redirectUris": [
+            "http://localhost:18080/mcp-auth/identity/callback"
+          ],
+          "webOrigins": [
+            "http://localhost:18080"
+          ],
+          "attributes": {
+            "post.logout.redirect.uris": "http://localhost:18080/*"
+          }
+        }
+      ],
+      "users": [
+        {
+          "username": "oauth-test",
+          "email": "oauth-test@local.test",
+          "firstName": "OAuth",
+          "lastName": "Tester",
+          "enabled": true,
+          "emailVerified": true,
+          "credentials": [
+            {
+              "type": "password",
+              "value": "oauth-test-password",
+              "temporary": false
+            }
+          ]
+        },
+        {
+          "username": "oauth-admin",
+          "email": "oauth-admin@local.test",
+          "firstName": "OAuth",
+          "lastName": "Admin",
+          "enabled": true,
+          "emailVerified": true,
+          "credentials": [
+            {
+              "type": "password",
+              "value": "oauth-admin-password",
+              "temporary": false
+            }
+          ]
+        }
+      ]
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  namespace: mcp-platform
+  labels: {app: keycloak, app.kubernetes.io/part-of: mcp-runtime-local-oauth-test}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: keycloak}
+  template:
+    metadata:
+      labels: {app: keycloak, app.kubernetes.io/part-of: mcp-runtime-local-oauth-test}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.8.2
+          imagePullPolicy: IfNotPresent
+          args: ["start-dev", "--import-realm"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          env:
+            - {name: KC_BOOTSTRAP_ADMIN_USERNAME, value: local-admin}
+            - {name: KC_BOOTSTRAP_ADMIN_PASSWORD, value: local-admin-password}
+            - {name: KC_HTTP_ENABLED, value: "true"}
+            - {name: KC_HTTP_RELATIVE_PATH, value: /keycloak}
+            - {name: KC_HOSTNAME, value: "http://localhost:18080/keycloak"}
+            - {name: KC_HOSTNAME_STRICT, value: "false"}
+            - {name: KC_PROXY_HEADERS, value: xforwarded}
+            - {name: KC_HEALTH_ENABLED, value: "true"}
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: management, containerPort: 9000}
+          readinessProbe:
+            httpGet: {path: /keycloak/health/ready, port: management}
+            initialDelaySeconds: 20
+            periodSeconds: 5
+            failureThreshold: 60
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "2", memory: 1Gi}
+          volumeMounts:
+            - {name: realm, mountPath: /opt/keycloak/data/import, readOnly: true}
+      volumes:
+        - name: realm
+          configMap: {name: keycloak-test-realm}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+  namespace: mcp-platform
+spec:
+  selector: {app: keycloak}
+  ports: [{name: http, port: 8080, targetPort: http}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: keycloak-local
+  namespace: mcp-platform
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  ingressClassName: traefik
+  rules:
+    - http:
+        paths:
+          - path: /keycloak
+            pathType: Prefix
+            backend:
+              service: {name: keycloak, port: {number: 8080}}
