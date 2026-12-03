@@ -44,10 +44,32 @@ Mode dispatch by changed paths:
 | `cmd/operator/**`, `cmd/mcp-runtime/**`, `internal/cli/**` | CLI smoke, generated-file drift |
 | `internal/cli/setup/**`, `pkg/k8sclient/**`, `internal/cli/manifest/**`, `internal/blueprint/**` | Setup re-run, registry pulls, ingress, rollout |
 | `services/platform-api/**`, `services/runtime-api/**`, `services/analytics-api/**`, `services/ui/**`, `services/ingest/**`, `services/processor/**`, `services/mcp-gateway/**` | Service rollout matrix, gateway sidecar refresh |
+| OAuth discovery, MCP Auth, gateway bearer validation, auth metadata, OAuth client/server config, or ingress paths used by OAuth | OAuth end-to-end flow below, plus the affected service/ingress matrix |
 | `k8s/**`, `config/**` | Manifest re-apply + rollout |
 | `docs/**` only | Skip — not an operations regression surface |
 
 Always include the **Baseline** suite below regardless of diff.
+
+### OAuth end-to-end flow
+
+Run this whenever a change can affect OAuth discovery or traffic: MCP protected-resource metadata, authorization-server discovery, issuer/resource URLs, audience validation, MCP Auth setup, gateway OAuth validation, callback/proxy routes, browser login, or TLS/Ingress paths. `oauth` token-acceptance checks with a pre-generated bearer are necessary, but do not cover an authorization-code flow.
+
+On a disposable Kind test-mode cluster with the bundled MCP Auth service enabled, verify all of the following through the public local ingress URL:
+
+- `/.well-known/oauth-protected-resource/<server>/mcp` returns 200 and names the expected authorization server and exact MCP resource URL.
+- The advertised issuer has reachable `/.well-known/oauth-authorization-server` metadata. Its `issuer`, `authorization_endpoint`, `token_endpoint`, and `jwks_uri` agree with the local route and can be fetched from the browser/client network.
+- Start authorization with a real browser context using a fresh state and PKCE S256 challenge. Complete the local sign-in/consent page, follow the registered callback, and verify state before exchanging the code.
+- Exchange the code with the matching verifier; require a valid access token with the exact resource audience. Reusing the code, changing state/verifier, omitting the bearer, or changing audience must fail.
+- Call the MCP endpoint with the issued token and confirm an allowed tool succeeds; an unauthenticated or invalid-token request must be denied and recorded. Repeat after login/session cleanup to confirm revocation behavior where the change touches sessions.
+
+Keep issuer, callback, and MCP resource URLs routable from the browser and the workload separately. Cluster-only Service IPs are valid for pod-to-pod JWKS/token calls, but must not be advertised as browser authorization endpoints. Record the exact local MCP URL, authorization URL, callback URL, kube context, and observed discovery documents in the run evidence. Never call an external provider or production endpoint from this disposable flow.
+
+If the installed fixture only serves static JWKS/token metadata and has no interactive authorization endpoint, mark browser OAuth acceptance blocked and add/enable an authorization-code test provider before claiming the flow passed.
+
+For a repeatable interactive identity-provider fixture, follow
+[`oauth-keycloak-kind.md`](oauth-keycloak-kind.md). It installs a local-only
+Keycloak realm with dummy users and connects it to the bundled MCP Auth service;
+the static OAuth fixture does not substitute for this flow.
 
 ```bash
 git diff --name-only "${BASE:-origin/main}"...HEAD
