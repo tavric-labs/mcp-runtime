@@ -388,7 +388,7 @@ func TestPlatformClientTeamAndServerRoutes(t *testing.T) {
 				}
 				return &http.Response{
 					StatusCode: http.StatusOK,
-					Body:       io.NopCloser(strings.NewReader(`{"servers":[{"name":"demo","namespace":"mcp-team-core","uid":"server-uid","authMode":"header","authHeaders":["X-API-Key"],"credentialPresence":"all","gatewayEnabled":true,"servicePort":8080,"tools":[{"name":"lookup"}],"prompts":[{"name":"summary"}],"liveInventory":{"fetchedAt":"2026-10-16T12:00:00Z","protocolVersion":"2025-06-18","tools":[{"name":"lookup","inputSchema":{"type":"object"}}],"prompts":[{"name":"summary","arguments":[{"name":"id","required":true}]}],"resources":[{"uri":"file:///readme","mimeType":"text/plain"}]},"liveInventoryError":""}]}`)),
+					Body:       io.NopCloser(strings.NewReader(`{"servers":[{"name":"demo","namespace":"mcp-team-core","uid":"server-uid","authMode":"header","authHeaders":["X-API-Key"],"credentialPresence":"all","gatewayEnabled":true,"servicePort":8080,"tools":[{"name":"lookup"}],"prompts":[{"name":"summary"}],"liveInventory":{"fetchedAt":"2026-10-16T12:00:00Z","protocolVersion":"2025-06-18","tools":[{"name":"lookup","inputSchema":{"type":"object"}}],"prompts":[{"name":"summary","arguments":[{"name":"id","required":true}]}],"resources":[{"uri":"file:///readme","mimeType":"text/plain"}],"extensions":{"io.modelcontextprotocol/skills":{"directoryRead":true}}},"liveInventoryError":""}]}`)),
 				}, nil
 			case r.Method == http.MethodGet && r.URL.Path == "/api/v1/auth/me":
 				return &http.Response{
@@ -478,6 +478,9 @@ func TestPlatformClientTeamAndServerRoutes(t *testing.T) {
 	}
 	if len(server.LiveInventory.Resources) != 1 || server.LiveInventory.Resources[0].MIMEType != "text/plain" {
 		t.Fatalf("live resource inventory was not decoded: %#v", server.LiveInventory.Resources)
+	}
+	if got := string(server.LiveInventory.Extensions["io.modelcontextprotocol/skills"]); got != `{"directoryRead":true}` {
+		t.Fatalf("live extensions were not decoded unchanged: %#v", server.LiveInventory.Extensions)
 	}
 	principal, err := client.CurrentPrincipal(context.Background())
 	if err != nil {
