@@ -37,6 +37,12 @@ out before publishing platform images. An available old replica does not
 satisfy that handoff: inspect the registry rollout if setup fails here, then
 rerun the supported setup command after correcting the failure.
 
+Reused-cluster QA cleans only its named policy, OAuth, and example fixtures.
+It does not delete team namespaces or arbitrary Pending Pods. A namespace
+prefix or Pod phase does not prove test ownership. Investigate unrelated
+readiness findings without deleting user resources; use a separate disposable
+cluster when those resources prevent an isolated acceptance run.
+
 ### Host CPU and memory
 
 Plan for the **full platform**, including Kafka, ClickHouse,
