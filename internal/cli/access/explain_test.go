@@ -48,6 +48,23 @@ func TestExplainAccessJSONIncludesDecisionAttribution(t *testing.T) {
 	}
 }
 
+func TestExplainAccessNamesExtensionForExtensionMethods(t *testing.T) {
+	file := writeExplainPolicy(t, explainTestPolicy(t, "allow"))
+	mgr := NewAccessManager(core.NewTestKubectlClient(&core.MockExecutor{}), zap.NewNop())
+	for method, want := range map[string]string{"tasks/get": "io.modelcontextprotocol/tasks", "tools/call": ""} {
+		var out bytes.Buffer
+		// The decision itself is not under test; a deny exit error is fine.
+		_ = mgr.ExplainAccess(explainOptions{Server: "workspace-assistant", Namespace: "mcp-servers-org", HumanID: "alice", Tool: "write-file", RPCMethod: method, PolicyFile: file, JSON: true}, &out)
+		var got explainOutput
+		if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+			t.Fatalf("%s: invalid JSON: %v\n%s", method, err, out.String())
+		}
+		if got.Extension != want {
+			t.Errorf("%s: extension = %q, want %q", method, got.Extension, want)
+		}
+	}
+}
+
 func TestExplainAccessDenyReturnsExitErrorAfterPrinting(t *testing.T) {
 	doc := explainTestPolicy(t, "deny")
 	file := writeExplainPolicy(t, doc)

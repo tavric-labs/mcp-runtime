@@ -363,7 +363,8 @@ HTTP discovery document, so none of the three needs gateway method handling. Ext
 `initialize` and `server/discover`) and `_meta` keys are forwarded unchanged for
 both the `initialize` and the `2026-07-28` stateless styles. A method that is
 neither core nor registered is forwarded without grant evaluation and counted as
-`other`.
+`other`. `access explain` prints the extension a method belongs to
+(`extension` in `--json`) for the registered gated methods.
 
 MCP Apps adds no gateway method. An app's `ui://` HTML is read with
 `resources/read`, so scope it with a resource rule such as

@@ -43,6 +43,22 @@ func PrimitiveMethod(method string) (kind string, targeted, ok bool) {
 	}
 }
 
+// ExtensionForMethod returns the identifier of the protocol extension that adds
+// a gated method, or "" for core and unknown methods. The gateway's extension
+// registry is checked against it so the two cannot drift.
+func ExtensionForMethod(method string) string {
+	switch method {
+	case "skills/list", "skills/get", "resources/directory/read":
+		return "io.modelcontextprotocol/skills"
+	case "tasks/get", "tasks/update", "tasks/cancel":
+		return "io.modelcontextprotocol/tasks"
+	case "events/list", "events/poll", "events/stream", "events/subscribe":
+		return "io.modelcontextprotocol/events"
+	default:
+		return ""
+	}
+}
+
 // IsPrimitiveMethod reports whether a method reads a resource, prompt or skill.
 func IsPrimitiveMethod(method string) bool {
 	_, _, ok := PrimitiveMethod(method)
