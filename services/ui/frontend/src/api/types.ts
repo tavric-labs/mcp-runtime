@@ -41,6 +41,10 @@ export type LiveInventory = {
   tools?: Array<{ name: string; description?: string }>;
   prompts?: Array<InventoryItem & { arguments?: PromptArgument[] }>;
   resources?: Array<Partial<InventoryItem> & { uri?: string; mimeType?: string }>;
+  // capabilities.extensions the server advertised, keyed by identifier
+  // (for example io.modelcontextprotocol/skills), with settings unchanged.
+  // Omitted when the server advertises none.
+  extensions?: Record<string, unknown>;
 };
 
 export type ObservabilityPrometheusQueryLink = {

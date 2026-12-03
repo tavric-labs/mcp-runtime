@@ -584,6 +584,7 @@ describe("ServersWorkspace connect config, protocol inventory, and observability
             { name: "translate", description: "Translate text" },
           ],
           resources: [{ name: "workspace-doc", uri: "file:///workspace/doc.md", mimeType: "text/markdown" }],
+          extensions: { "io.modelcontextprotocol/ui": {}, "io.modelcontextprotocol/skills": { directoryRead: true } },
         },
         runtimeStatus: {
           transport: "streamable-http",
@@ -720,6 +721,9 @@ describe("ServersWorkspace connect config, protocol inventory, and observability
     expect(selected).toHaveTextContent("category: writing");
     expect(details).toHaveTextContent("file:///workspace/doc.md");
     expect(details).toHaveTextContent("Prepare the nightly sync");
+    const extensions = await screen.findByTestId("server-detail-extensions");
+    expect(extensions).toHaveTextContent("io.modelcontextprotocol/skills");
+    expect(extensions).toHaveTextContent("io.modelcontextprotocol/ui");
     expect(within(details).queryByRole("button", { name: /download/i })).not.toBeInTheDocument();
     expect(selected).toHaveTextContent("Server metadata and latest probe");
     await user.click(within(selected as HTMLElement).getByText("summarize"));
