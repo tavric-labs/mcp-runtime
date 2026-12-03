@@ -42,6 +42,7 @@ type explainOutput struct {
 	Server                  string       `json:"server"`
 	Namespace               string       `json:"namespace"`
 	RPCMethod               string       `json:"rpc_method"`
+	Extension               string       `json:"extension,omitempty"`
 	ToolName                string       `json:"tool_name,omitempty"`
 	HumanID                 string       `json:"human_id,omitempty"`
 	AgentID                 string       `json:"agent_id,omitempty"`
@@ -239,6 +240,7 @@ func newExplainOutput(doc *policy.Document, decision policy.Decision, server, na
 		Server:                  server,
 		Namespace:               namespace,
 		RPCMethod:               rpcMethod,
+		Extension:               policy.ExtensionForMethod(rpcMethod),
 		ToolName:                toolName,
 		HumanID:                 string(identity.HumanID),
 		AgentID:                 string(identity.AgentID),
@@ -297,6 +299,11 @@ func writeExplainOutput(out io.Writer, result explainOutput, asJSON bool) error 
 	_, err := fmt.Fprintf(out, "decision: %s (%d)\nreason: %s\nserver: %s/%s\nrpc method: %s\n", result.Decision, result.Status, result.Reason, result.Namespace, result.Server, result.RPCMethod)
 	if err != nil {
 		return err
+	}
+	if result.Extension != "" {
+		if _, err := fmt.Fprintf(out, "extension: %s\n", result.Extension); err != nil {
+			return err
+		}
 	}
 	if result.IdentitySource == "token" {
 		if _, err := fmt.Fprintf(out, "human: %s (sub claim from token)\n", result.HumanID); err != nil {

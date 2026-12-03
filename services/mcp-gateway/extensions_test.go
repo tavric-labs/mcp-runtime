@@ -46,6 +46,22 @@ func TestExtensionRegistryMatchesPolicyAndMetrics(t *testing.T) {
 	}
 }
 
+// access explain names the extension through policy.ExtensionForMethod; it must
+// agree with the registry for every gated method.
+func TestPolicyExtensionForMethodMatchesRegistry(t *testing.T) {
+	t.Parallel()
+	for _, ext := range extensionRegistry {
+		for _, m := range ext.Methods {
+			if got := policypkg.ExtensionForMethod(m.Method); got != ext.ID {
+				t.Errorf("ExtensionForMethod(%q) = %q, want %q", m.Method, got, ext.ID)
+			}
+		}
+	}
+	if got := policypkg.ExtensionForMethod("tools/call"); got != "" {
+		t.Errorf("core method mapped to extension %q", got)
+	}
+}
+
 func TestMCPAppsUIResourcesFollowResourceRules(t *testing.T) {
 	t.Parallel()
 	runPipeline(t, resourceRules(
