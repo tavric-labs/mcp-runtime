@@ -25,4 +25,5 @@ misconfigurations:
       - "k8s/03-clickhouse-hostpath.yaml"
       - "k8s/05-kafka.yaml"
       - "k8s/05-kafka-hostpath.yaml"
-    statement: "ClickHouse and Kafka stateful analytics workloads require writable data and log directories on their PVC-backed mounts; readOnlyRootFilesystem is not compatible without image-specific emptyDir wiring."
+      - ".codex/skills/cluster-ops/references/fixtures/keycloak-kind.yaml"
+    statement: "ClickHouse and Kafka stateful analytics workloads require writable data and log directories on their PVC-backed mounts; readOnlyRootFilesystem is not compatible without image-specific emptyDir wiring. The local Keycloak Kind fixture runs start-dev, which builds and writes under its install and data directories; it is a disposable test-only identity provider."
