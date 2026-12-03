@@ -95,6 +95,7 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
   const prompts = serverPromptDetails(server);
   const resources = serverResourceDetails(server);
   const tasks = serverTaskDetails(server);
+  const extensionIds = Object.keys(server.liveInventory?.extensions ?? {}).sort();
   const installLinks = useMemo(() => serverInstallLinks(server), [server]);
 
   // The runtime hands back a complete MCP client config for this server. It is
@@ -400,6 +401,20 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
           <InventoryGroup title="Prompts" items={prompts} selectedInventory={selectedInventory} />
           <InventoryGroup title="Resources" items={resources} selectedInventory={selectedInventory} />
           <InventoryGroup title="Tasks" items={tasks} selectedInventory={selectedInventory} />
+        </section>
+      ) : null}
+
+      {extensionIds.length ? (
+        <section className="protocol-inventory" data-testid="server-detail-extensions">
+          <div className="section-head">
+            <p className="detail-label">Protocol extensions</p>
+            <span className="section-note">Advertised by the server in the latest probe</span>
+          </div>
+          <ul className="protocol-item-arguments">
+            {extensionIds.map((id) => (
+              <li key={id}><code>{id}</code></li>
+            ))}
+          </ul>
         </section>
       ) : null}
 
