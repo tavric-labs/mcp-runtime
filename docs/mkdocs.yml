@@ -141,5 +141,6 @@ nav:
           - Package Docs Hosting: internals/pkgsite.md
           - Design Background: internals/gateway-platform-inspirations.md
           - Tool Call Idempotency ADR: internals/gateway-idempotency.md
+          - Central Gateway Design: internals/central-gateway-design.md
           - Tests and Coverage: internals/testing.md
       - Registry Authentication: internals/registry-auth.md
