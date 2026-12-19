@@ -7,6 +7,7 @@ those workflows rather than duplicating cluster management.
 | Task | Tool | Boundary |
 |---|---|---|
 | Developer dependencies | `dev/deps.sh check` | Reports host/toolchain readiness; `install` explicitly changes the host |
+| Nightly repository maintenance | `python3 hack/dev/runtime_nightly.py` from the repository root | Reviews open issues and saves an audit locally. Repairs eligible Dependabot PRs in isolated checkouts and uses GitHub's merge requirements. |
 | Code generation | `dev/dev-setup.sh generate` | Changes generated source; never creates a cluster |
 | Automation behavior/lint | `ci/check-scripts.sh` | Fake-tool regressions, pkgsite rollback, shell syntax and ShellCheck; no live targets |
 | Offline verification | `ci/smoke-ci.sh` | Script regressions, shell syntax and unit tests; missing prerequisites fail |
@@ -82,6 +83,27 @@ For full cluster coverage use `test/e2e/qa-e2e.sh` on Kind and Pre-release
 Regression's disposable VM staging suite. Offline smoke does not claim image,
 cluster, policy, browser or recovery acceptance. Performance comparisons require
 successful S1–S3 measurements and an existing baseline; deliberately create one with `PERF_RECORD_BASELINE=1`.
+
+## Nightly repository maintenance
+
+The nightly job requires Python 3.9+, GitHub CLI authenticated to
+`tavric-labs/mcp-runtime`, GitHub SSH access for approved Dependabot branch
+updates, and Cully with Claude subscription mode. Use `--cully-bin` to select
+the Cully binary and `--token-file` for the private subscription file. The
+default token file is `~/.cully/tokens.env`.
+
+Run `python3 hack/dev/runtime_nightly.py --dry-run` to verify repository and
+issue access. To schedule it in Cully, add one daily entry to
+`~/.cully/jobs.json` with `after` set to `22:30`, `max_attempts` set to
+`1`, and a command array containing the Python executable and the absolute
+script path. Cully uses the scheduler's local timezone. The job appears under
+**Background work → Scheduled jobs**.
+
+Reports are saved to `~/.cully/jobs/mcp-runtime-nightly/YYYY-MM-DD.md`. The
+script reads existing GitHub issues for context and leaves them untouched.
+It checks all open Dependabot PRs, attempts isolated compatibility fixes when
+CI fails, and merges green PRs subject to GitHub's checks and branch rules.
+The dry run has no write or model side effects.
 
 ## Production and recovery
 
