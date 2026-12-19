@@ -17,10 +17,10 @@ func TracedTransport(base http.RoundTripper) http.RoundTripper {
 	if base == nil {
 		base = http.DefaultTransport
 	}
-	if _, ok := base.(*otelhttp.Transport); ok {
+	if _, ok := base.(*tracedRoundTripper); ok {
 		return base
 	}
-	return otelhttp.NewTransport(base, otelhttp.WithClientTrace(func(ctx context.Context) *httptrace.ClientTrace {
+	return &tracedRoundTripper{RoundTripper: otelhttp.NewTransport(base, otelhttp.WithClientTrace(func(ctx context.Context) *httptrace.ClientTrace {
 		span := trace.SpanFromContext(ctx)
 		event := func(name string, failed bool) {
 			span.AddEvent(name, trace.WithAttributes(attribute.Bool("failed", failed)))
@@ -37,7 +37,13 @@ func TracedTransport(base http.RoundTripper) http.RoundTripper {
 			},
 			GotFirstResponseByte: func() { event("response.first_byte", false) },
 		}
-	}))
+	}))}
+}
+
+// tracedRoundTripper marks transports already wrapped by TracedTransport, since
+// otelhttp no longer exports its concrete transport type.
+type tracedRoundTripper struct {
+	http.RoundTripper
 }
 
 var tracedDefaultTransport = TracedTransport(nil)
