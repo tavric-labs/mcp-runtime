@@ -7,6 +7,11 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ## [Unreleased]
 
+### Added
+
+- Proposed design for an opt-in central MCP gateway in front of the existing sidecars: ownership, trust, failure behavior and a Traefik comparison. Design only; the Kind pilot is not yet run.
+  [#1006](https://github.com/tavric-labs/mcp-runtime/issues/1006)
+
 ## [0.23.0] - 2026-12-03
 
 ### Added
