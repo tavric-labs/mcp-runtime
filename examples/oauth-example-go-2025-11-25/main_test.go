@@ -34,6 +34,38 @@ func TestProtectedResourceMetadataAdvertisesEnforcedScopes(t *testing.T) {
 	}
 }
 
+func TestUnsupportedProtocolVersionReturnsStructuredError(t *testing.T) {
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
+		return newMCPServer()
+	}, &mcp.StreamableHTTPOptions{JSONResponse: true})
+	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Mcp-Protocol-Version", "2099-01-01")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, req)
+	if response.Code != http.StatusBadRequest || response.Header().Get("Content-Type") != "application/json" {
+		t.Fatalf("unsupported version response: status=%d headers=%v", response.Code, response.Header())
+	}
+	var body struct {
+		JSONRPC string `json:"jsonrpc"`
+		ID      int    `json:"id"`
+		Error   struct {
+			Code int `json:"code"`
+			Data struct {
+				Requested string   `json:"requested"`
+				Supported []string `json:"supported"`
+			} `json:"data"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.JSONRPC != "2.0" || body.ID != 1 || body.Error.Code != mcp.CodeUnsupportedProtocolVersion || body.Error.Data.Requested != "2099-01-01" || len(body.Error.Data.Supported) == 0 {
+		t.Fatalf("wrong structured rejection: %s", response.Body.String())
+	}
+}
+
 func TestOAuthHTTPSessionBindsSubjectAndUsesCurrentClaims(t *testing.T) {
 	protocolHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
 		return newMCPServer()

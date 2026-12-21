@@ -9,6 +9,10 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ### Changed
 
+- The OAuth Go example's SDK update returns unsupported-protocol rejections as
+  structured JSON-RPC errors (`-32022`, with requested/supported versions) while
+  retaining HTTP 400. QA checks these structured fields instead of SDK message
+  wording.
 - Go modules and builder images now use Go 1.27.5. Dependabot updates all Go
   modules together, including the OAuth and credential-form examples; CI builds,
   vets and tests the examples and verifies declared and selected shared OpenAPI

@@ -34,6 +34,9 @@ OpenAPI/Kubernetes versions. Dependabot updates all Go modules in one group;
 build, vet and test both example modules as well as the root and services.
 Toolchain security updates must cover `go.mod` files, builder images and
 embedded Traefik plugin manifests together; see `docs/internals/testing.md`.
+For SDK upgrades, verify live rejection status and structured error fields
+before changing QA expectations. Explicit `json:` body expectations avoid
+coupling protocol checks to dependency message wording.
 
 `govulncheck` reports CVEs the binary actually reaches, not just modules
 in the graph. Run from every Go module root:

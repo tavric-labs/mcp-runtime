@@ -48,6 +48,11 @@ field values, including nested envelopes. Schemas that document only `type:
 object` still permit unspecified fields; these tests do not establish stronger
 provider guarantees than the committed schema.
 
+Raw HTTP QA body expectations retain substring matching by default. Prefix an
+expectation with `json:` to require a JSON object subset, using
+`test/e2e/http_assertions.py`; this checks unsupported-protocol error codes and
+requested versions independently of SDK message wording or JSON whitespace.
+
 ### Gateway filter boundaries
 
 The gateway's `Filter[In, Out]` contract in `services/mcp-gateway/filter.go`

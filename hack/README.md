@@ -75,6 +75,11 @@ Its offline regression cases run in `ci/check-scripts.sh`; CI runs the resolver
 check in the lint job. Dependabot groups every Go module together so fixes can
 update coupled requirements in one PR.
 
+Raw HTTP QA probes share body assertions from `test/e2e/http_assertions.py`.
+They preserve substring expectations and support explicit `json:` object
+subsets for structured errors. Offline cases in `tests/raw_http_assertions_test.py`
+run through `ci/check-scripts.sh`; they need no cluster or network access.
+
 The automation gate requires Python 3.9+ and ShellCheck (`apt-get install shellcheck` or `brew install shellcheck`). Go builds/tests require the version in `go.mod` and cached/downloadable dependencies.
 
 ```bash
