@@ -7,6 +7,28 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ## [Unreleased]
 
+### Changed
+
+- Go modules and builder images now use Go 1.27.5. Dependabot updates all Go
+  modules together, including the OAuth and credential-form examples; CI builds,
+  vets and tests the examples and verifies declared and selected shared OpenAPI
+  and Kubernetes dependency versions.
+  [#1030](https://github.com/tavric-labs/mcp-runtime/issues/1030),
+  [#1032](https://github.com/tavric-labs/mcp-runtime/issues/1032),
+  [#1034](https://github.com/tavric-labs/mcp-runtime/issues/1034)
+
+### Fixed
+
+- Remove Runtime API's Kubernetes replacements so dependency bumps affect the
+  compiled client libraries; align Kubernetes clients on 0.37.4 and OpenAPI on
+  0.154.0. Preserve existing HTTP transport instrumentation with otelhttp 0.73.0.
+  [#1033](https://github.com/tavric-labs/mcp-runtime/issues/1033)
+
+### Security
+
+- Update Go to 1.27.5 and golang.org/x/net to 0.65.0 to address the HTTP parsing,
+  proxy and resource-exhaustion findings reported by the dependency PR scans.
+
 ## [0.23.0] - 2026-12-03
 
 ### Added

@@ -106,6 +106,9 @@ jobs:
             exit 1
           fi
 
+      - name: Check shared Go dependency requirements and selected versions
+        run: python3 hack/ci/check-go-modules.py
+
       - name: Run go vet
         run: go vet ./...
 
@@ -187,6 +190,17 @@ jobs:
           MCP_PLATFORM_TEST_POSTGRES_DSN: postgres://postgres:disposable-test-password@127.0.0.1:5432/postgres?sslmode=disable
           MCP_PLATFORM_TEAM_INTENT_TEST_POSTGRES_DSN: postgres://postgres:disposable-test-password@127.0.0.1:5432/postgres?sslmode=disable
           PLATFORM_SERVICE_TEST_LOG_DIR: ${{ runner.temp }}/platform-service-test-logs
+
+      - name: Build, vet and test example modules
+        run: |
+          set -euo pipefail
+          export KUBECONFIG="$(mktemp)"
+          trap 'rm -f "$KUBECONFIG"' EXIT
+          while IFS= read -r -d '' module; do
+            directory="$(dirname "$module")"
+            echo "[example] ${directory}"
+            (cd "${directory}" && go build ./... && go vet ./... && go test -race -count=1 ./...)
+          done < <(find examples -name go.mod -print0)
 
       - name: Test Traefik plugin modules
         run: |

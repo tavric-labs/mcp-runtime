@@ -28,6 +28,13 @@ State the inventory in the report so a future audit knows the surface.
 
 ## Step 2 — Vulnerable Go dependencies
 
+Before reviewing a split-module dependency bump, run
+`python3 hack/ci/check-go-modules.py` to check declared and selected shared
+OpenAPI/Kubernetes versions. Dependabot updates all Go modules in one group;
+build, vet and test both example modules as well as the root and services.
+Toolchain security updates must cover `go.mod` files, builder images and
+embedded Traefik plugin manifests together; see `docs/internals/testing.md`.
+
 `govulncheck` reports CVEs the binary actually reaches, not just modules
 in the graph. Run from every Go module root:
 

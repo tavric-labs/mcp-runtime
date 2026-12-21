@@ -30,6 +30,23 @@ explicit isolated Kind kubeconfig from the contributor guide.
 | Operator | `go test ./internal/operator/... -race -count=1` | reconciliation defaults, owned resources, status, registry/image behavior |
 | Metadata | `go test ./internal/blueprint/... -count=1` | `.mcp` loading, host resolution, manifest generation |
 | Platform services | `go test -race -count=1 ./...` in each service module | API, UI, ingest, processor, proxy service logic |
+| Go dependency alignment | `python3 hack/ci/check-go-modules.py` | Declared and selected shared OpenAPI/Kubernetes versions, including replacement overrides |
+| Example modules | `go build ./...`, `go vet ./...`, `go test -race -count=1 ./...` in each example module | SDK usage and buildable examples; CI discovers every `examples/**/go.mod` |
+
+Dependabot groups root, service, example and Traefik Go modules in one update
+so dependencies shared through local root-module replacements can advance
+together. Shared `kin-openapi`, `k8s.io/api`, `k8s.io/apimachinery` and
+`k8s.io/client-go` requirements must match the root module, without replacements
+that override their selected versions. Kubernetes 0.38 requires a coordinated
+controller-runtime and apiextensions upgrade; the current compatible set uses
+Kubernetes 0.37.4 and controller-runtime 0.25.3.
+
+Runtime API's platform client contract test uses independent response fixtures
+for every operation. It verifies documented statuses, validates each fixture
+against Platform API's OpenAPI schema, checks client errors, and asserts decoded
+field values, including nested envelopes. Schemas that document only `type:
+object` still permit unspecified fields; these tests do not establish stronger
+provider guarantees than the committed schema.
 
 ### Gateway filter boundaries
 

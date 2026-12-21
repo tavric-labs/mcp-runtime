@@ -8,12 +8,26 @@ import (
 	"strings"
 	"testing"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"mcp-runtime/pkg/telemetry"
 )
+
+func TestTracedTransportPreservesExistingInstrumentation(t *testing.T) {
+	for name, transport := range map[string]http.RoundTripper{
+		"external": otelhttp.NewTransport(http.DefaultTransport),
+		"runtime":  TracedTransport(http.DefaultTransport),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := TracedTransport(transport); got != transport {
+				t.Fatal("already instrumented transport wrapped again")
+			}
+		})
+	}
+}
 
 func TestDoHTTPPropagatesParentAndPreservesClient(t *testing.T) {
 	previous := otel.GetTracerProvider()

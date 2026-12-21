@@ -30,7 +30,7 @@ when to use each guide.
 
 ## Go toolchain
 
-Use Go 1.27.4, matching the project modules and builder images. This is the
+Use Go 1.27.5, matching the project modules and builder images. This is the
 current Go 1.27 security patch reviewed on 2026-11-19 against the
 [official release history](https://go.dev/doc/devel/release#go1.27.0) and
 [GO-2026-6859](https://pkg.go.dev/vuln/GO-2026-6859). Install the appropriate

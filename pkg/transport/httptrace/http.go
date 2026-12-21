@@ -5,11 +5,17 @@ import (
 	"crypto/tls"
 	"net/http"
 	"net/http/httptrace"
+	"reflect"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 )
+
+// otelhttp returns an unexported concrete type from NewTransport as of v0.73.
+// Compare with the constructor's result to preserve callers' instrumentation
+// without depending on that private type's name or wrapping it twice.
+var otelHTTPTransportType = reflect.TypeOf(otelhttp.NewTransport(nil))
 
 // TracedTransport propagates the current W3C context and records connection
 // phases without capturing addresses, credentials, headers or payloads.
@@ -17,7 +23,7 @@ func TracedTransport(base http.RoundTripper) http.RoundTripper {
 	if base == nil {
 		base = http.DefaultTransport
 	}
-	if _, ok := base.(*otelhttp.Transport); ok {
+	if reflect.TypeOf(base) == otelHTTPTransportType {
 		return base
 	}
 	return otelhttp.NewTransport(base, otelhttp.WithClientTrace(func(ctx context.Context) *httptrace.ClientTrace {

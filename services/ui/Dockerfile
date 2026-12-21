@@ -7,7 +7,7 @@ RUN npm ci
 COPY services/ui/frontend/ ./
 RUN npm run build
 
-FROM --platform=$BUILDPLATFORM golang:1.27.4 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5 AS build
 WORKDIR /src
 
 COPY go.mod go.sum ./

@@ -66,6 +66,15 @@ When adding or moving automation:
 
 ## Contributor checks
 
+`python3 hack/ci/check-go-modules.py` requires Python 3.9+ and the Go version in
+`go.mod`. It reads module manifests and resolves shared OpenAPI/Kubernetes
+dependencies in the root and service modules, without cluster access. It takes
+no arguments, downloads missing module metadata through Go when needed, and
+fails on requirement skew, selected-version skew or replacement overrides.
+Its offline regression cases run in `ci/check-scripts.sh`; CI runs the resolver
+check in the lint job. Dependabot groups every Go module together so fixes can
+update coupled requirements in one PR.
+
 The automation gate requires Python 3.9+ and ShellCheck (`apt-get install shellcheck` or `brew install shellcheck`). Go builds/tests require the version in `go.mod` and cached/downloadable dependencies.
 
 ```bash
