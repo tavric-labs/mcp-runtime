@@ -21,10 +21,10 @@ class StagingGoDepsTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.repo = self.root / 'repo'
         self.repo.mkdir()
-        (self.repo / 'go.mod').write_text('module fixture\n\ngo 1.27.4\n')
+        (self.repo / 'go.mod').write_text('module fixture\n\ngo 1.27.5\n')
         service = self.repo / 'services/fixture'
         service.mkdir(parents=True)
-        (service / 'go.mod').write_text('module service\n\ngo 1.27.4\n')
+        (service / 'go.mod').write_text('module service\n\ngo 1.27.5\n')
         self.script = self.repo / 'hack/ci/staging-go-deps.sh'
         self.script.parent.mkdir(parents=True)
         if SCRIPT.exists():
@@ -37,7 +37,7 @@ class StagingGoDepsTests(unittest.TestCase):
 import json, os, pathlib, sys
 args=sys.argv[1:]
 if args[0]=='env':
- print({'GOVERSION':os.environ.get('FAKE_GOVERSION','go1.27.4'),'GOHOSTOS':'linux','GOHOSTARCH':'amd64','GOROOT':os.environ['FIXTURE_GOROOT']}[args[1]])
+ print({'GOVERSION':os.environ.get('FAKE_GOVERSION','go1.27.5'),'GOHOSTOS':'linux','GOHOSTARCH':'amd64','GOROOT':os.environ['FIXTURE_GOROOT']}[args[1]])
 elif args[0]=='mod':
  with open(os.environ['FIXTURE_LOG'],'a') as f:
   f.write(json.dumps({'args':args,'cwd':os.getcwd(),'cache':os.environ.get('GOMODCACHE'),'proxy':os.environ.get('GOPROXY'),'sumdb':os.environ.get('GOSUMDB'),'private':os.environ.get('GOPRIVATE'),'toolchain':os.environ.get('GOTOOLCHAIN')})+'\\n')
@@ -127,8 +127,8 @@ else: sys.exit(80)
         # Resolve the installed pinned compiler before changing GOMODCACHE.
         goroot = subprocess.check_output(['go', 'env', 'GOROOT'], cwd=ROOT, text=True).strip()
         compiler = Path(goroot) / 'bin/go'
-        (self.repo / 'go.mod').write_text('module mcp-runtime\n\ngo 1.27.4\n')
-        (self.repo / 'services/fixture/go.mod').write_text('module fixture-service\n\ngo 1.27.4\n\nrequire mcp-runtime v0.0.0\nreplace mcp-runtime => ../..\n')
+        (self.repo / 'go.mod').write_text('module mcp-runtime\n\ngo 1.27.5\n')
+        (self.repo / 'services/fixture/go.mod').write_text('module fixture-service\n\ngo 1.27.5\n\nrequire mcp-runtime v0.0.0\nreplace mcp-runtime => ../..\n')
         metadata = self.bin / 'metadata-go'
         shutil.copyfile(self.bin / 'go', metadata)
         metadata.chmod(0o700)
@@ -212,7 +212,7 @@ os.execv(program,[program]+args)
         self.assertEqual(self.run_script('unpack').returncode, 0)
         example = self.repo / 'examples/oauth-example-go-2025-11-25'
         example.mkdir(parents=True)
-        (example / 'go.mod').write_text('module oauth-example-go-2025-11-25\n\ngo 1.27.4\n')
+        (example / 'go.mod').write_text('module oauth-example-go-2025-11-25\n\ngo 1.27.5\n')
         source = (ROOT / 'test/e2e/lib/staging.sh').read_text()
         self.assertIn('staging_prepare_multitenancy_server_context()', source)
         prepare_fn = 'staging_prepare_multitenancy_server_context() {' + source.split('staging_prepare_multitenancy_server_context() {', 1)[1].split('\n}\n', 1)[0] + '\n}\n'

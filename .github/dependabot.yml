@@ -6,113 +6,27 @@ updates:
       interval: weekly
     open-pull-requests-limit: 5
 
+  # Root replacements couple service builds to the root dependency graph.
+  # Update Go modules together so alignment checks can pass in one PR.
   - package-ecosystem: gomod
-    directory: /
+    directories:
+      - /
+      - /services/analytics-api
+      - /services/ingest
+      - /services/mcp-gateway
+      - /services/platform-api
+      - /services/processor
+      - /services/runtime-api
+      - /services/ui
+      - /examples/credential-form-demo
+      - /examples/oauth-example-go-2025-11-25
+      - /traefik-plugins/pii-redactor
+      - /traefik-plugins/spiffe-identity
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
     groups:
-      root-go-modules:
-        patterns:
-          - "*"
-
-  - package-ecosystem: gomod
-    directory: /services/platform-api
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    groups:
-      services-platform-api-go-modules:
-        patterns:
-          - "*"
-
-  - package-ecosystem: gomod
-    directory: /services/runtime-api
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    groups:
-      services-runtime-api-go-modules:
-        patterns:
-          - "*"
-
-  - package-ecosystem: gomod
-    directory: /services/analytics-api
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    groups:
-      services-analytics-api-go-modules:
-        patterns:
-          - "*"
-
-  - package-ecosystem: gomod
-    directory: /services/ui
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    groups:
-      services-ui-go-modules:
-        patterns:
-          - "*"
-
-  - package-ecosystem: gomod
-    directory: /services/ingest
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    groups:
-      services-ingest-go-modules:
-        patterns:
-          - "*"
-
-  - package-ecosystem: gomod
-    directory: /services/processor
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    groups:
-      services-processor-go-modules:
-        patterns:
-          - "*"
-
-  - package-ecosystem: gomod
-    directory: /services/mcp-gateway
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    groups:
-      mcp-gateway-go-modules:
-        patterns:
-          - "*"
-
-  - package-ecosystem: gomod
-    directory: /traefik-plugins/pii-redactor
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    groups:
-      pii-redactor-go-modules:
-        patterns:
-          - "*"
-
-  - package-ecosystem: gomod
-    directory: /traefik-plugins/spiffe-identity
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    groups:
-      spiffe-identity-go-modules:
-        patterns:
-          - "*"
-
-  - package-ecosystem: gomod
-    directory: /examples/go-mcp-server
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    groups:
-      example-server-go-modules:
+      go-modules:
         patterns:
           - "*"
 

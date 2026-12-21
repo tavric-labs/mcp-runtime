@@ -2557,6 +2557,7 @@ wait_for_http_result() {
       MCP_EXPECT_HEADER_NAME="${expected_header_name}" \
       MCP_EXPECT_HEADER_TEXT="${expected_header_text}" \
       MCP_RESULT_FILE="${last_result_file}" \
+      PYTHONPATH="${SCRIPT_DIR}" \
       python3 <<'PY' >/dev/null 2>"${last_stderr_file}"
 import json
 import http.client
@@ -2565,6 +2566,8 @@ import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
+
+from http_assertions import body_matches
 
 url = os.environ["MCP_URL"]
 method = os.environ["MCP_METHOD"]
@@ -2610,7 +2613,7 @@ elif body_mode == "chunked-text":
         json.dump({"status": status, "headers": response_headers, "body": body}, fh)
     if status != expected_status:
         raise SystemExit(1)
-    if expected_body_text and expected_body_text not in body:
+    if not body_matches(body, expected_body_text):
         raise SystemExit(1)
     if expected_header_name:
         header_value = response_headers.get(expected_header_name) or response_headers.get(expected_header_name.title())
@@ -2641,7 +2644,7 @@ with open(result_file, "w", encoding="utf-8") as fh:
 
 if status != expected_status:
     raise SystemExit(1)
-if expected_body_text and expected_body_text not in body:
+if not body_matches(body, expected_body_text):
     raise SystemExit(1)
 if expected_header_name:
     header_value = response_headers.get(expected_header_name) or response_headers.get(expected_header_name.title())
@@ -4970,7 +4973,7 @@ if checkpoint_enabled "oauth"; then
       text \
       '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' \
       400 \
-      "Unsupported protocol version"
+      'json:{"jsonrpc":"2.0","id":1,"error":{"code":-32022,"data":{"requested":"2099-01-01"}}}'
     wait_for_http_result \
       "${MCP_DIRECT_URL}" \
       POST \
