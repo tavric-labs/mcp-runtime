@@ -6,9 +6,9 @@ require (
 	github.com/ClickHouse/clickhouse-go/v2 v2.52.0
 	github.com/getkin/kin-openapi v0.154.0
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/riverqueue/river v0.51.2
-	github.com/riverqueue/river/riverdriver/riverpgxv5 v0.51.2
-	github.com/riverqueue/river/rivertype v0.51.2
+	github.com/riverqueue/river v0.51.3
+	github.com/riverqueue/river/riverdriver/riverpgxv5 v0.51.3
+	github.com/riverqueue/river/rivertype v0.51.3
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/trace v1.48.0
 	go.uber.org/automaxprocs v1.6.0
@@ -71,8 +71,8 @@ require (
 	github.com/prometheus/client_model v0.6.3 // indirect
 	github.com/prometheus/common v0.72.0 // indirect
 	github.com/prometheus/procfs v0.22.0 // indirect
-	github.com/riverqueue/river/riverdriver v0.51.2 // indirect
-	github.com/riverqueue/river/rivershared v0.51.2 // indirect
+	github.com/riverqueue/river/riverdriver v0.51.3 // indirect
+	github.com/riverqueue/river/rivershared v0.51.3 // indirect
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 // indirect
 	github.com/segmentio/asm v1.2.1 // indirect
 	github.com/shopspring/decimal v1.6.0 // indirect
