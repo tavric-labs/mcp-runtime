@@ -1,6 +1,6 @@
 # Keep the operator image on a patched Go 1.27.x builder so Trivy
 # does not flag fixed stdlib CVEs in the shipped binary.
-FROM golang:1.27.5-alpine3.23 AS builder
+FROM golang:1.27.5 AS builder
 
 WORKDIR /build
 
