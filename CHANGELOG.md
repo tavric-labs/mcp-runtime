@@ -14,12 +14,12 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
   retaining HTTP 400. QA checks these structured fields instead of SDK message
   wording.
 - Go modules and builder images now use Go 1.27.5. Dependabot updates all Go
-  modules together, including the OAuth and credential-form examples; CI builds,
-  vets and tests the examples and verifies declared and selected shared OpenAPI
-  and Kubernetes dependency versions.
+  modules together, including the OAuth and credential-form examples; CI verifies
+  declared and selected shared OpenAPI and Kubernetes dependency versions for the
+  root and service modules. CI does not yet build, vet or test the example
+  modules (tracked in #1034).
   [#1030](https://github.com/tavric-labs/mcp-runtime/issues/1030),
-  [#1032](https://github.com/tavric-labs/mcp-runtime/issues/1032),
-  [#1034](https://github.com/tavric-labs/mcp-runtime/issues/1034)
+  [#1032](https://github.com/tavric-labs/mcp-runtime/issues/1032)
 
 ### Fixed
 
