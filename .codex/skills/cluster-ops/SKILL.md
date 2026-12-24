@@ -36,6 +36,14 @@ the deterministic unit/integration gate; this skill owns live cluster evidence.
 five-second timeout. Use `cluster status`, `ops status`, and `server list`
 for Kubernetes workload health and server inventories.
 
+`server status <name>` narrows the selected server; add `--use-kube` for pod
+inventory. Normal users read authorized container logs through `server logs
+<name> --namespace <ns> --since 30m --limit 100` without Kubernetes access.
+The API defaults to 1h/100 lines and enforces at most 24h/500 lines. Standalone
+logs are CLI/API-only; gateway metrics/Grafana retain their capability checks.
+`server metrics <name> --links-only` reports authorized dashboard/query links.
+See the CLI reference for explicit ranges, JSON output and mode-specific flags.
+
 ## Deterministic preference
 
 | Surface | Prefer over long agent playbooks |
@@ -57,6 +65,14 @@ When a mode’s checks are already covered by a green CI or Staging run for the
 same commit, record that evidence and skip re-running the overlapping steps.
 
 ## Related
+
+For repeatable direct CLI reads, `mcp-runtime cluster bind --kubeconfig <file>
+--context <name>` saves a target for `--use-kube` only. Inspect it with `cluster
+binding` and remove it with `cluster unbind`. A binding overrides ambient
+`KUBECONFIG` for those invocations; it does not affect setup/update, other
+Kubernetes commands, or kubectl's default context. Use a separate
+`MCP_RUNTIME_CONFIG_DIR` for isolated tests so a personal binding cannot target
+production. See the Direct Kubernetes operations section in `docs/cli-reference.md`.
 
 - Cluster bring-up → `contributor-cluster`
 - Public k3s / TLS → `production-platform`

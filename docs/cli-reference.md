@@ -399,6 +399,7 @@ mcp-runtime server list
 mcp-runtime server list --team acme
 mcp-runtime server get workspace-demo --namespace mcp-team-acme
 mcp-runtime server status --namespace mcp-team-acme
+mcp-runtime server status workspace-demo --namespace mcp-team-acme
 mcp-runtime server connect-config workspace-demo --namespace mcp-team-acme --client claude
 mcp-runtime server policy inspect workspace-demo --namespace mcp-team-acme
 mcp-runtime server delete workspace-demo
@@ -420,7 +421,97 @@ The catalog is read-only. It shows tools from visible servers with trust,
 side effect, computed or declared risk, drift (`declared`, `ungoverned`,
 `missing`), and copyable connect config.
 
+### Server status, logs and metrics [User]
+
+Use your platform login to inspect a single server and its authorized telemetry:
+
+```bash
+mcp-runtime server status workspace-demo --namespace mcp-team-acme
+mcp-runtime server logs workspace-demo --namespace mcp-team-acme --since 30m --limit 200
+mcp-runtime server logs workspace-demo --namespace mcp-team-acme \
+  --start 2026-12-24T10:00:00Z --end 2026-12-24T10:20:00Z --limit 300 --output json
+mcp-runtime server metrics workspace-demo --namespace mcp-team-acme
+mcp-runtime server metrics workspace-demo --namespace mcp-team-acme --links-only
+```
+
+`server status [name]` accepts zero or one name. Without a name it retains the
+namespace listing. Named status uses the platform's server detail authorization;
+Kubernetes pod inventory requires `--use-kube`. The default namespace remains
+`mcp-servers-org`; specify a personal or team namespace explicitly.
+
+`server logs` uses the platform API by default, without Kubernetes credentials.
+Owners and current team members can read their servers' container logs,
+including standalone servers without a gateway. Catalog visibility and a
+tool-call grant do not authorize reading someone else's logs. Administrators
+retain platform-wide access. Every query uses the live server's immutable UID,
+so a recreated name cannot expose the preceding server's logs.
+
+The default log window is the last hour with at most 100 lines. `--since`
+accepts positive Go durations such as `30m`, `1h` or `24h`; it cannot be combined
+with `--start`. `--start` and `--end` use RFC3339 timestamps with a timezone.
+An omitted end uses server time; an explicit end up to five minutes ahead is
+resolved down to server time for clock skew. Later ends are rejected. An end
+without a start selects the preceding hour. The API enforces a maximum
+24-hour window and a limit from 1 through 500; it rejects invalid and conflicting
+options. These are query bounds, not a retention guarantee.
+
+Text output prints the selected recent lines in chronological order, with
+timestamps and available pod/container names; window/limit notices go to stderr.
+`--output json` preserves the structured entries and resolved window/limit
+metadata. A full limit does not prove more entries exist. Narrow the window or
+raise the allowed limit when needed. Oversized responses require a smaller
+limit or narrower window. An empty result does not prove that collection or
+retention is healthy.
+
+An explicitly supplied positive `--tail` can select the API line limit instead
+of `--limit`; supplying both is an error. API reads do not support unbounded
+`--tail=-1`, live `--follow`, or `--previous`. Direct Kubernetes logs retain
+their existing operator flags and default tail of 200. API-only time-range and
+output options must not be used with `--use-kube`. API failures never fall back
+to Kubernetes.
+
+Deploy the bounded-log API before using the new CLI log options. The CLI rejects
+a response missing the resolved window/limit contract rather than printing data
+from an older server that silently ignored the requested options.
+
+`server metrics` uses the platform API's gateway metric summary and authorized
+links. It displays the actual measurement window and units; missing samples
+remain unavailable. Use `--output json` for scripts or `--links-only` when only
+dashboard/query links are needed. These commands do not provide Kubernetes
+CPU/memory metrics. Metrics and Grafana links require a gateway-enabled server;
+standalone log access does not expand those capabilities.
+
+Prometheus links point to the authenticated platform query API and require
+your API credentials. Grafana links use the browser's platform session after a
+supported scoped-Grafana setup migration. When tenant Grafana is not configured,
+the CLI reports the availability reason instead of inventing a link. Credentials
+are never embedded in URLs. Preparing or installing the CLI does not activate
+production Grafana SSO.
+
 ### Direct Kubernetes operations (--use-kube) [Admin]
+
+Bind the CLI to an explicit kubeconfig and context once, then use `--use-kube`
+without changing kubectl's current context:
+
+```bash
+mcp-runtime cluster bind --kubeconfig ~/.kube/prod-mcp-runtime-config --context prod-mcp-runtime
+mcp-runtime cluster binding
+mcp-runtime server status --use-kube
+```
+
+The binding stores only the absolute file path and context under
+`~/.mcpruntime/kube-binding.json` (or `$MCP_RUNTIME_CONFIG_DIR`). It overrides
+ambient `KUBECONFIG` and the source file's current context for `--use-kube`
+commands. Each invocation prints its bound target. An unreadable file or missing
+context causes an error; the CLI does not fall back to another cluster.
+Binding validates local configuration without contacting the cluster or copying
+credentials. It does not change kubectl's configuration, platform API login,
+or cluster/setup/update commands that do not use `--use-kube`.
+
+Use `mcp-runtime cluster unbind` to remove the binding. Without a binding,
+`--use-kube` retains normal kubectl selection through `KUBECONFIG` and the current
+context. The binding is local to the user's CLI configuration directory and is
+shared by binaries using that directory.
 
 ```bash
 mcp-runtime server create workspace-demo --image repo/workspace-demo --tag v1 \

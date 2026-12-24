@@ -1,0 +1,14 @@
+Show the existing one-hour gateway metrics summary and authorized Grafana/Prometheus links through the platform API. Direct Kubernetes mode is not supported.
+
+Usage:
+  mcp-runtime server metrics [name] [flags]
+
+Flags:
+  -h, --help               help for metrics
+      --links-only         Print authorized observability links without metric values
+      --namespace string   Namespace (default "mcp-servers-org")
+      --output string      Output format: text or json (default "text")
+
+Global Flags:
+      --debug      Enable debug mode with structured error logging
+      --use-kube   Use direct Kubernetes mode with kubectl; requires admin/operator cluster access (admin/dev/test only)

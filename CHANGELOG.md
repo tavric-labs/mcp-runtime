@@ -7,6 +7,20 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ## [Unreleased]
 
+### Added
+
+- Single-server `server status <name>`, platform-authenticated `server logs`
+  with bounded time windows and line limits, and `server metrics` with scoped
+  Prometheus/Grafana links. Authorized owners and team members can read
+  standalone-server container logs without Kubernetes credentials; gateway
+  metrics and Grafana authorization remain unchanged. Deploy the bounded-log
+  Runtime API before using the new CLI log contract. Grafana SSO activation
+  still requires the supported setup migration.
+- `cluster bind`, `cluster binding`, and `cluster unbind` save, inspect, and
+  remove an explicit kubeconfig/context target for `--use-kube` commands.
+  Bound commands print their target and reject invalid bindings without falling
+  back to another cluster; kubectl's current context stays unchanged.
+
 ### Changed
 
 - The OAuth Go example's SDK update returns unsupported-protocol rejections as

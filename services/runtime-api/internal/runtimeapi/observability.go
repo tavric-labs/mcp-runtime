@@ -10,7 +10,6 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -332,23 +331,29 @@ func fetchObservabilityMetric(ctx context.Context, query string) (*float64, stri
 	return &value, payload.Data.Result[0].Metric["tool"], nil
 }
 
-// HandleRuntimeObservabilityLogs exposes only the authenticated server's
-// recent container logs. The LogQL selector is constructed from the resolved
-// MCPServer identity; callers cannot supply arbitrary Loki queries.
+// HandleRuntimeObservabilityLogs exposes only the authorized server's container
+// logs, within a bounded window. The LogQL selector is constructed from the
+// resolved MCPServer identity; callers cannot supply arbitrary Loki queries.
+// Container logs exist without a gateway, so standalone servers are admitted.
 func (s *RuntimeServer) HandleRuntimeObservabilityLogs(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("allow", http.MethodGet)
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method_not_allowed"})
 		return
 	}
-	_, target, err := s.authorizedObservabilityTarget(r)
+	_, target, err := s.authorizedServerTarget(r, mcpServerOwnedByPrincipal)
 	if err != nil {
 		writeObservabilityError(w, err)
 		return
 	}
+	opts, err := parseLogQueryOptions(r.URL.RawQuery, time.Now())
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
 
 	query := observabilityLogSelector(target.Namespace, target.Name, string(target.UID))
-	queryURL, err := lokiQueryURL(lokiAPIBaseURL(), query)
+	queryURL, err := lokiQueryURL(lokiAPIBaseURL(), query, opts)
 	if err != nil {
 		log.Printf("observability loki proxy configuration error: %v", err)
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "logs not configured"})
@@ -373,46 +378,48 @@ func (s *RuntimeServer) HandleRuntimeObservabilityLogs(w http.ResponseWriter, r 
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "loki_query_failed"})
 		return
 	}
-	var payload struct {
-		Status string `json:"status"`
-		Data   struct {
-			Result []struct {
-				Stream map[string]string `json:"stream"`
-				Values [][]string        `json:"values"`
-			} `json:"result"`
-		} `json:"data"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, observabilityBodyLimit)).Decode(&payload); err != nil || payload.Status != "success" {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "loki_response_invalid"})
+	entries, err := decodeLokiLogEntries(resp.Body, opts.limit)
+	switch {
+	case errors.Is(err, errLokiResponseTooLarge):
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error(), "message": observabilityLogSizeAdvice})
+		return
+	case errors.Is(err, errLokiResponseInvalid):
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	case err != nil:
+		log.Printf("observability loki read failed namespace=%q server=%q err=%v", target.Namespace, target.Name, err)
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "loki_unavailable"})
 		return
 	}
-	type logEntry struct {
-		Timestamp string `json:"timestamp"`
-		Line      string `json:"line"`
-		Container string `json:"container,omitempty"`
-		Pod       string `json:"pod,omitempty"`
+	writeObservabilityLogs(w, observabilityLogsResponse{
+		Namespace: target.Namespace, Server: target.Name, Entries: entries,
+		Start: opts.start.Format(time.RFC3339Nano), End: opts.end.Format(time.RFC3339Nano),
+		Limit: opts.limit, Returned: len(entries), LimitReached: len(entries) == opts.limit,
+	})
+}
+
+// writeObservabilityLogs bounds the encoded response, which JSON escaping can
+// make larger than the backend body, and fails instead of truncating.
+func writeObservabilityLogs(w http.ResponseWriter, response observabilityLogsResponse) {
+	body, err := json.Marshal(response)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "observability_failed"})
+		return
 	}
-	entries := make([]logEntry, 0, observabilityLogLimit)
-	for _, stream := range payload.Data.Result {
-		for _, value := range stream.Values {
-			if len(value) < 2 {
-				continue
-			}
-			entries = append(entries, logEntry{Timestamp: value[0], Line: value[1], Container: stream.Stream["container"], Pod: stream.Stream["pod"]})
-		}
+	if len(body) > observabilityBodyLimit {
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "log_response_too_large", "message": observabilityLogSizeAdvice})
+		return
 	}
-	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Timestamp > entries[j].Timestamp })
-	if len(entries) > observabilityLogLimit {
-		entries = entries[:observabilityLogLimit]
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"namespace": target.Namespace, "server": target.Name, "entries": entries})
+	w.Header().Set("content-type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(body)
 }
 
 func lokiAPIBaseURL() string {
 	return strings.TrimSpace(envOr(envLokiAPIURL, defaultLokiAPIURL))
 }
 
-func lokiQueryURL(base, query string) (string, error) {
+func lokiQueryURL(base, query string, opts logQueryOptions) (string, error) {
 	base = strings.TrimSpace(base)
 	if base == "" {
 		return "", errors.New("Loki API URL is empty")
@@ -434,15 +441,23 @@ func lokiQueryURL(base, query string) (string, error) {
 	}
 	values := queryURL.Query()
 	values.Set("query", query)
-	values.Set("limit", fmt.Sprint(observabilityLogLimit))
+	values.Set("limit", strconv.Itoa(opts.limit))
 	values.Set("direction", "backward")
-	values.Set("start", fmt.Sprint(time.Now().Add(-time.Hour).UnixNano()))
-	values.Set("end", fmt.Sprint(time.Now().UnixNano()))
+	values.Set("start", strconv.FormatInt(opts.start.UnixNano(), 10))
+	values.Set("end", strconv.FormatInt(opts.end.UnixNano(), 10))
 	queryURL.RawQuery = values.Encode()
 	return queryURL.String(), nil
 }
 
+// authorizedObservabilityTarget resolves a server for gateway telemetry:
+// metrics, links, traces and every Grafana query.
 func (s *RuntimeServer) authorizedObservabilityTarget(r *http.Request) (principal, *mcpv1alpha1.MCPServer, error) {
+	return s.authorizedServerTarget(r, mcpServerObservableByPrincipal)
+}
+
+// authorizedServerTarget re-resolves the live MCPServer named by the request,
+// applies the endpoint's access predicate and requires an immutable identity.
+func (s *RuntimeServer) authorizedServerTarget(r *http.Request, allowed func(mcpv1alpha1.MCPServer, principal) bool) (principal, *mcpv1alpha1.MCPServer, error) {
 	if s == nil {
 		return principal{}, nil, observabilityRequestError{status: http.StatusServiceUnavailable, message: "runtime not available"}
 	}
@@ -473,7 +488,7 @@ func (s *RuntimeServer) authorizedObservabilityTarget(r *http.Request) (principa
 		code, msg := observabilityTargetReadStatus(err)
 		return principal{}, nil, observabilityRequestError{status: code, message: msg}
 	}
-	if !mcpServerObservableByPrincipal(*target, p) {
+	if !allowed(*target, p) {
 		return principal{}, nil, observabilityRequestError{status: http.StatusNotFound, message: "server not found"}
 	}
 	if target.UID == "" {
@@ -641,9 +656,13 @@ func expandObservabilityURLTemplate(template, namespace, serverName string) stri
 }
 
 func mcpServerObservableByPrincipal(server mcpv1alpha1.MCPServer, p principal) bool {
-	if !mcpv1alpha1.GatewayIsEnabled(server.Spec.Gateway) {
-		return false
-	}
+	return mcpv1alpha1.GatewayIsEnabled(server.Spec.Gateway) && mcpServerOwnedByPrincipal(server, p)
+}
+
+// mcpServerOwnedByPrincipal is the ownership rule shared by every telemetry
+// read: administrator, owning user or current team. Catalog visibility and
+// tool-call grants do not qualify.
+func mcpServerOwnedByPrincipal(server mcpv1alpha1.MCPServer, p principal) bool {
 	if p.Role == roleAdmin {
 		return true
 	}

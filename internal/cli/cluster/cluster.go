@@ -103,6 +103,7 @@ func NewWithManager(mgr *ClusterManager) *cobra.Command {
 	provisionCmd.Flags().BoolVar(&provisionDryRun, "dry-run", false, "Print the cluster config and command that would run without creating any cluster")
 
 	cmd.AddCommand(initCmd)
+	cmd.AddCommand(newClusterBindCmd(), newClusterBindingCmd(), newClusterUnbindCmd())
 	cmd.AddCommand(statusCmd)
 	cmd.AddCommand(configCmd)
 	cmd.AddCommand(provisionCmd)

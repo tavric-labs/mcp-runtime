@@ -5,10 +5,10 @@ for normal user and admin workflows. Use --use-kube only for admin/dev/test
 direct Kubernetes operations; it requires kubectl plus admin/operator kubeconfig
 and RBAC access.
 
-Create, apply, export, patch, and logs are direct Kubernetes operations and
+Create, apply, export, and patch are direct Kubernetes operations and
 require --use-kube. For platform workflows, use mcp-runtime auth login
 --api-url <platform-url> and platform-backed commands such as list, deploy,
-delete, status, and policy.
+delete, status, logs, metrics, and policy.
 
 For building images from source, use 'server build'.
 For pushing MCP server images, use 'server push'.
@@ -30,6 +30,7 @@ Available Commands:
   init           Initialize .mcp metadata for a server
   list           List MCP servers
   logs           View server logs
+  metrics        Show gateway metrics and observability links for an MCP server
   patch          Patch an MCP server manifest
   policy         Inspect rendered gateway policy for an MCP server
   push           Push a server image through the platform API

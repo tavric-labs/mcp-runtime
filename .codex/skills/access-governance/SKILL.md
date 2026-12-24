@@ -29,6 +29,13 @@ platform-store mutations, never a full session upsert that could undo revocation
 
 ## Rules (short)
 
+- CLI container logs use the platform API by default (`server logs <name>`),
+  including standalone servers. Preserve the live server UID and owner/team
+  authorization; catalog visibility and tool-call grants do not imply log
+  access. Time and line limits are enforced by runtime-api (default 1h/100,
+  maximum 24h/500), never just by the CLI. Metrics, links, traces and Grafana
+  remain gateway-gated. API errors must never fall back to `--use-kube`.
+
 - Platform login tokens have only `platform-api` audience. Call the supported
   platform gateway URL from CLI/clients; runtime/analytics exchange happens
   there. Direct API Service URLs reject the login bearer. The UI exchanges

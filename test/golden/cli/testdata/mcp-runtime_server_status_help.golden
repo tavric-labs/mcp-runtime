@@ -1,7 +1,7 @@
-List MCPServer resources with their Deployment/pod status, image, and pull secrets.
+List MCPServer resources with their Deployment/pod status, image, and pull secrets. Pass a server name to inspect one server.
 
 Usage:
-  mcp-runtime server status [flags]
+  mcp-runtime server status [name] [flags]
 
 Flags:
   -h, --help               help for status

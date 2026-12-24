@@ -4,6 +4,8 @@ Usage:
   mcp-runtime cluster [command]
 
 Available Commands:
+  bind          Save the kubeconfig and context used by --use-kube
+  binding       Show the saved --use-kube target
   cert          Manage cert-manager resources
   config        Configure cluster settings
   diagnostics   Diagnose an installed MCP Runtime cluster
@@ -14,6 +16,7 @@ Available Commands:
   operator-rbac Reconcile operator permissions from this release
   provision     Provision a new cluster
   status        Check cluster status
+  unbind        Remove the saved --use-kube target
 
 Flags:
   -h, --help   help for cluster

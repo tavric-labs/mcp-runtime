@@ -80,6 +80,191 @@ paths:
         "401": {description: Unauthorized}
         "403": {description: Administrator role required}
         "503": {description: Server counts unavailable}
+  /api/v1/runtime/observability/logs/query:
+    get:
+      summary: Read bounded container logs of one server
+      description: >-
+        Returns the newest lines of the current server instance, selected by exact
+        namespace, name and UID. Allowed for administrators, the owning user and
+        the server's team, with or without a gateway. Catalog visibility and
+        tool-call grants do not grant access. Defaults are the last 1h and 100
+        lines; maxima are a 24h window and 500 lines. The window width limit does
+        not promise retention. Unknown or repeated parameters are rejected, and
+        caller-supplied LogQL is not accepted. There is no pagination.
+      security:
+        - apiKeyAuth: []
+        - bearerAuth: []
+      parameters:
+        - {name: namespace, in: query, required: true, description: Namespace of the live MCPServer., schema: {type: string, minLength: 1}}
+        - {name: server, in: query, required: true, description: MCPServer name., schema: {type: string, minLength: 1}}
+        - name: since
+          in: query
+          description: >-
+            Positive Go duration such as 30m, 1h or 24h (no day unit), at most
+            24h, counted back from end. Mutually exclusive with start. Default 1h
+            when neither since nor start is given.
+          schema: {type: string}
+        - name: start
+          in: query
+          description: >-
+            RFC3339 timestamp with timezone, fractional seconds allowed, within
+            the Unix nanosecond range. Must be before end and at most 24h before
+            it. Default is end minus one hour.
+          schema: {type: string, format: date-time}
+        - name: end
+          in: query
+          description: >-
+            RFC3339 timestamp with timezone. Default is the server's current time.
+            Up to 5m in the future is resolved down to now; later is rejected.
+          schema: {type: string, format: date-time}
+        - name: limit
+          in: query
+          description: Maximum number of newest lines to return.
+          schema: {type: integer, minimum: 1, maximum: 500, default: 100}
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ObservabilityLogs"}
+        "400":
+          description: Missing or invalid query parameters. No telemetry backend is queried.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ObservabilityError"}
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ObservabilityError"}
+        "404":
+          description: Server not found, not observable by this principal, or foreign. The cases are not distinguished.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ObservabilityError"}
+        "405":
+          description: Only GET is allowed
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ObservabilityError"}
+        "413":
+          description: log_response_too_large. The encoded result exceeds 4 MiB; request a smaller limit or a narrower window. Nothing is truncated.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ObservabilityError"}
+        "500":
+          description: Authentication or authorization processing failed
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ObservabilityError"}
+        "502":
+          description: loki_unavailable, loki_query_failed, loki_response_invalid or loki_response_too_large (backend body over 4 MiB). Never reported as an empty window.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ObservabilityError"}
+        "503":
+          description: Runtime, Kubernetes, server identity or log backend configuration unavailable
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ObservabilityError"}
+  /api/v1/runtime/observability/metrics:
+    get:
+      summary: Read one-hour gateway metrics of one server
+      description: >-
+        Fixed server-scoped queries over the last hour for a gateway-enabled server
+        the principal administers or owns. A value is null when there is no sample
+        or its query failed; it is never replaced by zero.
+      security:
+        - apiKeyAuth: []
+        - bearerAuth: []
+      parameters:
+        - {name: namespace, in: query, required: true, description: Namespace of the live MCPServer., schema: {type: string, minLength: 1}}
+        - {name: server, in: query, required: true, description: MCPServer name., schema: {type: string, minLength: 1}}
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ObservabilityMetrics"}
+        "400":
+          description: Missing or invalid query parameters. No telemetry backend is queried.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ObservabilityError"}
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ObservabilityError"}
+        "404":
+          description: Server not found, not observable by this principal, or foreign. The cases are not distinguished.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ObservabilityError"}
+        "405":
+          description: Only GET is allowed
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ObservabilityError"}
+        "500":
+          description: Authentication or authorization processing failed
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ObservabilityError"}
+        "503":
+          description: Runtime, Kubernetes, server identity or log backend configuration unavailable
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ObservabilityError"}
+  /api/v1/runtime/observability/links:
+    get:
+      summary: Read authorized dashboard and query links for one server
+      description: >-
+        Links for a gateway-enabled server the principal administers or owns.
+        Grafana availability and its reason come from this response. No link
+        carries a credential.
+      security:
+        - apiKeyAuth: []
+        - bearerAuth: []
+      parameters:
+        - {name: namespace, in: query, required: true, description: Namespace of the live MCPServer., schema: {type: string, minLength: 1}}
+        - {name: server, in: query, required: true, description: MCPServer name., schema: {type: string, minLength: 1}}
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ObservabilityLinks"}
+        "400":
+          description: Missing or invalid query parameters. No telemetry backend is queried.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ObservabilityError"}
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ObservabilityError"}
+        "404":
+          description: Server not found, not observable by this principal, or foreign. The cases are not distinguished.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ObservabilityError"}
+        "405":
+          description: Only GET is allowed
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ObservabilityError"}
+        "500":
+          description: Authentication or authorization processing failed
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ObservabilityError"}
+        "503":
+          description: Runtime, Kubernetes, server identity or log backend configuration unavailable
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ObservabilityError"}
   /api/v1/runtime/observability/grafana/{path}:
     parameters:
       - name: path
@@ -385,7 +570,83 @@ paths:
             application/json:
               schema: { type: object, properties: { agent: { $ref: "#/components/schemas/Agent" } } }
 components:
+  securitySchemes:
+    apiKeyAuth: {type: apiKey, in: header, name: x-api-key}
+    bearerAuth: {type: http, scheme: bearer}
   schemas:
+    ObservabilityError:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string}
+        message: {type: string}
+    ObservabilityLogs:
+      type: object
+      required: [namespace, server, entries, start, end, limit, returned, limit_reached]
+      properties:
+        namespace: {type: string}
+        server: {type: string}
+        entries:
+          type: array
+          maxItems: 500
+          description: Newest first by numeric timestamp, then pod, container and line.
+          items:
+            type: object
+            required: [timestamp, line]
+            properties:
+              timestamp: {type: string, pattern: '^[0-9]+$', description: Unix time in nanoseconds.}
+              line: {type: string}
+              container: {type: string}
+              pod: {type: string}
+        start: {type: string, format: date-time, description: Resolved window start.}
+        end: {type: string, format: date-time, description: Resolved window end.}
+        limit: {type: integer, minimum: 1, maximum: 500}
+        returned: {type: integer, minimum: 0, maximum: 500}
+        limit_reached:
+          type: boolean
+          description: True when returned equals limit. It does not establish that more lines exist.
+    ObservabilityMetrics:
+      type: object
+      required: [window, tools_call_rate_per_second, tools_call_p95_seconds, upstream_5xx_rate_per_second, policy_deny_count]
+      properties:
+        window: {type: string, enum: [1h]}
+        tools_call_rate_per_second: {type: [number, "null"]}
+        tools_call_p95_seconds: {type: [number, "null"]}
+        upstream_5xx_rate_per_second: {type: [number, "null"]}
+        policy_deny_count: {type: [number, "null"]}
+        slowest_tool: {type: string}
+    ObservabilityLinks:
+      type: object
+      required: [namespace, server, prometheus, grafana]
+      properties:
+        namespace: {type: string}
+        server: {type: string}
+        team_id: {type: string}
+        prometheus:
+          type: object
+          required: [queries, direct_admin_only]
+          properties:
+            direct_admin_only: {type: boolean}
+            queries:
+              type: array
+              items:
+                type: object
+                required: [id, name, description, url]
+                properties:
+                  id: {type: string}
+                  name: {type: string}
+                  description: {type: string}
+                  url: {type: string, description: Authenticated platform query API link.}
+                  grafana_url: {type: string}
+                  query: {type: string}
+        grafana:
+          type: object
+          required: [available, direct_admin_only]
+          properties:
+            available: {type: boolean}
+            url: {type: string}
+            direct_admin_only: {type: boolean}
+            reason: {type: string}
     ErrorEnvelope:
       type: object
       required: [error, message]

@@ -270,28 +270,30 @@ func TestPromtailRelabelBuildsCRIPathAndWorkloadLabels(t *testing.T) {
 		{
 			name: "mcp server pod with operator app label",
 			meta: map[string]string{
-				"__meta_kubernetes_namespace":           "mcp-servers-org",
-				"__meta_kubernetes_pod_name":            "buddy-7d9f8-abcde",
-				"__meta_kubernetes_pod_uid":             uid,
-				"__meta_kubernetes_pod_container_name":  "buddy",
-				"__meta_kubernetes_pod_node_name":       node,
-				"__meta_kubernetes_pod_phase":           "Running",
-				"__meta_kubernetes_pod_label_app":       "buddy",
-				"__meta_kubernetes_pod_controller_name": "buddy-7d9f8",
+				"__meta_kubernetes_namespace":                           "mcp-servers-org",
+				"__meta_kubernetes_pod_name":                            "buddy-7d9f8-abcde",
+				"__meta_kubernetes_pod_uid":                             uid,
+				"__meta_kubernetes_pod_container_name":                  "buddy",
+				"__meta_kubernetes_pod_node_name":                       node,
+				"__meta_kubernetes_pod_phase":                           "Running",
+				"__meta_kubernetes_pod_label_app":                       "buddy",
+				"__meta_kubernetes_pod_label_mcpruntime_org_server_uid": "immutable-buddy-server",
+				"__meta_kubernetes_pod_controller_name":                 "buddy-7d9f8",
 			},
 			wantApp: "buddy",
 		},
 		{
 			name: "team namespace pod with recommended name label",
 			meta: map[string]string{
-				"__meta_kubernetes_namespace":                        "team-alpha",
-				"__meta_kubernetes_pod_name":                         "tools-0",
-				"__meta_kubernetes_pod_uid":                          uid,
-				"__meta_kubernetes_pod_container_name":               "server",
-				"__meta_kubernetes_pod_node_name":                    node,
-				"__meta_kubernetes_pod_phase":                        "Running",
-				"__meta_kubernetes_pod_label_app_kubernetes_io_name": "tools",
-				"__meta_kubernetes_pod_controller_name":              "tools",
+				"__meta_kubernetes_namespace":                           "team-alpha",
+				"__meta_kubernetes_pod_name":                            "tools-0",
+				"__meta_kubernetes_pod_uid":                             uid,
+				"__meta_kubernetes_pod_container_name":                  "server",
+				"__meta_kubernetes_pod_node_name":                       node,
+				"__meta_kubernetes_pod_phase":                           "Running",
+				"__meta_kubernetes_pod_label_app_kubernetes_io_name":    "tools",
+				"__meta_kubernetes_pod_label_mcpruntime_org_server_uid": "immutable-team-server",
+				"__meta_kubernetes_pod_controller_name":                 "tools",
 			},
 			wantApp: "tools",
 		},
@@ -317,12 +319,15 @@ func TestPromtailRelabelBuildsCRIPathAndWorkloadLabels(t *testing.T) {
 				t.Fatal("live pod target was dropped")
 			}
 			wantLabels := map[string]string{
-				"namespace": tc.meta["__meta_kubernetes_namespace"],
-				"pod":       tc.meta["__meta_kubernetes_pod_name"],
-				"container": tc.meta["__meta_kubernetes_pod_container_name"],
-				"node":      node,
-				"app":       tc.wantApp,
-				"__host__":  node,
+				// The immutable MCPServer UID is distinct from the pod UID used
+				// for the CRI file path. Missing server identity stays missing.
+				"server_uid": tc.meta["__meta_kubernetes_pod_label_mcpruntime_org_server_uid"],
+				"namespace":  tc.meta["__meta_kubernetes_namespace"],
+				"pod":        tc.meta["__meta_kubernetes_pod_name"],
+				"container":  tc.meta["__meta_kubernetes_pod_container_name"],
+				"node":       node,
+				"app":        tc.wantApp,
+				"__host__":   node,
 			}
 			for k, want := range wantLabels {
 				if labels[k] != want {

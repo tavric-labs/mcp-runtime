@@ -1605,8 +1605,10 @@ func (m *ServerManager) ViewServerLogs(name, namespace string, follow, previous 
 	return nil
 }
 
-// ServerStatus shows the status of MCP servers in a namespace.
-func (m *ServerManager) ServerStatus(namespace string) error {
+// ServerStatus shows the status of MCP servers in a namespace. A non-empty
+// name selects one server; unnamed output is unchanged.
+func (m *ServerManager) ServerStatus(namespace, name string) error {
+	name = strings.TrimSpace(name)
 	core.Header(fmt.Sprintf("MCP Servers in %s", namespace))
 	core.DefaultPrinter.Println()
 
@@ -1615,6 +1617,17 @@ func (m *ServerManager) ServerStatus(namespace string) error {
 		return err
 	}
 	if !useK {
+		if name != "" {
+			validatedName, validatedNamespace, err := validateServerInput(name, namespace)
+			if err != nil {
+				return err
+			}
+			item, err := plat.GetRuntimeServer(context.Background(), validatedNamespace, validatedName)
+			if err != nil {
+				return err
+			}
+			return printNamedAPIServerStatus(item)
+		}
 		items, err := plat.ListRuntimeServers(context.Background(), namespace)
 		if err != nil {
 			return err
@@ -1633,9 +1646,23 @@ func (m *ServerManager) ServerStatus(namespace string) error {
 		return nil
 	}
 
+	if name != "" {
+		validatedName, validatedNamespace, err := validateServerInput(name, namespace)
+		if err != nil {
+			return err
+		}
+		name = validatedName
+		namespace = validatedNamespace
+	}
+
 	// Get MCPServer details
+	serverArgs := []string{"get", "mcpserver", "-n", namespace}
+	if name != "" {
+		serverArgs = append(serverArgs, "--field-selector", "metadata.name="+name)
+	}
+	serverArgs = append(serverArgs, "-o", "jsonpath={range .items[*]}{.metadata.name}|{.spec.image}:{.spec.imageTag}|{.spec.replicas}|{.spec.ingressPath}|{.spec.useProvisionedRegistry}{\"\\n\"}{end}")
 	// #nosec G204 -- namespace from CLI flag; kubectl validates namespace names.
-	getServersCmd, err := m.kubectl.CommandArgs([]string{"get", "mcpserver", "-n", namespace, "-o", "jsonpath={range .items[*]}{.metadata.name}|{.spec.image}:{.spec.imageTag}|{.spec.replicas}|{.spec.ingressPath}|{.spec.useProvisionedRegistry}{\"\\n\"}{end}"})
+	getServersCmd, err := m.kubectl.CommandArgs(serverArgs)
 	if err != nil {
 		return err
 	}
@@ -1658,6 +1685,9 @@ func (m *ServerManager) ServerStatus(namespace string) error {
 
 	trimmed := strings.TrimSpace(string(out))
 	if trimmed == "" {
+		if name != "" {
+			return core.NewWithBase(nil, fmt.Sprintf("server %q not found in namespace %q", name, namespace))
+		}
 		core.Warn("No MCP servers found in namespace " + namespace)
 		return nil
 	}
@@ -1670,6 +1700,9 @@ func (m *ServerManager) ServerStatus(namespace string) error {
 		lines = append(lines, line)
 	}
 	if len(lines) == 0 {
+		if name != "" {
+			return core.NewWithBase(nil, fmt.Sprintf("server %q not found in namespace %q", name, namespace))
+		}
 		core.Warn("No MCP servers found in namespace " + namespace)
 		return nil
 	}
@@ -1708,8 +1741,12 @@ func (m *ServerManager) ServerStatus(namespace string) error {
 	core.DefaultPrinter.Println()
 	core.Section("Pod Status")
 
+	podSelector := core.SelectorManagedBy
+	if name != "" {
+		podSelector = core.SelectorManagedBy + "," + core.LabelApp + "=" + name
+	}
 	// #nosec G204 -- namespace from CLI flag; fixed label selector.
-	podCmd, err := m.kubectl.CommandArgs([]string{"get", "pods", "-n", namespace, "-l", core.SelectorManagedBy, "-o", "custom-columns=NAME:.metadata.name,READY:.status.containerStatuses[0].ready,STATUS:.status.phase,RESTARTS:.status.containerStatuses[0].restartCount"})
+	podCmd, err := m.kubectl.CommandArgs([]string{"get", "pods", "-n", namespace, "-l", podSelector, "-o", "custom-columns=NAME:.metadata.name,READY:.status.containerStatuses[0].ready,STATUS:.status.phase,RESTARTS:.status.containerStatuses[0].restartCount"})
 	if err != nil {
 		return err
 	}
