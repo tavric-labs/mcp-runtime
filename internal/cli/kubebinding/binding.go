@@ -89,7 +89,7 @@ func Load() (*Binding, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- fixed kube-binding.json filename in the user's CLI configuration directory.
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
