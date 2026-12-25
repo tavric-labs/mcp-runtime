@@ -54,6 +54,12 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
   compiled client libraries; align Kubernetes clients on 0.37.4 and OpenAPI on
   0.154.0. Preserve existing HTTP transport instrumentation with otelhttp 0.73.0.
   [#1033](https://github.com/tavric-labs/mcp-runtime/issues/1033)
+- macOS adapter packaging (`hack/release/macos-adapter/package.sh`) failed on
+  macOS 27 because its `lipo -verify_arch arm64 x86_64` check is rejected there;
+  each architecture is now verified separately, which also works on older macOS.
+- The console labels a grant's stored team value "Team ID", and the macOS adapter
+  labels the signed-in user and agent values as IDs, instead of showing raw IDs
+  under a name-like label.
 
 ### Security
 

@@ -33,6 +33,19 @@ OUT="$(cd "${OUT}" && pwd)"
 BUILD_TMP="$(mktemp -d)"
 trap 'rm -rf "${BUILD_TMP}"' EXIT
 
+# Newer macOS toolchains reject `lipo -verify_arch arm64 x86_64` (more than one
+# architecture per call). Checking each one separately means the same thing,
+# the file must contain every listed architecture, and works on old and new.
+verify_universal() {
+  local binary="$1" arch
+  for arch in arm64 x86_64; do
+    lipo "${binary}" -verify_arch "${arch}" || {
+      echo "${binary} is missing the ${arch} slice" >&2
+      return 1
+    }
+  done
+}
+
 build_cli() {
   local goarch="$1"
   local dest="${BUILD_TMP}/mcp-runtime-darwin-${goarch}"
@@ -61,7 +74,7 @@ build_cli arm64
 build_cli amd64
 lipo -create "${BUILD_TMP}/mcp-runtime-darwin-arm64" "${BUILD_TMP}/mcp-runtime-darwin-amd64" \
   -output "${BUILD_TMP}/mcp-runtime"
-lipo "${BUILD_TMP}/mcp-runtime" -verify_arch arm64 x86_64
+verify_universal "${BUILD_TMP}/mcp-runtime"
 "${BUILD_TMP}/mcp-runtime" --version | grep -F "${PACKAGE_VERSION}"
 
 APP="${BUILD_TMP}/MCPRuntimeAdapter.app"
@@ -88,7 +101,7 @@ for swift_arch in arm64 x86_64; do
 done
 lipo -create "${BUILD_TMP}/MCPRuntimeAdapter-arm64" "${BUILD_TMP}/MCPRuntimeAdapter-x86_64" \
   -output "${APP}/Contents/MacOS/MCPRuntimeAdapter"
-lipo "${APP}/Contents/MacOS/MCPRuntimeAdapter" -verify_arch arm64 x86_64
+verify_universal "${APP}/Contents/MacOS/MCPRuntimeAdapter"
 cp "${BUILD_TMP}/mcp-runtime" "${APP}/Contents/Helpers/mcp-runtime"
 cp "${BUILD_TMP}/mcp-runtime" "${OUT}/mcp-runtime-darwin-universal"
 plutil -lint "${APP}/Contents/Info.plist"

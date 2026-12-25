@@ -106,7 +106,7 @@ export function expiryText(value: string | undefined): string {
 // One labelled rendering of a grant or session subject, shared by the lists and
 // the detail page.
 export function SubjectList({ subject }: { subject: GrantSummary["subject"] }) {
-  const entries = [["Human", subject?.humanID], ["Agent", subject?.agentID], ["Team", subject?.teamID]].filter(([, value]) => value);
+  const entries = [["Human", subject?.humanID], ["Agent", subject?.agentID], ["Team ID", subject?.teamID]].filter(([, value]) => value);
   return entries.length ? <dl className="access-subject">{entries.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl> : <span className="muted">Unreported subject</span>;
 }
 

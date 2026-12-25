@@ -127,7 +127,7 @@ struct ContentView: View {
             if daemonUp && !profiles.isEmpty {
                 HStack(spacing: 8) {
                     summaryChip("\(profiles.count) \(profiles.count == 1 ? "profile" : "profiles")", tone: sea)
-                    summaryChip("\(enrolledCount) enrolled", tone: moss)
+                    summaryChip("\(enrolledCount) enrolled", tone: enrolledCount > 0 ? moss : .secondary)
                     if blockedCount > 0 {
                         summaryChip("\(blockedCount) need attention", tone: amber)
                     }
@@ -369,7 +369,7 @@ struct ContentView: View {
                     .foregroundStyle(.secondary)
             }
             if let human = profile.human, !human.isEmpty {
-                Text("Signed-in user: \(human)")
+                Text("Signed-in user ID: \(human)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
