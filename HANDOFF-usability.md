@@ -80,6 +80,36 @@ has **not** run.
   URLs silently show another page.
 - The console's Claude Desktop config tab is unverified against the real client.
 
+## Smaller leftovers
+
+Still true in the tree at handoff:
+
+- `docs/architecture.md`, `docs/runtime-operations.md` and `docs/self-hosting.md`
+  still use the link text "Agent Adapters"; elsewhere it is "Client Connections".
+- The workspace button says "Open server catalog" and the admin overview metric
+  says "Agent identities"; both differ from the agreed terms. E2E drivers assert
+  these labels, so change them together.
+- `adapter service` still suggests "run adapter service install" without the
+  `mcp-runtime` prefix.
+
+Reported during the work and not rechecked:
+
+- Recent requests shows "Allowed" for monitor-mode calls that would be denied.
+- Some activity tables show raw decision and role values.
+- Team Activity shows Allowed or Denied with no reason code.
+- `gateway apply --mcp-host` wording; two flags print their default twice.
+- `docs/hosted-quickstart.md` says adapter tool calls are denied with
+  `401 missing_identity` on the hosted platform, while the Connect tab tells
+  users to make a call and check Activity. Rehearse this before a demo.
+
+## Demo and final checks
+
+- Demo on a local Kind platform; the branch is not deployed anywhere else.
+- Check the demo works without hosted services, and load images beforehand.
+- Before marking the PR ready: `go test -race`, `hack/ci/check-scripts.sh`,
+  a mkdocs build, `graphify update .`, and no weakened or deleted tests.
+- Check the CI results on PR #1045.
+
 ## Agent identity design
 
 Reuse existing data, routes and actions only: no new endpoints or permissions,
