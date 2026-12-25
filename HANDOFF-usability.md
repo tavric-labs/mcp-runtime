@@ -17,14 +17,17 @@ may change in design, using existing data, API calls, routes and actions. Add a
 supporting change only where a usability fix cannot work without it, keep it small,
 test it, never widen access, and list it for me.
 
-Install nothing on this machine. Never launch or control the desktop adapter app and
-never install the adapter as a service. Test only with the CLI and the console in a
-browser, against a local Kind cluster. Run the built CLI, tests and browser checks in
-Linux containers. Never use production credentials or hosted platforms. Do not read
-keychains or credential files, and set up no background services or scheduled jobs.
+Updated by the owner on 2026-12-26 (their personal laptop, full permission): you may
+install software, launch and drive the macOS adapter app, install the adapter as a
+service, run builds and tests locally, and use the console in a browser. Test the
+adapter UI/UX in rounds and improve it. Work against the local Kind cluster; the
+repo's prod guardrails in CLAUDE.md still apply. The owner explicitly authorized
+the production deploy and patch releases for this work: snapshot first, use a
+per-command prod kubeconfig, never leave prod as the current context, and never
+print credentials.
 
-Ask before pushing or posting anything. Finish with what passed, what failed, what
-was not run, and what to show in a demo.
+No need to ask before pushing or posting for this branch. Finish with what passed,
+what failed, what was not run, and what to show in a demo.
 ```
 
 ## What was done
@@ -65,6 +68,40 @@ has **not** run.
 4. **Demo script**: publish a server, create an agent, grant access, one allowed
    and one denied call with its reason, activity, deactivate. Run it end to end.
 5. **Final gate** on the finished tree.
+
+## Round log (2026-12-26, Kind + adapter testing)
+
+Fixed, each with a test written first:
+
+- `server build image` typo: the error said "metadata file not found" although the
+  file existed. It now names the directory and lists the servers it does define.
+- `server deploy` timeout when pods are ready but IngressReady is False (strict mode,
+  any local/NodePort cluster): the error now explains the load-balancer wait and
+  `MCP_INGRESS_READINESS_MODE=permissive`.
+- Unknown-flag errors suggest the real flag (`--agent-id` vs `--agent`, `--team` on
+  `server status` -> `--namespace mcp-team-<slug>`). Adds a direct `pflag` import (go.mod).
+- macOS adapter: the "Copy command" button copied `mcp-runtime auth login`, which
+  fails because `--api-url` is required. Now `AdapterCommands.signIn()`.
+- macOS adapter: plain-language service state, next-step banners that clear.
+
+Found, not changed (needs your decision, behaviour/flag changes):
+
+- `server build image` checks the metadata only after the Docker build, so a wrong
+  server name wastes the build and leaves an orphan image. A preflight would fail
+  earlier with the same error, but existing tests pin the current order.
+- `server build image --platform` defaults to linux/amd64; on an Apple Silicon Kind
+  node the image will not run. Right for the amd64 production host; needs a docs note.
+- `server status` has `--namespace` only, `deploy` has `--team`; `access explain`
+  uses `--agent`, `grant init` uses `--agent-id`.
+- Example metadata contains `auth: {}`, which makes deploy demand OAuth settings.
+- `server connect-config` prints an http URL on :18080 even when adapter
+  certificates need https on :18443.
+- Test-mode Kind needs `MCP_ADAPTER_CERTIFICATES=true` for `adapter proxy` enrollment;
+  the error names the variable but not that setup must be rerun with it.
+
+Kind notes: an 8 GB Mac starves the control plane on the full stack (setup failed
+twice at the helper pod). A fresh single-replica cluster, with Grafana, Prometheus,
+Loki, Tempo and the OTel collector scaled down during the image push, worked.
 
 ## Decisions and known issues (behaviour not changed here)
 

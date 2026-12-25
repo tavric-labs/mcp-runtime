@@ -113,7 +113,7 @@ struct ContentView: View {
                     Text("MCP Runtime Adapter")
                         .font(.title3.weight(.semibold))
                         .foregroundStyle(.primary)
-                    Text(!serviceAction.isEmpty ? serviceProgress : (daemonUp ? "Local profiles on \(listenAddr)" : "Daemon is not answering"))
+                    Text(!serviceAction.isEmpty ? serviceProgress : (daemonUp ? "Local profiles on \(listenAddr)" : (ControlClient.launchAgentInstalled() ? "The adapter service is not running" : "The adapter service is not installed yet")))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -250,7 +250,7 @@ struct ContentView: View {
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .top, spacing: 10) {
-                        setupStep("1", title: "Sign in", detail: "Choose the account with access to the server.")
+                        setupStep("1", title: "Sign in", detail: "Paste the copied command into Terminal. Self-hosting? Replace the URL with your platform's.")
                         Spacer(minLength: 8)
                         Button(signInCommandCopied ? "Copied" : "Copy command") {
                             copySignInCommand()
@@ -310,7 +310,7 @@ struct ContentView: View {
             Circle()
                 .fill(ready ? moss : amber)
                 .frame(width: 8, height: 8)
-            Text(!serviceAction.isEmpty ? serviceProgress : (daemonUp ? (listenerReady ? "Ready" : "Starting") : "Stopped"))
+            Text(!serviceAction.isEmpty ? serviceProgress : (daemonUp ? (listenerReady ? "Ready" : "Starting") : (ControlClient.launchAgentInstalled() ? "Not running" : "Not installed")))
                 .font(.caption.weight(.semibold))
         }
         .padding(.horizontal, 10)
@@ -511,7 +511,7 @@ struct ContentView: View {
         case "enrolled":
             return "Connect your agent to the local URL. Reconnect refreshes this profile’s connection."
         case "sign_in_required":
-            return "Sign in with mcp-runtime auth login and verify this agent has a matching access grant, then choose Reconnect."
+            return "Sign in with \(AdapterCommands.signInHint) and verify this agent has a matching access grant, then choose Reconnect."
         case "renewal_failed":
             return "The session certificate could not be renewed. Inspect shows the safe details."
         default:
@@ -615,9 +615,10 @@ struct ContentView: View {
                 DispatchQueue.main.async {
                     busy = false
                     serviceAction = ""
-                    banner = "Adapter service \(action) completed."
+                    banner = serviceDoneMessage(action)
                     bannerIsError = false
                     refresh()
+                    dismissBannerLater(banner)
                 }
             } catch {
                 DispatchQueue.main.async {
@@ -627,6 +628,24 @@ struct ContentView: View {
                     bannerIsError = true
                 }
             }
+        }
+    }
+
+    private func serviceDoneMessage(_ action: String) -> String {
+        switch action {
+        case "install": return "Adapter service installed and running. Add a profile to connect an agent."
+        case "start": return "Adapter service started."
+        case "restart": return "Adapter service restarted."
+        case "stop": return "Adapter service stopped. Agents cannot reach local MCP URLs until you start it."
+        case "uninstall": return "Adapter service uninstalled. Saved profiles stay on this Mac."
+        default: return "Adapter service updated."
+        }
+    }
+
+    /// Success messages clear themselves; errors stay until dismissed.
+    private func dismissBannerLater(_ message: String) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+            if banner == message && !bannerIsError { banner = "" }
         }
     }
 
@@ -925,7 +944,7 @@ struct ContentView: View {
 
     private func copySignInCommand() {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString("mcp-runtime auth login", forType: .string)
+        NSPasteboard.general.setString(AdapterCommands.signIn(), forType: .string)
         signInCommandCopied = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             signInCommandCopied = false

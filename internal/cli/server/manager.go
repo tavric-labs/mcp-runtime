@@ -843,8 +843,8 @@ func waitForDeployedServer(ctx context.Context, plat *platformapi.PlatformClient
 			if last != nil {
 				return platformapi.ServerListItem{}, core.NewWithBase(
 					nil,
-					fmt.Sprintf("server %s was applied in namespace %s but did not become ready within %s (%s)",
-						name, namespace, timeout.Round(time.Second), serverDeployStatusDetails(*last)),
+					fmt.Sprintf("server %s was applied in namespace %s but did not become ready within %s (%s)%s",
+						name, namespace, timeout.Round(time.Second), serverDeployStatusDetails(*last), deployTimeoutHintSuffix(*last)),
 				)
 			}
 			return platformapi.ServerListItem{}, core.NewWithBase(
@@ -880,6 +880,27 @@ func serverStatusObservedForGeneration(server platformapi.ServerListItem, expect
 		}
 	}
 	return false
+}
+
+// deployTimeoutHint names the blocker when the pods are up but the Ingress never
+// became ready. Strict mode waits for a published load-balancer address, which
+// local and NodePort clusters do not provide.
+func deployTimeoutHint(server platformapi.ServerListItem) string {
+	for _, condition := range server.Conditions {
+		if condition.Type == "IngressReady" && condition.Status == metav1.ConditionFalse {
+			return "IngressReady is False: strict mode waits for the Ingress to publish a load-balancer address. " +
+				"On a local or NodePort cluster an administrator can set MCP_INGRESS_READINESS_MODE=permissive on the operator " +
+				"(see docs/runtime-operations.md)"
+		}
+	}
+	return ""
+}
+
+func deployTimeoutHintSuffix(server platformapi.ServerListItem) string {
+	if hint := deployTimeoutHint(server); hint != "" {
+		return ". " + hint
+	}
+	return ""
 }
 
 func serverDeployStatusDetails(server platformapi.ServerListItem) string {

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"mcp-runtime/internal/cli/authfile"
 )
@@ -23,6 +24,40 @@ var (
 	otherHTTP401Pattern = regexp.MustCompile(`(initialize|tools/list|server/discover|discovery|preflight) returned HTTP 401`)
 )
 
+var unknownFlagPattern = regexp.MustCompile(`^unknown flag: --([A-Za-z0-9][A-Za-z0-9-]*)$`)
+
+// unknownFlagSuggestion points at the real flag a user most likely meant when
+// related commands spell it differently (for example --agent-id and --agent).
+// It only matches a flag whose name is a prefix of the typed one or the other
+// way round, so it never guesses between unrelated flags.
+func unknownFlagSuggestion(cmd *cobra.Command, message string) string {
+	match := unknownFlagPattern.FindStringSubmatch(message)
+	if match == nil {
+		return ""
+	}
+	typed := match[1]
+	var names []string
+	collect := func(f *pflag.Flag) { names = append(names, f.Name) }
+	cmd.Flags().VisitAll(collect)
+	cmd.InheritedFlags().VisitAll(collect)
+	if typed == "team" {
+		for _, name := range names {
+			if name == "namespace" {
+				return "Team servers live in mcp-team-<slug>; use --namespace mcp-team-<slug>."
+			}
+		}
+	}
+	for _, name := range names {
+		if name == "help" || len(name) < 3 {
+			continue
+		}
+		if strings.HasPrefix(typed, name) || strings.HasPrefix(name, typed) {
+			return "Did you mean --" + name + "?"
+		}
+	}
+	return ""
+}
+
 // errorHint returns the next step to print under a failed command's error, or
 // "" when there is nothing useful to add. It never changes the error itself.
 func errorHint(cmd *cobra.Command, err error) string {
@@ -31,7 +66,11 @@ func errorHint(cmd *cobra.Command, err error) string {
 	}
 	message := err.Error()
 	if usageErrorPattern.MatchString(message) {
-		return "Usage: " + cmd.UseLine() + "\nSee: " + cmd.CommandPath() + " --help"
+		hint := "Usage: " + cmd.UseLine() + "\nSee: " + cmd.CommandPath() + " --help"
+		if suggestion := unknownFlagSuggestion(cmd, message); suggestion != "" {
+			hint = suggestion + "\n" + hint
+		}
+		return hint
 	}
 	if strings.HasPrefix(message, "unknown command ") {
 		return "See: " + cmd.CommandPath() + " --help"

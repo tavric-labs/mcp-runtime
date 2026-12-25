@@ -27,7 +27,11 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
   and error states, readable refusal reasons, CLI help examples and next-step
   hints on errors, an updated CLI reference and a new
   [console and CLI map](docs/ui-and-cli-map.md). No new commands, flags, pages,
-  routes or API calls.
+  routes or API calls. Mistyped server names in `server build image` list the
+  servers the metadata defines, a `server deploy` timeout explains a pending
+  Ingress load-balancer address, unknown-flag errors suggest the nearest real
+  flag, and the macOS adapter's copied sign-in command now includes the required
+  `--api-url`.
 - The OAuth Go example's SDK update returns unsupported-protocol rejections as
   structured JSON-RPC errors (`-32022`, with requested/supported versions) while
   retaining HTTP 400. QA checks these structured fields instead of SDK message

@@ -217,6 +217,29 @@ func normalizeDockerBuildPlatform(platform string) string {
 	return defaultDockerBuildPlatform
 }
 
+// missingServerDetail explains why no metadata file matched serverName: it
+// names the directory searched and the servers that directory does list, so a
+// mistyped name is obvious and an empty directory points at `server init`.
+func missingServerDetail(serverName, metadataDir string) string {
+	files, _ := filepath.Glob(filepath.Join(metadataDir, "*.yaml"))
+	ymlFiles, _ := filepath.Glob(filepath.Join(metadataDir, "*.yml"))
+	files = append(files, ymlFiles...)
+	var known []string
+	for _, file := range files {
+		registry, err := blueprint.LoadFromFile(file)
+		if err != nil {
+			continue
+		}
+		for _, s := range registry.Servers {
+			known = append(known, s.Name)
+		}
+	}
+	if len(known) == 0 {
+		return fmt.Sprintf("no servers are defined in %s; run `mcp-runtime server init %s` first", metadataDir, serverName)
+	}
+	return fmt.Sprintf("%s lists %s, not %s; check the name or run `mcp-runtime server init %s`", metadataDir, strings.Join(known, ", "), serverName, serverName)
+}
+
 func updateMetadataImage(serverName, imageName, tag, metadataFile, metadataDir string) error {
 	// Find the metadata file containing this server
 	var targetFile string
@@ -247,8 +270,9 @@ func updateMetadataImage(serverName, imageName, tag, metadataFile, metadataDir s
 	}
 
 	if targetFile == "" {
-		err := core.NewWithBase(core.ErrMetadataFileNotFound, fmt.Sprintf("metadata file not found for server %s", serverName))
-		core.Error("Metadata file not found")
+		detail := missingServerDetail(serverName, metadataDir)
+		err := core.NewWithBase(core.ErrMetadataFileNotFound, fmt.Sprintf("metadata file not found for server %s: %s", serverName, detail))
+		core.Error("Metadata file not found: " + detail)
 		// Note: No logger available in this helper function
 		return err
 	}
