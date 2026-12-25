@@ -124,13 +124,11 @@ Loki, Tempo and the OTel collector scaled down during the image push, worked.
 
 Still true in the tree at handoff:
 
-- `docs/architecture.md`, `docs/runtime-operations.md` and `docs/self-hosting.md`
-  still use the link text "Agent Adapters"; elsewhere it is "Client Connections".
+- Done: the "Agent Adapters" link text in three docs now says "Client Connections".
 - The workspace button says "Open server catalog" and the admin overview metric
   says "Agent identities"; both differ from the agreed terms. E2E drivers assert
   these labels, so change them together.
-- `adapter service` still suggests "run adapter service install" without the
-  `mcp-runtime` prefix.
+- Done: `adapter service` hints now say `mcp-runtime adapter service install|start`.
 
 Reported during the work and not rechecked:
 

@@ -435,7 +435,7 @@ approval policy; see the linked adapter guide. Set
 set `MCP_TRUST_DOMAIN` (for example `mcpruntime.org`). OAuth remains optional:
 omit `spec.auth` for cert-only routes, or add `spec.auth` when direct clients
 need a bearer. See
-[Agent Adapters](connect-clients.md#enterprise-mtls-and-spiffe).
+[Client Connections](connect-clients.md#enterprise-mtls-and-spiffe).
 
 The bundled mcp-auth authorization server is optional and off by default. Check
 the provider with `mcp-runtime auth provider-check --issuer-url <issuer>`,

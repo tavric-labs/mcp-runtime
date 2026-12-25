@@ -181,7 +181,7 @@ Operational notes:
 - Set `MCP_RUNTIME_LOG_LEVEL=info` on the adapter to print runtime 4xx
   denials to stderr.
 
-See [Agent Adapters](connect-clients.md) for build commands and full
+See [Client Connections](connect-clients.md) for build commands and full
 integration examples.
 
 ## Operator internals (high-level)

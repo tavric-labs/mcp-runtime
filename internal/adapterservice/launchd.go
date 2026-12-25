@@ -131,7 +131,7 @@ func (s Store) Install(ctx context.Context, executable string) error {
 
 func (s Store) Start(ctx context.Context) error {
 	if !s.Installed() {
-		return errors.New("adapter service is not installed; run adapter service install")
+		return errors.New("adapter service is not installed; run mcp-runtime adapter service install")
 	}
 	if _, err := s.Request(ctx, "GET", "/v1/status"); err == nil {
 		return nil
