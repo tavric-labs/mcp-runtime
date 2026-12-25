@@ -2,11 +2,47 @@
 
 Temporary working note for `ui/demo_usability`. Delete it before merging.
 
-## Done
+## Prompt to continue
 
-- Console, CLI and docs wording, states, next-step hints and styling.
-- `docs/cli-reference.md` matched to `--help`; new `docs/ui-and-cli-map.md`.
-- CLI help goldens regenerated; `services/ui/static` rebuilt.
+Paste this into a coding agent on the other machine, after checking out the branch
+(`git fetch origin && git switch ui/demo_usability`):
+
+```text
+Continue the usability work on branch ui/demo_usability (draft PR #1045) in this repo.
+Read HANDOFF-usability.md first, confirm its "Done" list against the diff, then work
+through "Remaining" in order. Do not redo finished work.
+
+Rules: improve usability only, no new features. The agent identity and access screens
+may change in design, using existing data, API calls, routes and actions. Add a
+supporting change only where a usability fix cannot work without it, keep it small,
+test it, never widen access, and list it for me.
+
+Install nothing on this machine. Never launch or control the desktop adapter app and
+never install the adapter as a service. Test only with the CLI and the console in a
+browser, against a local Kind cluster. Run the built CLI, tests and browser checks in
+Linux containers. Never use production credentials or hosted platforms. Do not read
+keychains or credential files, and set up no background services or scheduled jobs.
+
+Ask before pushing or posting anything. Finish with what passed, what failed, what
+was not run, and what to show in a demo.
+```
+
+## What was done
+
+| Area | Changes |
+|---|---|
+| Sign-in and navigation | Explains what the product is and what to do first; clearer labels and breadcrumbs; a page that fails to render offers Reload |
+| Servers | Clearer catalog, detail and connect text; server refusal reasons are shown |
+| Agents and access | Plain explanations of grants and sessions, next step after creating a grant, CLI equivalents on the Connect tab |
+| Workspace and keys | One-time key notice makes Copy the main action |
+| Admin and requests | Administration pages grouped; Allowed, Denied and Would be denied labels; readable errors |
+| Styling | Consistent spacing and states; checked at 390, 1280 and 1920px in light and dark |
+| CLI | Rewritten help and examples across command groups; `team init` hidden from help; one next-step hint on errors |
+| Docs | CLI reference, console/CLI map, getting started, guides and troubleshooting |
+
+How it was reviewed: analysts audited the console, CLI and docs, then separate
+owners implemented the findings. The separate adversarial review of the whole diff
+has **not** run.
 
 ## Checks (on the author's machine, before commit)
 
