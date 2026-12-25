@@ -13,6 +13,7 @@ import (
 type KubectlClient struct {
 	exec       Executor
 	validators []ExecValidator
+	targetArgs []string
 }
 
 // NewKubectlClient creates a KubectlClient with default validators.
@@ -33,7 +34,18 @@ func NewKubectlClient(exec Executor) (*KubectlClient, error) {
 // CommandArgs builds a kubectl command with the given arguments.
 // Validates arguments against configured validators before building.
 func (c *KubectlClient) CommandArgs(args []string) (Command, error) {
+	if len(c.targetArgs) > 0 {
+		args = append(append([]string(nil), c.targetArgs...), args...)
+	}
 	return c.exec.Command("kubectl", args, c.validators...)
+}
+
+// WithKubeTarget pins kubectl's file and context until the returned restore
+// function is called. It does not change process environment or kubeconfig files.
+func (c *KubectlClient) WithKubeTarget(path, context string) func() {
+	previous := c.targetArgs
+	c.targetArgs = []string{"--kubeconfig=" + path, "--context=" + context}
+	return func() { c.targetArgs = previous }
 }
 
 // Output runs kubectl with the given arguments and returns stdout.

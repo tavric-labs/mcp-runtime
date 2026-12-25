@@ -31,10 +31,10 @@ for normal user and admin workflows. Use --use-kube only for admin/dev/test
 direct Kubernetes operations; it requires kubectl plus admin/operator kubeconfig
 and RBAC access.
 
-Create, apply, export, patch, and logs are direct Kubernetes operations and
+Create, apply, export, and patch are direct Kubernetes operations and
 require --use-kube. For platform workflows, use mcp-runtime auth login
 --api-url <platform-url> and platform-backed commands such as list, deploy,
-delete, status, and policy.
+delete, status, logs, metrics, and policy.
 
 For building images from source, use 'server build'.
 For pushing MCP server images, use 'server push'.`,
@@ -272,31 +272,91 @@ mcp-servers-org); --team is unavailable.`,
 	var previous bool
 	var tail int
 	var since string
+	var logsStart string
+	var logsEnd string
+	var logsLimit int
+	var logsOutput string
 	logsCmd := &cobra.Command{
 		Use:   "logs [name]",
 		Short: "View server logs",
-		Long:  "View logs from an MCP server",
-		Args:  cobra.ExactArgs(1),
+		Long: `View logs from an MCP server.
+
+By default this uses the authenticated platform API and returns a bounded
+snapshot. Platform defaults are the last 1h and 100 lines (maximum 24h and 500).
+Use --use-kube for direct kubectl logs, including --follow, --previous, and
+the historical --tail default of 200.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return mgr.ViewServerLogs(args[0], logsNamespace, follow, previous, tail, since)
+			return mgr.handleServerLogs(serverLogsRequest{
+				Name:          args[0],
+				Namespace:     logsNamespace,
+				Follow:        follow,
+				Previous:      previous,
+				Tail:          tail,
+				TailChanged:   cmd.Flags().Changed("tail"),
+				Since:         since,
+				SinceChanged:  cmd.Flags().Changed("since"),
+				Start:         logsStart,
+				StartChanged:  cmd.Flags().Changed("start"),
+				End:           logsEnd,
+				EndChanged:    cmd.Flags().Changed("end"),
+				Limit:         logsLimit,
+				LimitChanged:  cmd.Flags().Changed("limit"),
+				Output:        logsOutput,
+				OutputChanged: cmd.Flags().Changed("output"),
+			})
 		},
 	}
 	logsCmd.Flags().StringVar(&logsNamespace, "namespace", core.DefaultServerNamespace, "Namespace")
-	logsCmd.Flags().BoolVar(&follow, "follow", false, "Follow log output")
-	logsCmd.Flags().BoolVar(&previous, "previous", false, "Show logs from the previous container instance")
-	logsCmd.Flags().IntVar(&tail, "tail", 200, "Number of recent log lines to show (-1 for all)")
+	logsCmd.Flags().BoolVar(&follow, "follow", false, "Follow log output (direct Kubernetes mode only)")
+	logsCmd.Flags().BoolVar(&previous, "previous", false, "Show logs from the previous container instance (direct Kubernetes mode only)")
+	logsCmd.Flags().IntVar(&tail, "tail", 200, "Kubernetes: recent log lines to show (-1 for all). Platform API: explicit positive value mapped to --limit")
 	logsCmd.Flags().StringVar(&since, "since", "", "Only return logs newer than a relative duration like 5m or 1h")
+	logsCmd.Flags().StringVar(&logsStart, "start", "", "Platform API: window start as RFC3339 with timezone")
+	logsCmd.Flags().StringVar(&logsEnd, "end", "", "Platform API: window end as RFC3339 with timezone")
+	logsCmd.Flags().IntVar(&logsLimit, "limit", apiLogsDefaultLimit, "Platform API: maximum log lines to return (1-500)")
+	logsCmd.Flags().StringVar(&logsOutput, "output", "text", "Platform API: output format (text|json)")
 
 	var statusNamespace string
 	statusCmd := &cobra.Command{
-		Use:   "status",
+		Use:   "status [name]",
 		Short: "Show MCP server runtime status (pods, images, pull secrets)",
-		Long:  "List MCPServer resources with their Deployment/pod status, image, and pull secrets.",
+		Long:  "List MCPServer resources with their Deployment/pod status, image, and pull secrets. Pass a server name to inspect one server.",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if err := cobra.MaximumNArgs(1)(cmd, args); err != nil {
+				return err
+			}
+			if len(args) == 1 {
+				_, _, err := validateServerInput(args[0], statusNamespace)
+				return err
+			}
+			return nil
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return mgr.ServerStatus(statusNamespace)
+			name := ""
+			if len(args) == 1 {
+				name = args[0]
+			}
+			return mgr.ServerStatus(statusNamespace, name)
 		},
 	}
 	statusCmd.Flags().StringVar(&statusNamespace, "namespace", core.DefaultServerNamespace, "Namespace to inspect")
+
+	var metricsNamespace string
+	var metricsOutput string
+	var metricsLinksOnly bool
+	metricsCmd := &cobra.Command{
+		Use:   "metrics [name]",
+		Short: "Show gateway metrics and observability links for an MCP server",
+		Long:  "Show the existing one-hour gateway metrics summary and authorized Grafana/Prometheus links through the platform API. Direct Kubernetes mode is not supported.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return mgr.ServerMetrics(args[0], metricsNamespace, metricsOutput, metricsLinksOnly)
+		},
+	}
+	metricsCmd.Flags().StringVar(&metricsNamespace, "namespace", core.DefaultServerNamespace, "Namespace")
+	metricsCmd.Flags().StringVar(&metricsOutput, "output", "text", "Output format: text or json")
+	metricsCmd.Flags().BoolVar(&metricsLinksOnly, "links-only", false, "Print authorized observability links without metric values")
 
 	var connectNamespace string
 	var connectClient string
@@ -355,7 +415,7 @@ mcp-servers-org); --team is unavailable.`,
 	pushCmd.Flags().StringVar(&pushName, "name", "", "Override target repository/name")
 	pushCmd.Flags().StringVar(&pushScope, "scope", "", "Publish scope: tenant or org")
 
-	cmd.AddCommand(initCmd, listCmd, getCmd, createCmd, applyCmd, deployCmd, generateCmd, exportCmd, patchCmd, newEgressCmd(mgr), deleteCmd, logsCmd, statusCmd, connectCmd, policyCmd, buildCmd, pushCmd, newValidateCmd())
+	cmd.AddCommand(initCmd, listCmd, getCmd, createCmd, applyCmd, deployCmd, generateCmd, exportCmd, patchCmd, newEgressCmd(mgr), deleteCmd, logsCmd, statusCmd, metricsCmd, connectCmd, policyCmd, buildCmd, pushCmd, newValidateCmd())
 	return cmd
 }
 

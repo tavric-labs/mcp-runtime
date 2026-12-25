@@ -58,5 +58,9 @@ legacy base namespace, in create-then-verify-then-delete order.
 The preview-only [platform token keys note](platform-token-keys.md) covers the
 ES256 signing key pair that replaced the shared `JWT_SECRET`, including rotation.
 
+The preview-only [Grafana platform-session SSO preparation](scoped-grafana-sso.md)
+records the migration prerequisites, separate deployment approval, acceptance
+and rollback ordering for removing the second Grafana login.
+
 The earlier [v0.10.0 session storage deployment note](session-storage-v0.10.0.md)
 is retained here as preview deployment history, not as the current install path.

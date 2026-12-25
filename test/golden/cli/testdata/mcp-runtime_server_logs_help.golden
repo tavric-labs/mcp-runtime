@@ -1,15 +1,24 @@
-View logs from an MCP server
+View logs from an MCP server.
+
+By default this uses the authenticated platform API and returns a bounded
+snapshot. Platform defaults are the last 1h and 100 lines (maximum 24h and 500).
+Use --use-kube for direct kubectl logs, including --follow, --previous, and
+the historical --tail default of 200.
 
 Usage:
   mcp-runtime server logs [name] [flags]
 
 Flags:
-      --follow             Follow log output
+      --end string         Platform API: window end as RFC3339 with timezone
+      --follow             Follow log output (direct Kubernetes mode only)
   -h, --help               help for logs
+      --limit int          Platform API: maximum log lines to return (1-500) (default 100)
       --namespace string   Namespace (default "mcp-servers-org")
-      --previous           Show logs from the previous container instance
+      --output string      Platform API: output format (text|json) (default "text")
+      --previous           Show logs from the previous container instance (direct Kubernetes mode only)
       --since string       Only return logs newer than a relative duration like 5m or 1h
-      --tail int           Number of recent log lines to show (-1 for all) (default 200)
+      --start string       Platform API: window start as RFC3339 with timezone
+      --tail int           Kubernetes: recent log lines to show (-1 for all). Platform API: explicit positive value mapped to --limit (default 200)
 
 Global Flags:
       --debug      Enable debug mode with structured error logging

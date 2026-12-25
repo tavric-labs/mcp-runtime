@@ -87,6 +87,7 @@ func TestCLIHelpGoldens(t *testing.T) {
 		{name: "server_delete_help", args: []string{"server", "delete", "--help"}, golden: "mcp-runtime_server_delete_help.golden"},
 		{name: "server_export_help", args: []string{"server", "export", "--help"}, golden: "mcp-runtime_server_export_help.golden"},
 		{name: "server_logs_help", args: []string{"server", "logs", "--help"}, golden: "mcp-runtime_server_logs_help.golden"},
+		{name: "server_metrics_help", args: []string{"server", "metrics", "--help"}, golden: "mcp-runtime_server_metrics_help.golden"},
 		{name: "server_patch_help", args: []string{"server", "patch", "--help"}, golden: "mcp-runtime_server_patch_help.golden"},
 		{name: "server_policy_help", args: []string{"server", "policy", "--help"}, golden: "mcp-runtime_server_policy_help.golden"},
 		{name: "server_policy_inspect_help", args: []string{"server", "policy", "inspect", "--help"}, golden: "mcp-runtime_server_policy_inspect_help.golden"},
@@ -104,6 +105,9 @@ func TestCLIHelpGoldens(t *testing.T) {
 		{name: "setup_help", args: []string{"setup", "--help"}, golden: "mcp-runtime_setup_help.golden"},
 		{name: "update_help", args: []string{"update", "--help"}, golden: "mcp-runtime_update_help.golden"},
 		{name: "cluster_help", args: []string{"cluster", "--help"}, golden: "mcp-runtime_cluster_help.golden"},
+		{name: "cluster_bind_help", args: []string{"cluster", "bind", "--help"}, golden: "mcp-runtime_cluster_bind_help.golden"},
+		{name: "cluster_binding_help", args: []string{"cluster", "binding", "--help"}, golden: "mcp-runtime_cluster_binding_help.golden"},
+		{name: "cluster_unbind_help", args: []string{"cluster", "unbind", "--help"}, golden: "mcp-runtime_cluster_unbind_help.golden"},
 		{name: "gateway_help", args: []string{"gateway", "--help"}, golden: "mcp-runtime_gateway_help.golden"},
 		{name: "gateway_apply_help", args: []string{"gateway", "apply", "--help"}, golden: "mcp-runtime_gateway_apply_help.golden"},
 		{name: "cluster_mcp_auth_help", args: []string{"cluster", "mcp-auth", "--help"}, golden: "mcp-runtime_cluster_mcp_auth_help.golden"},
@@ -186,6 +190,17 @@ func runCLI(t *testing.T, args ...string) []byte {
 	// #nosec G204 -- test code with trusted binary path
 	cmd := exec.Command(binaryPath, args...)
 	cmd.Dir = repoRoot(t)
+	kubeconfig, err := os.CreateTemp(t.TempDir(), "kubeconfig")
+	if err != nil {
+		t.Fatalf("create isolated kubeconfig: %v", err)
+	}
+	if err := kubeconfig.Close(); err != nil {
+		t.Fatalf("close isolated kubeconfig: %v", err)
+	}
+	cmd.Env = append(os.Environ(),
+		"KUBECONFIG="+kubeconfig.Name(),
+		"MCP_RUNTIME_CONFIG_DIR="+t.TempDir(),
+	)
 
 	out, err := cmd.CombinedOutput()
 	if err != nil {

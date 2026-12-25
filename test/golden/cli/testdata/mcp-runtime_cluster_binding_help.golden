@@ -1,0 +1,10 @@
+Show the saved --use-kube target
+
+Usage:
+  mcp-runtime cluster binding [flags]
+
+Flags:
+  -h, --help   help for binding
+
+Global Flags:
+      --debug   Enable debug mode with structured error logging

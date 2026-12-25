@@ -800,7 +800,7 @@ func TestServerManager_ServerStatus(t *testing.T) {
 		var buf bytes.Buffer
 		setDefaultPrinterWriter(t, &buf)
 
-		err := mgr.ServerStatus("test-ns")
+		err := mgr.ServerStatus("test-ns", "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -827,7 +827,7 @@ func TestServerManager_ServerStatus(t *testing.T) {
 		var buf bytes.Buffer
 		setDefaultPrinterWriter(t, &buf)
 
-		err := mgr.ServerStatus("test-ns")
+		err := mgr.ServerStatus("test-ns", "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -846,7 +846,7 @@ func TestServerManager_ServerStatus(t *testing.T) {
 		var buf bytes.Buffer
 		setDefaultPrinterWriter(t, &buf)
 
-		err := mgr.ServerStatus("test-ns")
+		err := mgr.ServerStatus("test-ns", "")
 		if err == nil {
 			t.Fatal("expected error when kubectl fails")
 		}
@@ -872,7 +872,7 @@ func TestServerManager_ServerStatus(t *testing.T) {
 		var buf bytes.Buffer
 		setDefaultPrinterWriter(t, &buf)
 
-		err := mgr.ServerStatus("test-ns")
+		err := mgr.ServerStatus("test-ns", "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -894,7 +894,7 @@ func TestServerManager_ServerStatus(t *testing.T) {
 		var buf bytes.Buffer
 		setDefaultPrinterWriter(t, &buf)
 
-		err := mgr.ServerStatus("test-ns")
+		err := mgr.ServerStatus("test-ns", "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -918,7 +918,7 @@ func TestServerManager_ServerStatus(t *testing.T) {
 		var buf bytes.Buffer
 		setDefaultPrinterWriter(t, &buf)
 
-		err := mgr.ServerStatus("test-ns")
+		err := mgr.ServerStatus("test-ns", "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}

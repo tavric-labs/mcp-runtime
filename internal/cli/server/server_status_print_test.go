@@ -40,7 +40,7 @@ func TestServerStatus_printingAndKubectl(t *testing.T) {
 			pterm.EnableStyling()
 		})
 
-		err := mgr.ServerStatus(namespace)
+		err := mgr.ServerStatus(namespace, "")
 		if err == nil {
 			t.Fatal("expected error from ServerStatus, got nil")
 		}
@@ -71,7 +71,7 @@ func TestServerStatus_printingAndKubectl(t *testing.T) {
 			pterm.EnableStyling()
 		})
 
-		if err := mgr.ServerStatus(namespace); err != nil {
+		if err := mgr.ServerStatus(namespace, ""); err != nil {
 			t.Fatalf("ServerStatus unexpected error = %v", err)
 		}
 		out := buf.String()
@@ -95,7 +95,7 @@ func TestServerStatus_printingAndKubectl(t *testing.T) {
 		kubectl := core.NewTestKubectlClient(mock)
 		mgr := newKubeTestServerManager(kubectl)
 
-		if err := mgr.ServerStatus(namespace); err != nil {
+		if err := mgr.ServerStatus(namespace, ""); err != nil {
 			t.Fatalf("ServerStatus unexpected error = %v", err)
 		}
 
@@ -135,7 +135,7 @@ func TestServerStatus_printingAndKubectl(t *testing.T) {
 			pterm.EnableStyling()
 		})
 
-		if err := mgr.ServerStatus(namespace); err != nil {
+		if err := mgr.ServerStatus(namespace, ""); err != nil {
 			t.Fatalf("ServerStatus unexpected error = %v", err)
 		}
 		out := buf.String()

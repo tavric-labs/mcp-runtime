@@ -580,9 +580,27 @@ tenant checks. The session proxy allowlists only the fixed query routes.
 
 Server logs use
 `/api/v1/runtime/observability/logs/query?namespace=<namespace>&server=<server>`.
-The API constructs a fixed Loki selector from the live authorized MCPServer,
-returns at most 100 lines from the last hour, and does not accept caller-supplied
-LogQL. UI requests use the session proxy route under `/api/ui/v1/runtime`.
+The API constructs a fixed Loki selector from the live authorized MCPServer's
+namespace, workload name and immutable UID; caller-supplied LogQL is not
+accepted. By default it returns at most 100 lines from the last hour. Optional
+`since` (Go duration), `start`/`end` (RFC3339 with timezone) and `limit` select a
+bounded window: at most 24 hours and 500 lines. `since` and `start` conflict;
+with only `end`, the default window is its preceding hour. An omitted end uses
+server time. An explicit end up to five minutes ahead is resolved down to server
+time; later ends fail. Invalid, duplicated or unsupported parameters are rejected
+before querying Loki. Upstream and encoded-response sizes remain bounded.
+
+Responses retain `entries` and identify the resolved `start`, `end`, `limit`,
+`returned` and whether the limit was reached. A reached limit is not proof of
+additional lines. Empty results do not distinguish quiet traffic, retention,
+or missing collector labels. A missing live server UID fails closed; selectors
+never fall back to namespace/name without the UID.
+
+Owners and current team members can also read standalone-server container logs
+through this REST API and the CLI without `--use-kube`. The gateway capability
+requirement remains on metrics, links, traces and Grafana queries. Standalone
+UI/Grafana log controls are not added by this change. Existing UI requests use
+the session proxy route under `/api/ui/v1/runtime` and retain the default window.
 The numeric summary uses
 `/api/v1/runtime/observability/metrics?namespace=<namespace>&server=<server>`;
 the endpoint applies the same owner/team authorization and fixed-query policy.

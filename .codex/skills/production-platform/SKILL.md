@@ -44,7 +44,17 @@ SubjectAccessReview permissions and the intentional two-replica leader election.
 
 - Never leave a production context as the current kube context; use an explicit
   per-command `KUBECONFIG=<prod file>`.
+- For CLI commands with `--use-kube`, `cluster bind --kubeconfig <prod file>
+  --context <prod context>` can save an explicit target without changing the
+  ambient context. `cluster binding` inspects it; `cluster unbind` removes it.
+  This binding overrides ambient `KUBECONFIG` for `--use-kube` only. Isolate
+  tests with a separate `MCP_RUNTIME_CONFIG_DIR`; setup/update still require
+  their explicit per-command configuration.
 - Staging E2E never targets production; disposable-VM guards must pass.
+- The preview Grafana SSO checklist is
+  `hack/deploy/reference/scoped-grafana-sso.md`. CLI telemetry changes do not
+  activate SSO; supported setup and separately approved rollback preparation
+  remain required. Ordinary update does not enable scoped Grafana.
 - Prefer CLI/UI product paths over hand `kubectl` mutations.
 
 ## Related

@@ -1,6 +1,8 @@
 package root
 
 import (
+	"fmt"
+
 	"github.com/spf13/cobra"
 	"go.uber.org/zap"
 
@@ -14,6 +16,7 @@ import (
 	"mcp-runtime/internal/cli/cluster"
 	"mcp-runtime/internal/cli/core"
 	"mcp-runtime/internal/cli/credential"
+	"mcp-runtime/internal/cli/kubebinding"
 	"mcp-runtime/internal/cli/ops"
 	"mcp-runtime/internal/cli/registry"
 	"mcp-runtime/internal/cli/server"
@@ -47,4 +50,36 @@ func AddCommands(root *cobra.Command, logger *zap.Logger) {
 	root.AddCommand(team.New(runtime))
 	root.AddCommand(user.New(runtime))
 	root.AddCommand(credential.New())
+	wrapKubeBinding(root, runtime.KubectlClient())
+}
+
+// Apply the saved target only to explicit --use-kube invocations. Wrapping RunE
+// preserves command-specific pre-run hooks and leaves API/setup workflows alone.
+func wrapKubeBinding(cmd *cobra.Command, client *core.KubectlClient) {
+	if cmd.RunE != nil {
+		run := cmd.RunE
+		cmd.RunE = func(cmd *cobra.Command, args []string) error {
+			flag := cmd.Flags().Lookup("use-kube")
+			if flag == nil || flag.Value.String() != "true" {
+				return run(cmd, args)
+			}
+			b, err := kubebinding.Load()
+			if err != nil {
+				return err
+			}
+			if b == nil {
+				return run(cmd, args)
+			}
+			if err := b.Validate(); err != nil {
+				return fmt.Errorf("invalid Kubernetes binding: %w", err)
+			}
+			restore := client.WithKubeTarget(b.Kubeconfig, b.Context)
+			defer restore()
+			fmt.Fprintf(cmd.ErrOrStderr(), "Kubernetes target: %s (kubeconfig %s)\n", b.Context, b.Kubeconfig)
+			return run(cmd, args)
+		}
+	}
+	for _, child := range cmd.Commands() {
+		wrapKubeBinding(child, client)
+	}
 }

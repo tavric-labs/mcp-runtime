@@ -1,0 +1,10 @@
+Remove the saved --use-kube target
+
+Usage:
+  mcp-runtime cluster unbind [flags]
+
+Flags:
+  -h, --help   help for unbind
+
+Global Flags:
+      --debug   Enable debug mode with structured error logging

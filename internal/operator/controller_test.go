@@ -385,6 +385,19 @@ func TestDefaultedMCPServerForReconcile(t *testing.T) {
 }
 
 func TestReconcileDeploymentLabels(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		gateway *mcpv1alpha1.GatewayConfig
+	}{
+		{"default gateway", nil},
+		{"standalone", &mcpv1alpha1.GatewayConfig{Enabled: mcpv1alpha1.BoolPtr(false)}},
+	} {
+		t.Run(test.name, func(t *testing.T) { testReconcileDeploymentLabels(t, test.gateway) })
+	}
+}
+
+func testReconcileDeploymentLabels(t *testing.T, gateway *mcpv1alpha1.GatewayConfig) {
+	t.Helper()
 	replicas := int32(1)
 	mcpServer := mcpv1alpha1.MCPServer{
 		ObjectMeta: metav1.ObjectMeta{
@@ -393,6 +406,7 @@ func TestReconcileDeploymentLabels(t *testing.T) {
 			UID:       types.UID("current-server-instance"),
 		},
 		Spec: mcpv1alpha1.MCPServerSpec{
+			Gateway:     gateway,
 			Image:       "example.com/test-server",
 			ImageTag:    "latest",
 			Port:        8088,
