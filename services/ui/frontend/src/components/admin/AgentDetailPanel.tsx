@@ -49,6 +49,16 @@ function initialGrant(agent: AgentRecord, namespace: string): GrantDraft {
   };
 }
 
+// Where an agent stands and the one thing to do next, from data the page already
+// loads: its state, the grants that currently let it use a server, and its
+// active sessions. Counts cover only records the viewer may see.
+export function agentStanding({ active, usableGrants, activeSessions }: { active: boolean; usableGrants: number; activeSessions: number }): { tone: "ready" | "attention"; text: string } {
+  if (!active) return { tone: "attention", text: "This agent is inactive, so it cannot connect. Reactivate it from Agent lifecycle to use it again." };
+  if (usableGrants === 0) return { tone: "attention", text: "No usable access grant yet, so every tool call is denied. Next: Grant access to a server." };
+  if (activeSessions === 0) return { tone: "attention", text: "Granted but not connected. Next: open Connect and start the adapter for this agent." };
+  return { tone: "ready", text: `Connected with ${activeSessions.toLocaleString()} active session${activeSessions === 1 ? "" : "s"}. Calls are checked against its grants.` };
+}
+
 export function AgentDetailPanel({ id, platformAdmin, onBack, initialView, onViewChange }: Props) {
   const reload = useAdminReload();
   const query = useQuery({ queryKey: [ADMIN_QUERY_KEY, "agent", id], queryFn: () => getAgent(id) });
@@ -125,8 +135,9 @@ export function AgentDetailPanel({ id, platformAdmin, onBack, initialView, onVie
     <section className="agent-identity" aria-label="Agent identity">
       <div className="agent-identity-heading"><div className="agent-owner"><Icon name="shield" size={22} /><div><span className="agent-meta-label">Owning team</span><a href={`#/agents?team=${encodeURIComponent(agent.team_slug)}`}>{owningTeam?.name || agent.team_slug}</a></div></div><StatusBadge tone={agent.status === "active" ? "ready" : "attention"}>{agent.status === "active" ? "Active" : "Inactive"}</StatusBadge></div>
       <div className="agent-stable-id"><span className="agent-meta-label">Agent ID</span><div><code translate="no">{agent.id}</code><CopyButton value={agent.id} label="Copy agent ID" /></div></div>
-      <dl className="agent-metadata"><div><dt>Created by</dt><dd>{agent.created_by || "Not recorded"}</dd></div><div><dt>Created</dt><dd>{formatTimestamp(agent.created_at)}</dd></div><div><dt>Last updated</dt><dd>{formatTimestamp(agent.updated_at)}</dd></div></dl>
+      <dl className="agent-metadata"><div><dt>Created by (user ID)</dt><dd>{agent.created_by || "Not recorded"}</dd></div><div><dt>Created</dt><dd>{formatTimestamp(agent.created_at)}</dd></div><div><dt>Last updated</dt><dd>{formatTimestamp(agent.updated_at)}</dd></div></dl>
     </section>
+    {(() => { const standing = agentStanding({ active: agent.status === "active", usableGrants: granted.length, activeSessions }); return <p className={`notice ${standing.tone === "ready" ? "notice-success" : "notice-warning"}`} role="status" data-testid="agent-standing">{standing.text}</p>; })()}
     <div role="group" aria-label="Visible session lifecycle"><dl className="agent-summary">
       <div><dt>Access grants</dt><dd>{grants.length.toLocaleString()}</dd></div>
       <div><dt>Visible sessions issued</dt><dd>{sessions.length.toLocaleString()}</dd></div>

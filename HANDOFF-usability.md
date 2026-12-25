@@ -59,7 +59,10 @@ has **not** run.
 
 ## Remaining, in order
 
-1. **Agent identity and access control.** Designed below, no code yet.
+1. **Agent identity and access control.** Partly done: the page opens with a standing
+   line and next step (item 3 of the design) and labels the creator ID. Still open:
+   each granted server's declared tools (item 4), reasons on the Activity tab for
+   non-admins (item 7) and the single "Stop it" group (item 8).
 2. **Review the whole diff**: behaviour, API calls, role gating, secret display,
    overclaiming text.
 3. **Kind testing**: deploy this branch, then exercise every console screen and

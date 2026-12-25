@@ -62,6 +62,9 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
   under a name-like label.
 - The Retire confirmation says only the server's owner or a platform administrator
   can retire it, since the server list cannot tell who owns each server.
+- The agent page opens with one line that says where the agent stands (inactive, no
+  usable grant, granted but not connected, or connected) and the next step. Warning
+  notices, such as the cross-team grant banner, now have warning styling.
 
 ### Security
 

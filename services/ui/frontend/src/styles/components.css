@@ -1130,6 +1130,12 @@ fieldset.field > .field-label {
   color: var(--success);
 }
 
+.notice-warning {
+  border-color: var(--warning);
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
 .notice-info {
   border-color: var(--accent-line);
   background: var(--accent-soft);
