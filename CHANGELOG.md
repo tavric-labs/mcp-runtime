@@ -35,6 +35,10 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
   [#1030](https://github.com/tavric-labs/mcp-runtime/issues/1030),
   [#1032](https://github.com/tavric-labs/mcp-runtime/issues/1032)
 
+- Updated the OAuth Go example to mcp-auth Go SDK v0.4.0 and refreshed OAuth
+  dependencies in the Go examples.
+  [#1039](https://github.com/tavric-labs/mcp-runtime/pull/1039)
+
 ### Fixed
 
 - Remove Runtime API's Kubernetes replacements so dependency bumps affect the

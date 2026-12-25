@@ -3,7 +3,7 @@ module oauth-example-go-2025-11-25
 go 1.27.5
 
 require (
-	github.com/Agent-Hellboy/mcp-auth/auth-client/go v0.1.1
+	github.com/Agent-Hellboy/mcp-auth/auth-client/go v0.4.0
 	github.com/felixge/httpsnoop v1.1.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0
@@ -31,7 +31,7 @@ require (
 	go.opentelemetry.io/otel/metric v1.48.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.11.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
-	golang.org/x/oauth2 v0.36.0 // indirect
+	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
