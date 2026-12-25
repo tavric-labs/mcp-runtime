@@ -106,7 +106,10 @@ Loki, Tempo and the OTel collector scaled down during the image push, worked.
 ## Decisions and known issues (behaviour not changed here)
 
 - Retire shows on every server card for any signed-in user; the API refuses.
-  Check whether this predates the branch.
+  Checked on Kind: it predates this branch (it is on `main`), it is deliberate
+  because the server list carries no ownership data, and a member gets a clean
+  403 "server is not owned by this user" with nothing deleted. The dialog now says
+  who may retire a server. Hiding the button needs ownership data in the list API.
 - The console offers Create session to team owners, while
   `docs/publish-mcp-server.md` says session apply is admin-only. Verify.
 - `setup --context X --expect-cluster-id Y` appears to check the ID against the

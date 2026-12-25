@@ -438,6 +438,21 @@ describe("ServersWorkspace server retire", () => {
     );
   });
 
+  it("tells the reader who may retire a server before they confirm", async () => {
+    const user = userEvent.setup();
+    stubCatalog();
+
+    renderWorkspace({ authenticated: true });
+    await screen.findByTestId("server-list");
+    await user.click(screen.getAllByTestId("server-card-retire")[0]);
+
+    // The list has no ownership data, so every card offers Retire and the API
+    // decides. The dialog says so instead of promising a deletion the caller
+    // may not be allowed to make.
+    const dialog = await screen.findByTestId("server-retire-confirm");
+    expect(dialog).toHaveTextContent(/only the server.s owner or a platform administrator/i);
+  });
+
   it("retires through the CSRF-backed proxy and refreshes the catalog on success", async () => {
     const user = userEvent.setup();
     let retired = false;

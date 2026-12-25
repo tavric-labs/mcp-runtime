@@ -217,7 +217,8 @@ export function ServersWorkspace({
       body: (
         <>
           This deletes the server from <strong>{server.namespace}</strong>. Its endpoint stops answering
-          and its tools disappear from this page. To get it back, publish it again.
+          and its tools disappear from this page. To get it back, publish it again. Only the server's
+          owner or a platform administrator can retire it; anyone else is refused and nothing changes.
           <span className="cell-detail">
             Same from the CLI: <code>mcp-runtime server delete {server.name} --namespace {server.namespace}</code>
           </span>

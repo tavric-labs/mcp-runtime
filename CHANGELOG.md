@@ -60,6 +60,8 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 - The console labels a grant's stored team value "Team ID", and the macOS adapter
   labels the signed-in user and agent values as IDs, instead of showing raw IDs
   under a name-like label.
+- The Retire confirmation says only the server's owner or a platform administrator
+  can retire it, since the server list cannot tell who owns each server.
 
 ### Security
 
