@@ -1,7 +1,17 @@
-List tools across visible MCP servers
+List the tools offered by the MCP servers you can see, with the trust level each
+requires and its side effect. Drift is declared (expected), missing (declared
+but not reported live) or ungoverned (served but never declared).
+
+Requires mcp-runtime auth login. Description, endpoint and connect config appear
+with -o json. In the console: Servers.
 
 Usage:
   mcp-runtime catalog tools [flags]
+
+Examples:
+  mcp-runtime catalog tools
+  mcp-runtime catalog tools --side-effect destructive
+  mcp-runtime catalog tools --server payments -o json
 
 Flags:
       --drift string         Drift filter: declared, ungoverned, missing
@@ -9,10 +19,10 @@ Flags:
       --namespace string     Namespace filter
   -o, --output string        Output format: table, json, yaml (default "table")
   -q, --query string         Search text
-      --risk string          Risk filter: low, medium, high
+      --risk string          Informational risk level filter: low, medium, high
       --server string        Server name filter
       --side-effect string   Side effect filter: read, write, destructive
-      --team string          Team ID filter
+      --team string          Team ID filter, not the slug (see team_id in -o json output)
       --trust string         Required trust filter: low, medium, high
 
 Global Flags:

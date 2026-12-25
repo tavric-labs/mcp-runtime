@@ -17,14 +17,14 @@ function accountIdentity(auth: AuthStatus): string {
   if (email) return email;
   const subject = auth.principal?.subject?.trim();
   if (subject) return subject;
-  return auth.principal?.auth_type === "ui_api_key" ? "Platform API key" : "Signed-in account";
+  return auth.principal?.auth_type === "ui_api_key" ? "Console admin key" : "Signed-in account";
 }
 
 function accountRole(auth: AuthStatus): string {
   const role = auth.principal?.role?.trim().toLowerCase();
   if (role === "admin") return "Administrator";
   if (role === "user") return "User";
-  if (!role) return "Authenticated";
+  if (!role) return "Signed in";
   return role.replace(/[_-]+/g, " ").replace(/^\w/, (letter) => letter.toUpperCase());
 }
 
@@ -82,7 +82,7 @@ export function AccountMenu({
         <span className="account-avatar" aria-hidden="true">
           <Icon name="user" size={16} />
         </span>
-        <span className="account-trigger-label">{authenticated ? identity : "Account"}</span>
+        <span className="account-trigger-label">{authenticated ? identity : "Sign in"}</span>
         <Icon className="account-trigger-chevron" name="chevronDown" size={14} />
       </button>
 
@@ -99,7 +99,7 @@ export function AccountMenu({
                   </span>
                 </div>
                 <p className="account-access-scope">
-                  {role === "Administrator" ? "Access across all platform namespaces." : "Access scoped to your namespaces."}
+                  {role === "Administrator" ? "You can see every team on this platform." : "You can see your own teams and their servers."}
                 </p>
               </div>
 
@@ -125,7 +125,7 @@ export function AccountMenu({
             <div className="account-signed-out">
               <span className="account-avatar account-avatar-large" aria-hidden="true"><Icon name="user" size={19} /></span>
               <h2>Sign in to your account</h2>
-              <p>Access your workspace and platform tools.</p>
+              <p>See your servers, agents and access.</p>
               <Button data-testid="account-menu-signin" variant="primary" icon="login" block onClick={() => { setOpen(false); onSignIn(); }}>
                 Sign in
               </Button>

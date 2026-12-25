@@ -36,7 +36,7 @@ var httpDoHook func(req *http.Request) (*http.Response, error)
 var passwordPrompt = func(stderr io.Writer) (string, error) {
 	stdinFD, err := terminalFD(os.Stdin.Fd())
 	if err != nil || !term.IsTerminal(stdinFD) {
-		return "", core.NewWithBase(core.ErrAuthTTYRequired, "password login needs a TTY to prompt securely; pass --password for non-interactive login")
+		return "", core.NewWithBase(core.ErrAuthTTYRequired, "password login needs an interactive terminal (TTY) to prompt securely; pass --password for non-interactive login")
 	}
 	fmt.Fprint(stderr, "Enter platform account password: ")
 	password, err := term.ReadPassword(stdinFD)
@@ -72,19 +72,23 @@ func New(runtime *core.Runtime) *cobra.Command {
 	m := newManager(runtime)
 	cmd := &cobra.Command{
 		Use:   "auth",
-		Short: "Log in to the platform API and manage saved credentials",
-		Long: `Authenticate to the MCP Runtime platform using email/password or an API token (not Kubernetes).
+		Short: "Sign in to the platform and manage saved profiles",
+		Long: `Sign in to the MCP Runtime platform with email and password or an API key, and manage
+saved profiles. This signs you in to the platform, not to Kubernetes.
 
-Use this for day-to-day deploy and registry-related flows. Cluster install and admin work
-use Kubernetes and the cluster commands, not this command.
+Use this for day-to-day publishing and access work. Cluster install and admin work use
+Kubernetes and the cluster commands.
 
-The token is stored in a local file (mode 0600) under the user config directory, unless you set ` + authfile.EnvAPIToken + `.
+The API key is stored in a local file (mode 0600) under the user config directory, unless you set ` + authfile.EnvAPIToken + `.
 
 Optional environment:
-  ` + authfile.EnvAPIURL + `      default API base for login, e.g. https://platform.example.com
-  ` + authfile.EnvAPIToken + `    use this token for API calls; overrides the saved token
-  ` + authfile.EnvAPIProfile + `  select a saved credentials profile
+  ` + authfile.EnvAPIURL + `      default platform URL for login, e.g. https://platform.example.com
+  ` + authfile.EnvAPIToken + `    use this API key; overrides the saved one
+  ` + authfile.EnvAPIProfile + `  select a saved profile
   MCP_RUNTIME_CONFIG_DIR    override the config directory (default ~/.mcpruntime)`,
+		Example: `  mcp-runtime auth login --api-url <platform-url>
+  mcp-runtime auth status
+  mcp-runtime auth use <profile>`,
 	}
 
 	cmd.AddCommand(m.NewLoginCmd())
@@ -99,21 +103,35 @@ func (m *manager) NewLoginCmd() *cobra.Command {
 	var f loginFlags
 	cmd := &cobra.Command{
 		Use:   "login",
-		Short: "Log in and save platform credentials",
+		Short: "Sign in to the platform and save a profile",
+		Long: `Sign in to the platform and save the credentials as a profile on this machine.
+Run this first, before commands that talk to the platform.
+
+Choose one way to sign in:
+  Email and password  pass --email; you are asked for the password with hidden input.
+  API key             create one on the console API keys page, then paste it at the
+                      prompt or send it with --token-stdin.
+
+--api-url (or ` + authfile.EnvAPIURL + `) is required. Include the scheme, for example https://.
+
+Next: mcp-runtime status`,
+		Example: `  mcp-runtime auth login --api-url <platform-url> --email you@example.com
+  mcp-runtime auth login --api-url <platform-url>
+  mcp-runtime auth login --api-url <platform-url> --token-stdin < key.txt`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return m.runLogin(cmd, f)
 		},
 	}
 
-	cmd.Flags().StringVar(&f.apiURL, "api-url", os.Getenv(authfile.EnvAPIURL), "Platform API base URL (scheme and host, no /api path)")
+	cmd.Flags().StringVar(&f.apiURL, "api-url", os.Getenv(authfile.EnvAPIURL), "Platform URL, required (scheme and host, no /api path)")
 	cmd.Flags().StringVar(&f.email, "email", "", "Platform account email for password login")
 	cmd.Flags().StringVar(&f.username, "username", "", "Alias for --email")
-	cmd.Flags().StringVar(&f.password, "password", "", "Platform account password (if omitted with --email, prompt securely in a terminal)")
-	cmd.Flags().StringVar(&f.token, "token", "", "API token (or use --token-stdin, or the interactive prompt)")
-	cmd.Flags().BoolVar(&f.tokenFromStdin, "token-stdin", false, "Read the token from stdin (non-interactive)")
-	cmd.Flags().StringVar(&f.registryHost, "registry-host", "", "Optional host:port for the platform image registry for later use with docker")
-	cmd.Flags().StringVar(&f.profile, "profile", "", "Saved credential profile name (defaults to admin, the email local part, or default)")
-	cmd.Flags().BoolVar(&f.skipVerify, "skip-verify", false, "Store credentials without calling the API to validate the token")
+	cmd.Flags().StringVar(&f.password, "password", "", "Platform account password (omit with --email to be asked with hidden input)")
+	cmd.Flags().StringVar(&f.token, "token", "", "API key (or use --token-stdin, or the prompt)")
+	cmd.Flags().BoolVar(&f.tokenFromStdin, "token-stdin", false, "Read the API key from stdin (non-interactive)")
+	cmd.Flags().StringVar(&f.registryHost, "registry-host", "", "Image registry host:port to use with docker (optional)")
+	cmd.Flags().StringVar(&f.profile, "profile", "", "Profile name to save as (defaults to admin, the email local part, or default)")
+	cmd.Flags().BoolVar(&f.skipVerify, "skip-verify", false, "Save the API key without checking it with the platform")
 
 	return cmd
 }
@@ -128,12 +146,18 @@ func (m *manager) runLogin(cmd *cobra.Command, f loginFlags) error {
 
 	apiURL := strings.TrimSpace(f.apiURL)
 	if apiURL == "" {
-		msg := fmt.Sprintf("api URL is required (set --api-url or %s)", authfile.EnvAPIURL)
+		msg := fmt.Sprintf("api URL is required (set --api-url or %s)\nExample: mcp-runtime auth login --api-url https://platform.example.com --email you@example.com", authfile.EnvAPIURL)
 		return core.NewWithBase(core.ErrAuthAPIURLRequired, msg)
 	}
 	apiURL = platformapi.NormalizeBaseURL(apiURL)
 	if apiURL == "" {
 		return core.NewWithBase(core.ErrAuthAPIURLInvalid, "api URL must include scheme and host")
+	}
+
+	// A URL without a scheme fails later as "unsupported protocol scheme"; say how to fix it.
+	schemeHint := ""
+	if !strings.Contains(apiURL, "://") {
+		schemeHint = "\nInclude the scheme, for example https://platform.example.com"
 	}
 
 	loginEmail, err := core.ResolveEmailAlias(f.email, f.username)
@@ -158,11 +182,11 @@ func (m *manager) runLogin(cmd *cobra.Command, f loginFlags) error {
 		}
 		tok, role, err := loginPlatformPassword(context.Background(), apiURL, loginEmail, password)
 		if err != nil {
-			return core.WrapWithBase(core.ErrAuthPlatformLoginFailed, err, fmt.Sprintf("platform login failed: %v", err))
+			return core.WrapWithBase(core.ErrAuthPlatformLoginFailed, err, fmt.Sprintf("platform login failed: %v%s", err, schemeHint))
 		}
 		token = tok
 		loginRole = role
-		f.skipVerify = true
+		f.skipVerify = true // the password login above already checked the account
 	} else if f.tokenFromStdin {
 		b, err := io.ReadAll(os.Stdin)
 		if err != nil {
@@ -174,19 +198,22 @@ func (m *manager) runLogin(cmd *cobra.Command, f loginFlags) error {
 	} else {
 		stdinFD, err := terminalFD(os.Stdin.Fd())
 		if err != nil || !term.IsTerminal(stdinFD) {
-			return core.NewWithBase(core.ErrAuthTTYRequired, "not a TTY: pass --token, --token-stdin, or run in an interactive terminal")
+			return core.NewWithBase(core.ErrAuthTTYRequired, "not a TTY (no interactive terminal): pass --token-stdin or --token, or run in an interactive terminal")
 		}
-		fmt.Fprint(stderr, "Enter platform API token: ")
+		fmt.Fprint(stderr, "Enter platform API key (create one on the console API keys page): ")
 		tok, err := term.ReadPassword(stdinFD)
 		fmt.Fprintln(stderr)
 		if err != nil {
-			return core.WrapWithBase(core.ErrAuthReadTokenFailed, err, fmt.Sprintf("read token: %v", err))
+			return core.WrapWithBase(core.ErrAuthReadTokenFailed, err, fmt.Sprintf("read API key: %v", err))
 		}
 		token = strings.TrimSpace(string(tok))
 	}
 	if token == "" {
-		return core.NewWithBase(core.ErrAuthTokenRequired, "token is required")
+		return core.NewWithBase(core.ErrAuthTokenRequired, "API key is required")
 	}
+
+	// Password login has already been checked by the platform.
+	unverified := f.skipVerify && loginEmail == ""
 
 	if !f.skipVerify {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -198,7 +225,7 @@ func (m *manager) runLogin(cmd *cobra.Command, f loginFlags) error {
 			err = verifyPlatformAPIToken(ctx, apiURL, token)
 		}
 		if err != nil {
-			return core.WrapWithBase(core.ErrAuthTokenVerificationFailed, err, fmt.Sprintf("API token could not be verified: %v", err))
+			return core.WrapWithBase(core.ErrAuthTokenVerificationFailed, err, fmt.Sprintf("API key could not be verified: %v%s", err, schemeHint))
 		}
 	}
 
@@ -220,11 +247,20 @@ func (m *manager) runLogin(cmd *cobra.Command, f loginFlags) error {
 	if m.logger != nil {
 		m.logger.Info("saved platform credentials", zap.String("api", apiURL), zap.String("path", path), zap.String("profile", profile))
 	}
+	switch {
+	case unverified:
+		fmt.Fprintf(stdout, "Saved credentials for %s without verifying them\n", apiURL)
+	case loginEmail != "":
+		fmt.Fprintf(stdout, "Signed in to %s as %s\n", apiURL, loginEmail)
+	default:
+		fmt.Fprintf(stdout, "Signed in to %s\n", apiURL)
+	}
 	fmt.Fprintf(stdout, "Platform credentials saved to %s\n", path)
 	fmt.Fprintf(stdout, "Current profile: %s\n", profile)
 	if c.RegistryHost != "" {
 		fmt.Fprintf(stdout, "Registry host recorded: %s\n", c.RegistryHost)
 	}
+	fmt.Fprintln(stderr, "Next: mcp-runtime status, then mcp-runtime server list")
 	return nil
 }
 
@@ -271,7 +307,12 @@ func defaultRegistryHostForLogin(apiURL, explicit string) string {
 func (m *manager) NewLogoutCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "logout",
-		Short: "Delete saved platform credentials on this machine",
+		Short: "Delete all saved platform profiles on this machine",
+		Long: `Delete every saved platform profile on this machine, not only the current one.
+To switch to another profile instead, run: mcp-runtime auth use <profile>
+
+This does not revoke API keys on the platform, and it does not unset ` + authfile.EnvAPIToken + `.`,
+		Example: `  mcp-runtime auth logout`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			path, err := authfile.FilePath()
 			if err != nil {
@@ -281,6 +322,9 @@ func (m *manager) NewLogoutCmd() *cobra.Command {
 				return err
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), "Logged out from the platform (local credentials removed).")
+			if strings.TrimSpace(os.Getenv(authfile.EnvAPIToken)) != "" {
+				fmt.Fprintln(cmd.OutOrStdout(), authfile.EnvAPIToken+" is still set and will still be used.")
+			}
 			return nil
 		},
 	}
@@ -288,9 +332,12 @@ func (m *manager) NewLogoutCmd() *cobra.Command {
 
 func (m *manager) NewUseCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "use PROFILE",
-		Short: "Switch the current saved platform credential profile",
-		Args:  cobra.ExactArgs(1),
+		Use:   "use <profile>",
+		Short: "Switch to another saved platform profile",
+		Long: `Make a saved profile the current one. Later commands use its platform URL and API key.
+To list saved profiles, run: mcp-runtime auth status`,
+		Example: `  mcp-runtime auth use admin`,
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path, err := authfile.FilePath()
 			if err != nil {
@@ -312,11 +359,15 @@ func (m *manager) NewUseCmd() *cobra.Command {
 func (m *manager) NewStatusCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
-		Short: "Show whether platform API credentials are configured",
+		Short: "Show saved sign-in details without contacting the platform",
+		Long: `Show which API key and profile the CLI will use, with the key masked.
+This reads local settings only and does not check that the key still works.
+To check it, run: mcp-runtime status`,
+		Example: `  mcp-runtime auth status`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			stdout := cmd.OutOrStdout()
 			if t := strings.TrimSpace(os.Getenv(authfile.EnvAPIToken)); t != "" {
-				fmt.Fprintln(stdout, "A platform API token is set in "+authfile.EnvAPIToken+" and overrides any saved token.")
+				fmt.Fprintln(stdout, "An API key is set in "+authfile.EnvAPIToken+" and overrides any saved key.")
 			} else {
 				p, perr := authfile.FilePath()
 				if perr == nil {
@@ -330,12 +381,16 @@ func (m *manager) NewStatusCmd() *cobra.Command {
 			tok, api, src, rerr := authfile.ResolveToken()
 			if rerr != nil {
 				if errors.Is(rerr, authfile.ErrNotFound) {
-					fmt.Fprintln(stdout, "Not logged in. Run `mcp-runtime auth login` or set "+authfile.EnvAPIToken+".")
+					fmt.Fprintln(stdout, "Not logged in. Run `mcp-runtime auth login --api-url <platform-url>` or set "+authfile.EnvAPIToken+".")
 					return nil
 				}
 				return rerr
 			}
-			fmt.Fprintln(stdout, "Status: have platform API token")
+			keyState := "saved"
+			if src == authfile.EnvAPIToken {
+				keyState = "set"
+			}
+			fmt.Fprintf(stdout, "Status: API key %s (not verified; run `mcp-runtime status` to check it)\n", keyState)
 			fmt.Fprintln(stdout, "  source:", src)
 			if api != "" {
 				fmt.Fprintln(stdout, "  API base URL:", api)
@@ -359,7 +414,7 @@ func (m *manager) NewStatusCmd() *cobra.Command {
 					fmt.Fprintln(stdout, "  saved profiles:", strings.Join(names, ", "))
 				}
 			}
-			fmt.Fprintln(stdout, "  token (masked):", authfile.MaskToken(tok))
+			fmt.Fprintln(stdout, "  API key (masked):", authfile.MaskToken(tok))
 			return nil
 		},
 	}

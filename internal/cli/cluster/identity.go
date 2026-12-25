@@ -12,15 +12,16 @@ import (
 func newClusterIdentityCmd(mgr *ClusterManager) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "identity",
-		Short: "Inspect workload adapter identity health",
-		Long:  "Read the deployed workload issuer, SPIFFE trust-domain configuration, public CA metadata, and selected server route client-certificate trust without changing cluster resources.",
+		Short: "Inspect the certificates adapters sign in with (admin)",
+		Long:  "Read the deployed workload issuer, SPIFFE trust-domain configuration, public CA metadata, and selected server route client-certificate trust without changing cluster resources. Run 'mcp-runtime cluster identity status' to check one server.",
 	}
 	var server string
 	status := &cobra.Command{
-		Use:   "status",
-		Short: "Check workload issuer and trust-domain health",
-		Long:  "Report operator/runtime API configuration, workload ClusterIssuer readiness, CA expiry and fingerprints, and whether the selected server route requests client certificates. Secret private keys and credentials are never read or printed.",
-		Args:  cobra.NoArgs,
+		Use:     "status",
+		Short:   "Check workload issuer and trust-domain health",
+		Long:    "Report operator/runtime API configuration, workload ClusterIssuer readiness, CA expiry and fingerprints, and whether the selected server route requests client certificates. Secret private keys and credentials are never read or printed.",
+		Args:    cobra.NoArgs,
+		Example: "  mcp-runtime cluster identity status --server <namespace>/<server>",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			parts := strings.Split(server, "/")
 			if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[1]) == "" {

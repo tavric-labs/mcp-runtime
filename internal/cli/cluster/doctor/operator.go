@@ -31,7 +31,7 @@ func checkNamespaceExists(kubectl core.KubectlRunner, namespace string) DoctorCh
 			Name:   fmt.Sprintf("namespace %s", namespace),
 			OK:     false,
 			Detail: kubectlResultDetail(err, fmt.Sprintf("namespace %s not found", namespace)),
-			Remedy: "run `./bin/mcp-runtime setup` to create the runtime namespaces",
+			Remedy: "run `mcp-runtime setup` to create the runtime namespaces",
 		}
 	}
 	return DoctorCheck{
@@ -161,7 +161,7 @@ func checkMCPServerCRD(kubectl core.KubectlRunner) DoctorCheck {
 			Name:   "MCPServer CRD",
 			OK:     false,
 			Detail: fmt.Sprintf("kubectl error: %v", err),
-			Remedy: "run `./bin/mcp-runtime setup` to install CRDs",
+			Remedy: "run `mcp-runtime setup` to install CRDs",
 		}
 	}
 	out, err := runKubectlBytes(cmd)
@@ -190,7 +190,7 @@ func checkOperatorReady(kubectl core.KubectlRunner) DoctorCheck {
 			Name:   "operator readiness",
 			OK:     false,
 			Detail: err.Error(),
-			Remedy: "run `./bin/mcp-runtime setup` to install the operator",
+			Remedy: "run `mcp-runtime setup` to install the operator",
 		}
 	}
 	if !ready {
@@ -250,7 +250,7 @@ func checkOperatorWebhookCertExpiry(kubectl core.KubectlRunner) DoctorCheck {
 			Name:   checkName,
 			OK:     false,
 			Detail: "failed to decode webhook serving certificate",
-			Remedy: "re-run `./bin/mcp-runtime setup` to regenerate operator webhook TLS",
+			Remedy: "re-run `mcp-runtime setup` to regenerate operator webhook TLS",
 		}
 	}
 	block, _ := pem.Decode(certPEM)
@@ -259,7 +259,7 @@ func checkOperatorWebhookCertExpiry(kubectl core.KubectlRunner) DoctorCheck {
 			Name:   checkName,
 			OK:     false,
 			Detail: "webhook serving certificate is not valid PEM",
-			Remedy: "re-run `./bin/mcp-runtime setup` to regenerate operator webhook TLS",
+			Remedy: "re-run `mcp-runtime setup` to regenerate operator webhook TLS",
 		}
 	}
 	cert, err := x509.ParseCertificate(block.Bytes)
@@ -268,7 +268,7 @@ func checkOperatorWebhookCertExpiry(kubectl core.KubectlRunner) DoctorCheck {
 			Name:   checkName,
 			OK:     false,
 			Detail: fmt.Sprintf("failed to parse webhook serving certificate: %v", err),
-			Remedy: "re-run `./bin/mcp-runtime setup` to regenerate operator webhook TLS",
+			Remedy: "re-run `mcp-runtime setup` to regenerate operator webhook TLS",
 		}
 	}
 
@@ -278,7 +278,7 @@ func checkOperatorWebhookCertExpiry(kubectl core.KubectlRunner) DoctorCheck {
 			Name:   checkName,
 			OK:     false,
 			Detail: fmt.Sprintf("serving certificate expired at %s", cert.NotAfter.UTC().Format(time.RFC3339)),
-			Remedy: "re-run `./bin/mcp-runtime setup` to renew operator webhook TLS",
+			Remedy: "re-run `mcp-runtime setup` to renew operator webhook TLS",
 		}
 	}
 	if now.Add(operatorWebhookCertRenewalWindow).After(cert.NotAfter) {
@@ -286,7 +286,7 @@ func checkOperatorWebhookCertExpiry(kubectl core.KubectlRunner) DoctorCheck {
 			Name:   checkName,
 			OK:     true,
 			Detail: fmt.Sprintf("warning: serving certificate expires %s (within 30-day renewal window); re-run setup to renew", cert.NotAfter.UTC().Format(time.RFC3339)),
-			Remedy: "re-run `./bin/mcp-runtime setup` to renew the serving certificate",
+			Remedy: "re-run `mcp-runtime setup` to renew the serving certificate",
 		}
 	}
 	return DoctorCheck{

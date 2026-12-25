@@ -1,4 +1,4 @@
-Read the deployed workload issuer, SPIFFE trust-domain configuration, public CA metadata, and selected server route client-certificate trust without changing cluster resources.
+Read the deployed workload issuer, SPIFFE trust-domain configuration, public CA metadata, and selected server route client-certificate trust without changing cluster resources. Run 'mcp-runtime cluster identity status' to check one server.
 
 Usage:
   mcp-runtime cluster identity [command]

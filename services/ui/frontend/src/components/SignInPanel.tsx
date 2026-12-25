@@ -5,7 +5,7 @@ import { Button } from "../ui/Button";
 import { TextField } from "../ui/Field";
 import { Icon } from "../ui/Icon";
 import { PageHeader } from "../ui/PageHeader";
-import { readRuntimeConfig } from "../api/config";
+import { readRuntimeConfig, uiPath } from "../api/config";
 import type { LoginInput } from "../api/auth";
 
 type SignInPanelProps = {
@@ -26,6 +26,7 @@ export function SignInPanel({ onSubmit, onCancel, error, busy, description }: Si
   const [googleError, setGoogleError] = useState("");
   const [validation, setValidation] = useState<{ email?: string; password?: string; apiKey?: string }>({});
   const googleClientId = readRuntimeConfig().googleClientId;
+  const platformUrl = `${window.location.origin}${uiPath("")}`;
 
   // GoogleSignInButton re-initialises when this identity changes, so it has to
   // be stable across renders or the GSI button is rebuilt on every keystroke.
@@ -52,7 +53,7 @@ export function SignInPanel({ onSubmit, onCancel, error, busy, description }: Si
     if (mode === "api-key") {
       const key = apiKey.trim();
       if (!key) {
-        setValidation({ apiKey: "Enter an API key." });
+        setValidation({ apiKey: "Enter the console admin key." });
         return;
       }
       setValidation({});
@@ -80,7 +81,7 @@ export function SignInPanel({ onSubmit, onCancel, error, busy, description }: Si
       <div>
         <PageHeader
           title="Sign in to MCP Runtime"
-          description={description || "The server catalog, tool governance data, and platform administration are scoped to your account."}
+          description={description || "Sign in to see your MCP servers, control which tools agents can call, and review activity."}
         />
 
         <div className="signin-card">
@@ -93,7 +94,7 @@ export function SignInPanel({ onSubmit, onCancel, error, busy, description }: Si
               data-testid="signin-mode-account"
               onClick={() => switchMode("account")}
             >
-              Account
+              Email and password
             </button>
             <button
               type="button"
@@ -142,7 +143,7 @@ export function SignInPanel({ onSubmit, onCancel, error, busy, description }: Si
                 spellCheck={false}
                 value={apiKey}
                 error={validation.apiKey}
-                hint="An MCP Runtime dashboard API key. It is exchanged for a session cookie and never stored in the browser."
+                hint="For platform operators: the console admin key (UI_API_KEY) set at install. Keys from the API keys page are for the CLI, agents and CI and do not sign in here. The key is exchanged for a session cookie and never stored in the browser."
                 data-testid="login-api-key"
                 onChange={(event) => {
                   setApiKey(event.target.value);
@@ -165,7 +166,7 @@ export function SignInPanel({ onSubmit, onCancel, error, busy, description }: Si
                 </Button>
               ) : null}
               <Button type="submit" variant="primary" busy={busy} data-testid="login-submit">
-                {busy ? "Signing in…" : "Continue"}
+                {busy ? "Signing in…" : "Sign in"}
               </Button>
             </div>
           </form>
@@ -176,6 +177,17 @@ export function SignInPanel({ onSubmit, onCancel, error, busy, description }: Si
               <GoogleSignInButton onCredential={handleGoogleCredential} onError={setGoogleError} />
             </>
           ) : null}
+
+          <div style={{ marginTop: "var(--space-4)" }}>
+            <p className="field-hint">
+              {googleClientId
+                ? "No account? Sign in with Google, or ask a platform administrator to create one."
+                : "No account? Ask a platform administrator to create one."}
+            </p>
+            <p className="field-hint" style={{ overflowWrap: "anywhere" }}>
+              Same from the CLI: <code>mcp-runtime auth login --api-url {platformUrl}</code>
+            </p>
+          </div>
         </div>
       </div>
     </div>

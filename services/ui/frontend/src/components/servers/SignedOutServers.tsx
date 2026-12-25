@@ -10,18 +10,25 @@ const POINTS = [
   {
     icon: "server" as const,
     title: "Server discovery",
-    body: "Every MCP server deployed into the namespaces your account can read, with its endpoint and rollout state.",
+    body: "Every MCP server your account can see, with its endpoint and status.",
   },
   {
     icon: "shield" as const,
     title: "Tool governance",
-    body: "Required trust, declared side effects, risk, and drift between what a server declares and what it serves.",
+    body: "The trust level and side effect of each tool, and drift between what a server declares and what it serves.",
   },
   {
     icon: "activity" as const,
     title: "Runtime visibility",
-    body: "Gateway decisions and usage for the servers and teams you belong to.",
+    body: "Gateway decisions and usage for your servers and teams.",
   },
+];
+
+const STEPS = [
+  { name: "Deploy", description: "Publish an MCP server" },
+  { name: "Discover", description: "Browse its tools" },
+  { name: "Govern", description: "Grant access to agents" },
+  { name: "Observe", description: "Review allowed and denied calls" },
 ];
 
 export function SignedOutServers({ onSignIn }: SignedOutServersProps) {
@@ -34,8 +41,9 @@ export function SignedOutServers({ onSignIn }: SignedOutServersProps) {
             See what’s running. Govern every tool call.
           </h1>
           <p className="landing-lede">
-            Discover deployed MCP servers, inspect their tools, and understand how the gateway applies policy.
-            Sign in to view the namespaces your account can access.
+            MCP Runtime runs Model Context Protocol (MCP) servers, the tools AI agents call, on Kubernetes. Publish
+            servers, decide which agents can use which tools, and review every decision. Sign in to see what your
+            account can access.
           </p>
           <div className="landing-actions">
             <Button variant="primary" icon="login" onClick={onSignIn} data-testid="landing-signin-button">
@@ -46,14 +54,18 @@ export function SignedOutServers({ onSignIn }: SignedOutServersProps) {
             </a>
           </div>
         </div>
-        <ol className="landing-journey" aria-label="MCP Runtime workflow">
-          {["Deploy", "Discover", "Govern", "Observe"].map((step, index) => (
-            <li key={step}>
-              <span>{String(index + 1).padStart(2, "0")}</span>
-              <strong>{step}</strong>
-            </li>
-          ))}
-        </ol>
+        <div>
+          <h2 className="landing-journey-heading">How it works</h2>
+          <ol className="landing-journey" aria-label="MCP Runtime workflow">
+            {STEPS.map((step, index) => (
+              <li key={step.name}>
+                <span>{String(index + 1).padStart(2, "0")}</span>
+                <strong>{step.name}</strong>
+                <span className="landing-journey-desc">{step.description}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
       </div>
 
       <div className="landing-points">
@@ -67,7 +79,6 @@ export function SignedOutServers({ onSignIn }: SignedOutServersProps) {
           </div>
         ))}
       </div>
-
     </section>
   );
 }

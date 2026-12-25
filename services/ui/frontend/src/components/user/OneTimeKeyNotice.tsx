@@ -9,6 +9,17 @@ type OneTimeKeyNoticeProps = {
   onDismiss: () => void;
 };
 
+// How to use a key from the CLI. The key itself never goes in the command: the
+// CLI asks for it, or reads it from stdin.
+export function CliKeyHint() {
+  return (
+    <>
+      Use it with the CLI: run <code>mcp-runtime auth login --api-url {window.location.origin}</code> and paste
+      the key when asked. In CI, pipe it with <code>--token-stdin</code>.
+    </>
+  );
+}
+
 // The cleartext key exists only in React state for the life of this notice.
 // It is never written to localStorage, sessionStorage, a cookie, the URL, or a
 // query cache, so a refresh or any navigation loses it permanently - which is
@@ -47,17 +58,17 @@ export function OneTimeKeyNotice({ name, value, onDismiss }: OneTimeKeyNoticePro
         <Icon name="key" size={15} /> Copy your new API key now
       </h3>
       <p id="one-time-key-help" className="muted" style={{ marginTop: "var(--space-2)" }}>
-        This is the only time <strong>{name}</strong> is shown. Once you dismiss this message the value
-        cannot be recovered and you will need to create another key.
+        This is the only time the key for <strong>{name}</strong> is shown. Copy it before you close this
+        message. If you lose it, create a new key.
       </p>
       <output className="one-time-key-value" data-testid="one-time-key-value">
         {value}
       </output>
       <div className="inline-actions">
-        <Button variant="secondary" icon="copy" data-testid="one-time-key-copy" onClick={() => void copy()}>
-          Copy to clipboard
+        <Button variant="primary" icon="copy" data-testid="one-time-key-copy" onClick={() => void copy()}>
+          Copy
         </Button>
-        <Button variant="primary" data-testid="one-time-key-dismiss" onClick={onDismiss}>
+        <Button variant="secondary" data-testid="one-time-key-dismiss" onClick={onDismiss}>
           I have saved it
         </Button>
         <span role="status" className={copyState === "failed" ? "copy-status fail" : "copy-status ok"}>
@@ -68,6 +79,9 @@ export function OneTimeKeyNotice({ name, value, onDismiss }: OneTimeKeyNoticePro
               : ""}
         </span>
       </div>
+      <p className="muted" style={{ marginTop: "var(--space-3)" }}>
+        <CliKeyHint />
+      </p>
     </section>
   );
 }

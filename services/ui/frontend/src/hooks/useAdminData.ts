@@ -14,6 +14,7 @@ import {
 } from "../api/admin";
 import { UnauthorizedError } from "../api/client";
 import type { UsageFilterParams } from "../api/types";
+import { readableError } from "../lib/format";
 
 export const ADMIN_QUERY_KEY = "admin";
 
@@ -33,10 +34,8 @@ export function adminStatusOf(query: {
 }
 
 export function adminErrorMessage(error: unknown): string {
-  if (error instanceof Error && error.message.trim()) {
-    return error.message.trim();
-  }
-  return "";
+  // Non-errors stay "" so callers can omit the detail line.
+  return error instanceof Error ? readableError(error, "Could not load this. Try again.") : "";
 }
 
 // `enabled` is driven by the server-returned principal. A non-admin session

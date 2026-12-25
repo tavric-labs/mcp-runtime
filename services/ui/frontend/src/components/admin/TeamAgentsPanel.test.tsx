@@ -27,7 +27,7 @@ describe("TeamAgentsPanel", () => {
     const { container } = mount();
     const table = await screen.findByTestId("team-agents-table");
     expect(table).toHaveTextContent("alice@example.com");
-    expect(screen.getByRole("status", { name: "Agent directory completeness" })).toHaveTextContent("1 agents loaded. The directory is incomplete.");
+    expect(screen.getByRole("status", { name: "Agent directory completeness" })).toHaveTextContent("1 agent loaded. The directory is incomplete.");
     expect(screen.getByRole("link", { name: "Build agent" })).toHaveAttribute("href", "#/agents?team=acme&agent=agt-1");
     await user.click(screen.getByTestId("team-agents-more"));
     await screen.findByText("Retired agent");

@@ -1,7 +1,11 @@
-Wait for the registry certificate to reach Ready state
+Waits for the registry certificate to reach the Ready state. It changes
+nothing. Without --timeout, MCP_CERT_TIMEOUT or the default applies.
 
 Usage:
   mcp-runtime cluster cert wait [flags]
+
+Examples:
+  mcp-runtime cluster cert wait --timeout 5m
 
 Flags:
   -h, --help               help for wait

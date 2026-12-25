@@ -11,14 +11,14 @@ Usage:
   mcp-runtime adapter service [command]
 
 Available Commands:
-  install     Install the user LaunchAgent
+  install     Install and start the background service (macOS)
   logs        Show recent redacted daemon logs
   profile     Add or remove a daemon profile
   restart     Restart the adapter daemon
   start       Start the adapter daemon
   status      Show daemon and profile status
   stop        Stop the adapter daemon
-  uninstall   Remove the LaunchAgent and stop the managed daemon
+  uninstall   Stop and remove the background service
 
 Flags:
   -h, --help   help for service

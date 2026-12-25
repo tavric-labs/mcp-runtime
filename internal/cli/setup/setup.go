@@ -120,15 +120,27 @@ func New(runtime *core.Runtime, clusterMgr setupplatform.ClusterManagerAPI) *cob
 
 	cmd := &cobra.Command{
 		Use:   "setup",
-		Short: "Setup the complete MCP platform",
-		Long: `Setup the complete MCP platform including:
-- Kubernetes cluster initialization
-- Internal container registry deployment (Docker Registry)
-- Operator deployment
-- Ingress controller configuration
+		Short: "Install MCP Runtime on a Kubernetes cluster (admin)",
+		Long: `Install the MCP Runtime platform: the MCPServer definition and operator, an
+ingress controller, an internal container registry, and the platform services
+and console.
 
-The platform deploys an internal Docker registry by default, which teams
-will use to push and pull container images.`,
+WARNING: setup changes the cluster in your current kube context and does not ask
+for confirmation. Check 'kubectl config current-context' first. --context also
+switches the current context in your kubeconfig. --expect-cluster-id stops the
+run unless the cluster ID (kube-system namespace UID) matches; it is checked
+against the current context, so switch to the target context before you run it.
+
+Order:
+  1. mcp-runtime cluster doctor                          check the cluster is ready
+  2. mcp-runtime setup                                   install
+  3. mcp-runtime auth login --api-url <platform-url>     sign in
+  4. mcp-runtime status                                  check API and sign-in
+
+Run it from the repository root, because it reads manifests from the checkout.`,
+		Example: `  mcp-runtime setup --test-mode --storage-mode hostpath
+  mcp-runtime setup --with-tls --acme-email <email>
+  mcp-runtime setup --env-file <path> --expect-cluster-id <cluster-id>`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if envFile != "" {
 				if err := loadEnvFile(envFile); err != nil {

@@ -1,7 +1,7 @@
-Get an agent by immutable ID
+Show an agent's details
 
 Usage:
-  mcp-runtime agent get [agent-id] [flags]
+  mcp-runtime agent get <agent-id> [flags]
 
 Flags:
   -h, --help   help for get

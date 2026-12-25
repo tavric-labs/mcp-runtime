@@ -27,8 +27,11 @@ func TestRootCommandHelp(t *testing.T) {
 		t.Fatalf("rootCmd.Execute() error: %v", err)
 	}
 
-	if !strings.Contains(out.String(), "MCP Runtime CLI provides commands to manage the MCP platform") {
+	if !strings.Contains(out.String(), "Start here:") {
 		t.Fatalf("help output missing expected text")
+	}
+	if strings.Contains(out.String(), "Additional Commands:") {
+		t.Fatalf("every root command should belong to a help group:\n%s", out.String())
 	}
 }
 

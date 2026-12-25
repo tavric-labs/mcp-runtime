@@ -1,5 +1,7 @@
 Diagnose and recover the bundled Grafana admin account. The platform ingress gate and Grafana's own login are separate layers: these commands probe from inside the Grafana pod, so they report only the Grafana login layer.
 
+Run 'check' first. Run 'reset-admin-password --yes' only if it reports drift.
+
 Usage:
   mcp-runtime ops grafana [command]
 

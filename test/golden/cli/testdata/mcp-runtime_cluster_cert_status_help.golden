@@ -1,7 +1,13 @@
-Check cert-manager installation, CA secret, issuer, and registry certificate
+Checks the cert-manager installation, CA secret, certificate issuer and
+registry certificate. It changes nothing.
+
+If something is missing, run 'mcp-runtime cluster cert apply'.
 
 Usage:
   mcp-runtime cluster cert status [flags]
+
+Examples:
+  mcp-runtime cluster cert status
 
 Flags:
   -h, --help   help for status

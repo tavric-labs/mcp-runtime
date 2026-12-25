@@ -4,6 +4,7 @@ package bootstrap
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -135,8 +136,26 @@ func kubectlOutput(kubectl core.KubectlRunner, args []string) ([]byte, error) {
 	return cmd.CombinedOutput()
 }
 
+// klogErrorLine matches kubectl's internal log lines, such as
+// "E0101 10:00:00 ... memcache.go:265]", which bury the actual cause.
+var klogErrorLine = regexp.MustCompile(`^E\d{4} `)
+
+// dropKlogNoise removes klog lines, but only when something else is left to show.
+func dropKlogNoise(detail string) string {
+	var kept []string
+	for _, line := range strings.Split(detail, "\n") {
+		if !klogErrorLine.MatchString(line) {
+			kept = append(kept, line)
+		}
+	}
+	if useful := strings.TrimSpace(strings.Join(kept, "\n")); useful != "" {
+		return useful
+	}
+	return detail
+}
+
 func formatKubectlFailure(prefix string, out []byte, err error) string {
-	detail := strings.TrimSpace(string(out))
+	detail := dropKlogNoise(strings.TrimSpace(string(out)))
 	if detail == "" {
 		detail = strings.TrimSpace(err.Error())
 	}
@@ -161,13 +180,20 @@ func New(runtime *core.Runtime) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "bootstrap",
-		Short: "Bootstrap cluster prerequisites (on-prem focused)",
-		Long: `Bootstrap validates and (optionally) installs cluster prerequisites needed by mcp-runtime setup.
+		Short: "Check cluster prerequisites before setup (admin)",
+		Long: `Check that an existing Kubernetes cluster has what 'mcp-runtime setup' needs,
+such as cluster DNS, a default StorageClass and an ingress class.
 
-By design, this does not provision Kubernetes clusters end-to-end across all distributions.
-Use this to prepare an existing cluster for running 'mcp-runtime setup'.
+Needs kubectl access to the current cluster (admin). Without --apply nothing
+changes. --apply changes the cluster: it is automated for k3s only and must run
+on the k3s server node, because it applies the manifests under
+/var/lib/rancher/k3s/server/manifests.
 
-Note: bootstrap --apply is automated for k3s only and must be executed on the k3s server node (it expects local manifests under /var/lib/rancher/k3s/server/manifests).`,
+Bootstrap does not create clusters. For that, see 'mcp-runtime cluster provision'.
+
+Next: 'mcp-runtime cluster doctor', then 'mcp-runtime setup'.`,
+		Example: `  mcp-runtime bootstrap
+  mcp-runtime bootstrap --provider k3s --apply`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			core.Section("MCP Runtime Bootstrap")
 			chosenProvider := provider
@@ -186,7 +212,7 @@ Note: bootstrap --apply is automated for k3s only and must be executed on the k3
 
 			if !apply {
 				core.Success("Bootstrap preflight complete (no changes applied)")
-				core.Info("Next: run `./bin/mcp-runtime setup` (or `./bin/mcp-runtime setup --storage-mode hostpath` for single-node dev)")
+				core.Info("Next: run `mcp-runtime cluster doctor`, then `mcp-runtime setup` (single-node dev: `mcp-runtime setup --storage-mode hostpath`)")
 				return nil
 			}
 
@@ -202,7 +228,7 @@ Note: bootstrap --apply is automated for k3s only and must be executed on the k3
 			}
 
 			core.Success("Bootstrap complete")
-			core.Info("Next: run `./bin/mcp-runtime setup`")
+			core.Info("Next: run `mcp-runtime cluster doctor`, then `mcp-runtime setup`")
 			return nil
 		},
 	}

@@ -1,26 +1,29 @@
-Initialize an MCPAgentSession YAML input for admin platform apply. Sessions are stored in Postgres, not Kubernetes. Adapter auto-refresh usually creates sessions automatically.
+Write an agent session (MCPAgentSession) to a YAML file for an administrator to
+apply. You rarely need this: the adapter creates sessions when an agent connects.
+
+Next step: mcp-runtime access session apply --file session.yaml
 
 Usage:
-  mcp-runtime access session init [name] [flags]
+  mcp-runtime access session init <name> [flags]
 
 Flags:
-      --agent-id string                Agent subject ID
+      --agent-id string                Agent ID (agt_...; see mcp-runtime agent list <team-slug>)
       --expires-at string              Optional RFC3339 expiry timestamp
       --expires-in string              Optional relative expiry duration, for example 1h or 30m
       --force                          Replace output file if it already exists
   -h, --help                           help for init
-      --human-id string                Human subject ID
+      --human-id string                Human ID: platform user ID (see mcp-runtime team user list <team-slug>) or the sub claim from your identity provider
       --namespace string               Manifest namespace (default "mcp-servers-org")
       --output string                  Output manifest path (default "session.yaml")
       --policy-version string          Policy version (default "v1")
       --revoked                        Initialize the session as revoked
-      --server string                  Target MCPServer name
-      --server-namespace string        Target MCPServer namespace (default: --namespace)
-      --team-id string                 Team subject ID
-      --trust string                   Trust level: low, medium, or high (default "low")
+      --server string                  Server name (required)
+      --server-namespace string        Namespace of the server (default: --namespace)
+      --team-id string                 Team ID, not the slug (see mcp-runtime agent get <agent-id>)
+      --trust string                   Consented trust level: low, medium, or high (default "low")
       --upstream-token-key string      Secret key for --upstream-token-secret (default "token")
       --upstream-token-secret string   Optional Secret name containing an upstream token
 
 Global Flags:
       --debug      Enable debug mode with structured error logging
-      --use-kube   Use direct Kubernetes mode with kubectl; requires admin/operator cluster access (admin/dev/test only)
+      --use-kube   Admin only: change Kubernetes directly with kubectl instead of the platform API (admin/dev/test)

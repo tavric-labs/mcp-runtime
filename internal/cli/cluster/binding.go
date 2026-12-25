@@ -10,9 +10,10 @@ import (
 func newClusterBindCmd() *cobra.Command {
 	var path, context string
 	cmd := &cobra.Command{
-		Use: "bind", Short: "Save the kubeconfig and context used by --use-kube",
-		Long: "Save an explicit kubeconfig file and context for future --use-kube commands. The saved target overrides ambient KUBECONFIG and current-context for those commands only. No cluster resources or source kubeconfig files are changed.",
-		Args: cobra.NoArgs,
+		Use: "bind", Short: "Save the target for direct Kubernetes (--use-kube) commands",
+		Long:    "Save an explicit kubeconfig file and context for future --use-kube commands. The saved target overrides ambient KUBECONFIG and current-context for those commands only. No cluster resources or source kubeconfig files are changed. Admin only. Check the result with 'mcp-runtime cluster binding'.",
+		Example: "  mcp-runtime cluster bind --kubeconfig <path> --context <context>",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			b, err := kubebinding.Save(path, context)
 			if err != nil {

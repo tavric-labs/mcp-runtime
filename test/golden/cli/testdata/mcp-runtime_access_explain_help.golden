@@ -1,4 +1,9 @@
-Evaluate a hypothetical MCP request against the rendered gateway policy without sending traffic.
+Check whether a tool call would be allowed or denied, and why, without sending
+any traffic. The request is evaluated against the rendered gateway policy.
+Use it to debug a grant before or after you apply it. Sign in first.
+A server that requires agent sessions denies a request without one, so also
+pass --session and the --agent it was issued to.
+In the console: Access control.
 
 The default policy source is the live rendered policy for --server. Use --policy-file to evaluate a local rendered policy document instead. A denied decision is printed and exits with status 1; an allowed decision exits with status 0.
 
@@ -7,21 +12,27 @@ Explain evaluates the identity you supply, while the gateway evaluates the sub c
 Usage:
   mcp-runtime access explain [flags]
 
+Examples:
+  mcp-runtime access explain --server workspace-demo --namespace mcp-team-acme \
+    --human alice@example.com --tool write-file
+  mcp-runtime access explain --server workspace-demo --namespace mcp-team-acme \
+    --human alice@example.com --tool write-file --policy-file candidate-policy.json --json
+
 Flags:
-      --agent string         Agent identity to evaluate
+      --agent string         Agent ID (agt_...; see mcp-runtime agent list <team-slug>)
   -h, --help                 help for explain
-      --human string         Human identity to evaluate
+      --human string         Human ID: platform user ID or the sub claim from your identity provider
       --json                 Print a JSON decision for scripting
-      --namespace string     MCPServer namespace (default "mcp-servers-org")
+      --namespace string     Namespace of the server (default "mcp-servers-org")
       --policy-file string   Local rendered policy JSON file (skips live policy lookup)
       --rpc-method string    MCP JSON-RPC method to evaluate (default "tools/call")
-      --server string        MCPServer name to evaluate
-      --session string       Agent session identity to evaluate
-      --team string          Team identity to evaluate
+      --server string        Server name (required)
+      --session string       Agent session ID to evaluate
+      --team string          Team ID, not the slug (see mcp-runtime agent get <agent-id>)
       --token-env string     Environment variable containing a JWT; its sub claim is used as the human identity
       --token-file string    File containing a JWT; its sub claim is used as the human identity
-      --tool string          MCP tool name to evaluate
+      --tool string          Tool name to evaluate
 
 Global Flags:
       --debug      Enable debug mode with structured error logging
-      --use-kube   Use direct Kubernetes mode with kubectl; requires admin/operator cluster access (admin/dev/test only)
+      --use-kube   Admin only: change Kubernetes directly with kubectl instead of the platform API (admin/dev/test)

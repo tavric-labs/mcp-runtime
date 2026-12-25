@@ -76,7 +76,7 @@ export function AccessWorkspace({ auth, onSignIn, params = {}, onClearReference 
         <EmptyState
           icon="shield"
           title="Sign in to view access control."
-          detail="Grants and agent sessions enforced by the MCP gateway are visible to any signed-in account."
+          detail="Sign in to see who can use which server, and the sessions issued under those grants."
           testId="access-signed-out"
           action={
             <Button variant="primary" icon="login" onClick={onSignIn}>
@@ -88,8 +88,28 @@ export function AccessWorkspace({ auth, onSignIn, params = {}, onClearReference 
     );
   }
 
-  if (linked && linkedQuery.isPending) return <LoadingState label="Loading access record…" />;
-  if (linked && (linkedQuery.error || !linkedQuery.data)) return <ErrorState title="Access record is unavailable." detail="It may have been removed or may be outside your permitted scope." onRetry={() => void linkedQuery.refetch()} />;
+  if (linked && linkedQuery.isPending) {
+    return (
+      <>
+        <PageHeader title="Access control" />
+        <LoadingState label="Loading access record…" />
+      </>
+    );
+  }
+  if (linked && (linkedQuery.error || !linkedQuery.data)) {
+    return (
+      <>
+        <PageHeader title="Access control" />
+        <ErrorState
+          title="Access record is unavailable."
+          detail="It may have been removed, you may not have permission to view it, or it could not be loaded."
+          onRetry={() => void linkedQuery.refetch()}
+        >
+          <Button variant="ghost" onClick={() => onClearReference?.()}>Back to Access control</Button>
+        </ErrorState>
+      </>
+    );
+  }
   const activeSelection = linked ? linkedQuery.data : selection;
   if (activeSelection) {
     return (
@@ -104,13 +124,14 @@ export function AccessWorkspace({ auth, onSignIn, params = {}, onClearReference 
   // A non-admin with an empty namespace must wait for the default above to
   // settle before AccessControlPanel (and its grants/sessions queries) ever
   // mounts, otherwise the first request goes out empty, 403s, and immediately
-  // refires once corrected. Give up and proceed once the namespaces read has
-  // resolved with nothing to default to, so a principal with zero visible
-  // namespaces still reaches a rendered (if empty) state.
+  // refires once corrected. Only the first namespaces read is waited for: a
+  // failed read, or one with nothing to default to, falls through so the panel
+  // can show its own empty and error states. isPending would not do, because
+  // the panel's refetch of this key returns a failed query to pending.
   const hasDefaultToApply =
     namespacesQuery.isSuccess && Boolean(namespacesQuery.data[0]?.namespace);
   const waitingForNamespaceDefault =
-    !isAdmin(auth) && namespace === "" && (namespacesQuery.isPending || hasDefaultToApply);
+    !isAdmin(auth) && namespace === "" && (!namespacesQuery.isFetched || hasDefaultToApply);
   if (waitingForNamespaceDefault) {
     return (
       <>

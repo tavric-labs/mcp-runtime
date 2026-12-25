@@ -3,6 +3,9 @@ Report operator/runtime API configuration, workload ClusterIssuer readiness, CA 
 Usage:
   mcp-runtime cluster identity status [flags]
 
+Examples:
+  mcp-runtime cluster identity status --server <namespace>/<server>
+
 Flags:
   -h, --help            help for status
       --server string   Selected MCPServer as <namespace>/<name>

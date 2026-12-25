@@ -1,4 +1,6 @@
-Apply an MCP server manifest
+Apply an MCPServer YAML file to the cluster. Admin only: requires --use-kube
+and cluster access, and changes the cluster. To publish a server the normal way,
+use server deploy.
 
 Usage:
   mcp-runtime server apply [flags]

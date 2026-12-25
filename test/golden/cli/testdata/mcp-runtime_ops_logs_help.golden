@@ -1,7 +1,13 @@
-View logs for a platform component
+Shows recent logs for one platform component. It changes nothing.
+
+Components: analytics-api, clickhouse, gateway, grafana, ingest, kafka, loki, otel-collector, platform-api, processor, prometheus, promtail, runtime-api, tempo, ui.
 
 Usage:
-  mcp-runtime ops logs [component] [flags]
+  mcp-runtime ops logs <component> [flags]
+
+Examples:
+  mcp-runtime ops logs platform-api
+  mcp-runtime ops logs gateway --since 10m --follow
 
 Flags:
       --follow         Follow log output

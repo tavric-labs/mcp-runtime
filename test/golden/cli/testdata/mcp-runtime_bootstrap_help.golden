@@ -1,12 +1,21 @@
-Bootstrap validates and (optionally) installs cluster prerequisites needed by mcp-runtime setup.
+Check that an existing Kubernetes cluster has what 'mcp-runtime setup' needs,
+such as cluster DNS, a default StorageClass and an ingress class.
 
-By design, this does not provision Kubernetes clusters end-to-end across all distributions.
-Use this to prepare an existing cluster for running 'mcp-runtime setup'.
+Needs kubectl access to the current cluster (admin). Without --apply nothing
+changes. --apply changes the cluster: it is automated for k3s only and must run
+on the k3s server node, because it applies the manifests under
+/var/lib/rancher/k3s/server/manifests.
 
-Note: bootstrap --apply is automated for k3s only and must be executed on the k3s server node (it expects local manifests under /var/lib/rancher/k3s/server/manifests).
+Bootstrap does not create clusters. For that, see 'mcp-runtime cluster provision'.
+
+Next: 'mcp-runtime cluster doctor', then 'mcp-runtime setup'.
 
 Usage:
   mcp-runtime bootstrap [flags]
+
+Examples:
+  mcp-runtime bootstrap
+  mcp-runtime bootstrap --provider k3s --apply
 
 Flags:
       --apply             Apply safe bootstrap fixes when possible (k3s only today; run on the k3s server node)

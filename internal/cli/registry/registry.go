@@ -16,9 +16,12 @@ func New(runtime *core.Runtime) *cobra.Command {
 func NewWithManager(mgr *RegistryManager) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "registry",
-		Short: "Manage container registry",
-		Long:  "Commands for managing the container registry",
-		Args:  cobra.NoArgs,
+		Short: "Manage the container image registry",
+		Long: `Manage the container registry that holds server images.
+
+status and info read the cluster from your current kube context and need admin
+cluster access. To publish a server image, use server push.`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return cmd.Help()
 		},
@@ -27,8 +30,8 @@ func NewWithManager(mgr *RegistryManager) *cobra.Command {
 	var namespace string
 	statusCmd := &cobra.Command{
 		Use:   "status",
-		Short: "Check registry status",
-		Long:  "Check the status of the container registry",
+		Short: "Check whether the registry is running",
+		Long:  "Show whether the registry is running, with its replicas and address. Needs admin cluster access through the current kube context.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.CheckRegistryStatus(namespace)
 		},
@@ -37,8 +40,8 @@ func NewWithManager(mgr *RegistryManager) *cobra.Command {
 
 	infoCmd := &cobra.Command{
 		Use:   "info",
-		Short: "Show registry information",
-		Long:  "Show registry URL and connection information",
+		Short: "Show the registry address and how to connect",
+		Long:  "Show the registry address and how to connect to it. Needs admin cluster access through the current kube context.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.ShowRegistryInfo()
 		},

@@ -44,6 +44,9 @@ func (m *Manager) ListTeams() error {
 		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\n", team.Slug, team.Name, team.Namespace)
 	}
 	_ = tw.Flush()
+	if len(teams) == 0 {
+		fmt.Fprintln(os.Stderr, "No teams yet. Create one: mcp-runtime team create <team-slug> (administrators only)")
+	}
 	return nil
 }
 
@@ -62,6 +65,7 @@ func (m *Manager) CreateTeam(slug, name string) error {
 		return err
 	}
 	core.Success(fmt.Sprintf("Created team %s (namespace: %s)", team.Slug, team.Namespace))
+	fmt.Fprintf(os.Stderr, "Next: mcp-runtime team user create %s --email <email> --role owner\n", team.Slug)
 	return nil
 }
 
@@ -81,6 +85,9 @@ func (m *Manager) ListTeamUsers(slug string) error {
 		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", member.Email, member.UserID, member.Role, member.TeamSlug, member.TeamNamespace)
 	}
 	_ = tw.Flush()
+	if len(members) == 0 {
+		fmt.Fprintf(os.Stderr, "No members yet. Add one: mcp-runtime team user create %s --email <email>\n", strings.TrimSpace(slug))
+	}
 	return nil
 }
 
@@ -103,16 +110,20 @@ func (m *Manager) CreateTeamUser(slug, email, password, role string) error {
 	}
 	member, err := client.CreateTeamUser(context.Background(), slug, email, password, role)
 	if err != nil {
-		return explainTeamUserCreateError(err)
+		return explainTeamUserCreateError(slug, err)
 	}
-	core.Success(fmt.Sprintf("Ensured user %s in team %s as %s", member.Email, member.TeamSlug, member.Role))
+	core.Success(fmt.Sprintf("%s is now %s in team %s", member.Email, member.Role, member.TeamSlug))
 	return nil
 }
 
-func explainTeamUserCreateError(err error) error {
+func explainTeamUserCreateError(slug string, err error) error {
 	message := strings.ToLower(err.Error())
-	if strings.Contains(message, "users_email_key") || strings.Contains(message, "duplicate key value") {
-		return errors.New("platform user already exists; find their user ID in the platform UI and run mcp-runtime team user add <team-slug> <user-id> --role member (or --role owner)")
+	if strings.Contains(message, "users_email_key") || strings.Contains(message, "duplicate key value") ||
+		strings.Contains(message, "a user with this email already exists") {
+		// The member list only shows people already in that team.
+		return fmt.Errorf(`platform user already exists
+Find their user ID in a team they already belong to: mcp-runtime team user list <other-team-slug> (or in the console under Teams)
+Run: mcp-runtime team user add %s <user-id> --role member (or --role owner)`, slug)
 	}
 	return err
 }
@@ -135,7 +146,11 @@ func (m *Manager) AddTeamUser(slug, userID, role string) error {
 	if err != nil {
 		return err
 	}
-	core.Success(fmt.Sprintf("Ensured user %s in team %s as %s", member.UserID, member.TeamSlug, member.Role))
+	who := member.Email
+	if who == "" {
+		who = member.UserID
+	}
+	core.Success(fmt.Sprintf("%s is now %s in team %s", who, member.Role, member.TeamSlug))
 	return nil
 }
 

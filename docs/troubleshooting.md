@@ -1,13 +1,49 @@
 # Troubleshooting
 
-Common errors in deployment, gateway policy, registry, analytics, and
-connectivity, with fixes.
+Common errors in sign-in, deployment, gateway policy, registry, analytics and
+connectivity, with fixes. A "server" here is a Model Context Protocol (MCP)
+server, and `<team-slug>` is your team's short ID.
 
 Use the saved platform login for server and access management. Kubernetes
 commands below are administrator diagnostics against an explicitly selected
 kubeconfig. For production, pass `KUBECONFIG=<production-file>` per command;
 keep production out of the default context. Reuse the installation’s saved
 configuration for any setup repair.
+
+## Find your symptom
+
+| What you see | Likely cause | Go to |
+|---|---|---|
+| `not logged in`, `platform API credentials are required` or `Status: LOGIN REQUIRED` | The CLI has no saved sign-in, or the platform rejected it | [Not logged in](#not-logged-in) |
+| 401 `missing_identity` | The call carried no verified identity | [401 missing_identity](#401-missing_identity) |
+| 401 `session_not_found` or `session_expired` | The agent session is missing or has expired | [Session expired](#session-expired-or-session_not_found) |
+| 403 `no_matching_grant` | No grant covers this caller on this server | [no_matching_grant](#no_matching_grant) |
+| 403 `tool_not_granted` or `tool_denied` | No rule allows the tool, or a rule denies it | [tool_not_granted](#tool_not_granted) |
+| 403 `trust_too_low` | The tool needs more trust than the call has | [trust_too_low](#trust_too_low) |
+| 403 `side_effect_not_allowed` | The grant does not allow this side effect | [side_effect_not_allowed](#side_effect_not_allowed) |
+| 403 `tool_side_effect_unknown` | The server does not declare the tool or its side effect | [tool_side_effect_unknown](#tool_side_effect_unknown) |
+| 403 `grant_expired` | Every matching grant has expired | [grant_expired](#grant_expired) |
+| 503 from a tool call | The gateway cannot load its policy or sign-in settings | [503 from the gateway](#503-from-the-gateway) |
+| `server push` returns 401 | The saved sign-in was rejected | [server push returns 401](#server-push-returns-401) |
+| `ImagePullBackOff` | The cluster cannot pull the server image | [Image pull credentials](#no-basic-auth-credentials-on-image-pull) |
+| `x509: certificate signed by unknown authority` | A node or service does not trust a certificate | [x509 errors](#x509-certificate-signed-by-unknown-authority) |
+| Tool calls missing from **Activity** or **Requests** | The analytics path is not delivering events | [Missing tool calls](#tool-calls-not-showing-in-the-analytics-dashboard) |
+
+## Sign-in
+
+### Not logged in
+
+The CLI reports `not logged in` or `platform API credentials are required` when
+it has no saved sign-in. Sign in, then check which profile and API key it will use:
+
+```bash
+mcp-runtime auth login --api-url <platform-url>
+mcp-runtime auth status
+```
+
+`auth status` reads local settings only. To check that the platform still
+accepts them, run `mcp-runtime status`. You do not need `--use-kube` for normal
+platform work; it is for administrators with direct cluster access.
 
 ## Server deployment
 
@@ -19,7 +55,7 @@ as soon as the server enters `Error`. Fix the named field or resource in
 then redeploy with `mcp-runtime server deploy <server-name> --scope tenant
 --metadata-dir .mcp --update`. A pending deployment still waits up to five
 minutes and reports its last observed condition on timeout. Use
-`mcp-runtime server status --namespace <team-namespace>` to inspect progress;
+`mcp-runtime server status --namespace mcp-team-<team-slug>` to inspect progress;
 an administrator can use Kubernetes events and pod details if it stays pending.
 
 ### `tool_side_effect_unknown`
@@ -33,26 +69,26 @@ consent; they do not contain tool inventories.
 
 **Fix:**
 
+1. Compare the tools your server lists (for example in your MCP client) with
+   the `tools:` entries in `.mcp/servers.yaml`.
+2. Add each missing tool with `requiredTrust` (`low`, `medium` or `high`) and
+   `sideEffect` (`read`, `write` or `destructive`).
+3. Validate, redeploy and apply the reviewed grant:
+
 ```bash
-# 1. Check what tools are in the metadata
-cat .mcp/servers.yaml
-
-# 2. Check what tools the running server actually exposes
-mcp-runtime server init <server-name> --from-server http://localhost:8088 --force
-
-# 3. Validate the grant against the metadata
 mcp-runtime server validate --metadata-dir .mcp --grant-file grant.yaml
-
-# 4. Redeploy corrected server metadata and apply the reviewed grant
 mcp-runtime server deploy <server-name> --scope tenant --metadata-dir .mcp --update
 mcp-runtime access grant apply --file grant.yaml
 ```
 
 ### `tool_not_granted`
 
-The agent tried to call a tool that is not in any `allow` rule in the active grant.
+The agent tried to call a tool that no `allow` rule in the active grant covers.
+With `tool_denied`, a `deny` rule in a matching grant blocks the tool, even if
+another grant allows it.
 
-**Fix:** Review the grant’s `toolRules` and `allowedSideEffects`. Add an allow
+**Fix:** Review the grant’s `toolRules` and `allowedSideEffects`. Remove an
+unwanted `deny` rule, or add an allow
 rule for the intended tool and its side-effect class, validate the manifest
 with `server validate --grant-file grant.yaml`, then re-apply it. `--tool` is
 a flag on `access grant init`, not on `access grant apply`.
@@ -70,9 +106,9 @@ requests renewed access, subject to the current grant.
 ### Server stuck in `Pending` or `NotReady`
 
 ```bash
-mcp-runtime server status --namespace mcp-team-<slug>
-kubectl describe pod -n mcp-team-<slug> -l app=<server-name>
-kubectl get events -n mcp-team-<slug> --sort-by='.lastTimestamp'
+mcp-runtime server status --namespace mcp-team-<team-slug>
+kubectl describe pod -n mcp-team-<team-slug> -l app=<server-name>
+kubectl get events -n mcp-team-<team-slug> --sort-by='.lastTimestamp'
 ```
 
 Common causes:
@@ -81,18 +117,21 @@ Common causes:
 |---|---|---|
 | `ImagePullBackOff` | Registry credentials stale | Re-push image; check pull secret |
 | `Pending` (no node) | Cluster resource exhaustion | Scale nodes or reduce replicas |
-| `CrashLoopBackOff` | Server crashes on start | `mcp-runtime server logs <name> --use-kube` |
+| `CrashLoopBackOff` | Server crashes on start | Admin only: `mcp-runtime server logs <name> --namespace mcp-team-<team-slug> --use-kube --previous` |
 
 ### `server push` returns 401
 
 ```bash
 # A push uses saved platform/registry credentials, not a pod pull secret.
 # Re-login and retry
-mcp-runtime auth login --api-url https://platform.example.com
-mcp-runtime server push --image ...
+mcp-runtime auth login --api-url <platform-url>
+mcp-runtime server push --image <image> --scope tenant
 ```
 
 ## Access control
+
+Look up any reason code in the [Error reference](mcp-implementation/error-reference.md).
+To trace one call from client to server, use [Follow an MCP request](request-debugging.md).
 
 ### `401 missing_identity`
 
@@ -104,28 +143,68 @@ platform. You can still try its deployment, grant, and connection workflows.
 On your own installation, ask the platform administrator to check the
 [adapter identity setup](connect-clients.md#enterprise-mtls-and-spiffe).
 
+### `no_matching_grant`
+
+No grant for this server matches the caller. Compare the grant's server and
+subject (person, agent and team ID) with the identity making the call. Every
+subject field the grant sets must match. List grants with
+`mcp-runtime access grant list --namespace mcp-team-<team-slug>`, or open
+**Access control** in the console. If there is none, create one, or ask a team
+owner or administrator.
+
+### `trust_too_low`
+
+The tool requires a higher trust level than the call has. The call gets the
+lower of the grant's maximum trust and the session's consented trust. The
+adapter requests `low` trust unless you set `--requested-trust`, so a grant with
+a `high` maximum can still give a `low` session.
+
+**Fix:** If the grant already allows the level the tool needs, restart your
+`mcp-runtime adapter proxy` command with `--requested-trust medium` or
+`--requested-trust high`. Otherwise, ask the grant owner to review its maximum
+trust.
+
+### `side_effect_not_allowed`
+
+The tool is allowed, but its side effect (`read`, `write` or `destructive`) is
+not in the grant's `allowedSideEffects`. If the agent needs it, add the side
+effect to the grant and re-apply it with
+`mcp-runtime access grant apply --file grant.yaml`.
+
+### 503 from the gateway
+
+The response body names the reason:
+
+- `policy_unavailable`: the gateway cannot load its policy or session state.
+  Retry after it recovers. If it continues, ask the platform administrator to
+  check the gateway logs.
+- `oauth_config_missing`, `oauth_issuer_missing` or `oauth_audience_missing`: the
+  server's OAuth settings are incomplete. An operator must fix them.
+- `oauth_provider_unavailable`: the gateway cannot reach or verify the identity
+  provider. See [OAuth provider unavailable](#authenticated-mcp-calls-return-503-oauth-provider-unavailable).
+
 ### Grant applied but calls still denied
 
 1. Confirm the grant exists:
    ```bash
-   mcp-runtime access grant list --namespace mcp-team-<slug>
+   mcp-runtime access grant list --namespace mcp-team-<team-slug>
    ```
 
 2. Confirm the session exists and is not expired or revoked:
    ```bash
-   mcp-runtime access session list --namespace mcp-team-<slug>
+   mcp-runtime access session list --namespace mcp-team-<team-slug>
    ```
 
 3. Check the gateway logs for the denial reason:
    ```bash
-   mcp-runtime server logs <server-name> --namespace mcp-team-<slug> \
+   mcp-runtime server logs <server-name> --namespace mcp-team-<team-slug> \
      --use-kube 2>&1 | grep -E "deny|allow|session|grant"
    ```
 
 4. Inspect the effective policy:
    ```bash
    mcp-runtime server policy inspect <server-name> \
-     --namespace mcp-team-<slug>
+     --namespace mcp-team-<team-slug>
    ```
 
 ### Session expired or `session_not_found`
@@ -133,14 +212,14 @@ On your own installation, ask the platform administrator to check the
 The adapter auto-refreshes sessions when started with `--auto-refresh`. If you are
 using manual sessions:
 
-Use the active managed agent ID and team ID for this server. The sample ID
+Use the active agent ID and team ID for this server. The sample ID
 below only shows the format; replace it with an ID from the team's agent
 directory.
 
 ```bash
 # Create a new session
 mcp-runtime access session init new-session \
-  --server <name> --namespace mcp-team-<slug> \
+  --server <name> --namespace mcp-team-<team-slug> \
   --human-id <user-id> --team-id <team-id> \
   --agent-id agt_01arz3ndektsv4rrffq69g5fav --trust low --expires-in 4h \
   --output session.yaml
@@ -168,12 +247,12 @@ credential values on ordinary reruns; it does not rotate all API keys.
 
 ```bash
 # Admin diagnostics: inspect secret metadata and ServiceAccount references.
-kubectl get secret mcp-runtime-registry-pull -n mcp-team-<slug>
-kubectl get serviceaccount mcp-workload -n mcp-team-<slug> -o yaml
-kubectl describe pod -n mcp-team-<slug> <pod-name>
+kubectl get secret mcp-runtime-registry-pull -n mcp-team-<team-slug>
+kubectl get serviceaccount mcp-workload -n mcp-team-<team-slug> -o yaml
+kubectl describe pod -n mcp-team-<team-slug> <pod-name>
 
 # Repair managed server pull wiring through the platform deployment path.
-mcp-runtime auth login --api-url https://platform.example.com
+mcp-runtime auth login --api-url <platform-url>
 mcp-runtime server deploy <server-name> --scope tenant --metadata-dir .mcp --update
 ```
 
@@ -182,7 +261,9 @@ failure. Do not copy a platform service key into a hand-written tenant Secret.
 
 ## Analytics and observability
 
-### Tool calls not showing in the Analytics dashboard
+<span id="tool-calls-not-showing-in-the-analytics-dashboard"></span>
+
+### Tool calls missing from Activity or Requests
 
 1. Check the ingest service is receiving events:
    ```bash
@@ -317,7 +398,18 @@ resources, or finalizers. Repair the responsible controller or delete resources
 through their owning management workflow. Removing finalizers blindly can
 orphan workloads and does not repair a discovery failure.
 
-## Upgrades
+## Getting more help
+
+- Look up reason codes in the [Error reference](mcp-implementation/error-reference.md)
+- Trace one tool call with [Follow an MCP request](request-debugging.md)
+- Run `mcp-runtime <command> --help` for flag reference
+- Run `mcp-runtime cluster diagnostics` for the full post-setup cluster diagnostic
+- Check [GitHub Issues](https://github.com/mcp-runtime/mcp-runtime/issues)
+- [Contributor Troubleshooting](contributor/troubleshooting.md) for development-environment specific issues
+
+<span id="upgrades"></span>
+
+## Older release upgrade notes
 
 ### Upgrading from 0.11.0 to 0.11.1
 
@@ -413,10 +505,3 @@ kubectl rollout status deploy/mcp-runtime-operator-controller-manager -n mcp-run
 `kubectl rollout undo` returns to the previous ReplicaSet; the saved YAML is
 the fallback if the history was pruned. Prefer `mcp-runtime update` over hand
 imports so rollout and rollback stay on the supported path.
-
-## Getting more help
-
-- Run `mcp-runtime <command> --help` for flag reference
-- Run `mcp-runtime cluster diagnostics` for the full post-setup cluster diagnostic
-- Check [GitHub Issues](https://github.com/mcp-runtime/mcp-runtime/issues)
-- [Contributor Troubleshooting](contributor/troubleshooting.md) for development-environment specific issues

@@ -1,7 +1,23 @@
-Check whether the platform API is reachable and accepts your saved login, with a five-second timeout. Use server list, cluster status, or ops status for details.
+Check that the platform API is reachable and accepts your saved sign-in, with a
+five-second timeout. Run it after "mcp-runtime auth login", or when another
+command fails to reach the platform.
+
+Results:
+  READY           the platform API answered and accepted your sign-in
+  LOGIN REQUIRED  you are not signed in, or your sign-in was rejected
+  NOT CONFIGURED  the platform API URL is missing or cannot be used
+  NOT READY       the check failed; see the error for the cause
+
+This does not check cluster health. Administrators can use
+"mcp-runtime cluster diagnostics" and "mcp-runtime ops status".
+
+Next step: mcp-runtime server list
 
 Usage:
   mcp-runtime status [flags]
+
+Examples:
+  mcp-runtime status
 
 Flags:
   -h, --help   help for status

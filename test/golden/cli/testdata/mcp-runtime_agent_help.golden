@@ -1,12 +1,27 @@
-Create and manage immutable, team-scoped agent identities used by access grants and sessions. Deactivation retains history and revokes active sessions.
+An agent is a team-owned identity that an MCP client uses. Its agent ID never
+changes, and grants and sessions refer to it. Deactivating an agent keeps its
+history and revokes its active sessions.
+
+Typical flow:
+  mcp-runtime agent create <team-slug> --name <name>
+  mcp-runtime access grant init <name> --server <server> --namespace <namespace> \
+    --agent-id <agent-id> --tool <tool>
+  mcp-runtime access grant apply --file grant.yaml
+  mcp-runtime adapter proxy --runtime-url <server-url> --server <server> \
+    --namespace <namespace> --agent <agent-id>
+
+A team's namespace is mcp-team-<team-slug>.
+
+Sign in first: mcp-runtime auth login --api-url <platform-url>
+In the console: Agents.
 
 Usage:
   mcp-runtime agent [command]
 
 Available Commands:
-  create      Create a managed agent in a team
+  create      Create an agent in a team
   deactivate  Deactivate an agent
-  get         Get an agent by immutable ID
+  get         Show an agent's details
   list        List agents in a team
   reactivate  Reactivate an agent
   rename      Rename an agent without changing its ID

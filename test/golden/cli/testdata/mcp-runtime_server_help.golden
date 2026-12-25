@@ -1,41 +1,47 @@
-Commands for managing MCP server deployments.
+Publish, deploy and inspect Model Context Protocol (MCP) servers.
 
-With mcp-runtime auth login, supported commands use the platform API by default
-for normal user and admin workflows. Use --use-kube only for admin/dev/test
-direct Kubernetes operations; it requires kubectl plus admin/operator kubeconfig
-and RBAC access.
+Publish a server in this order:
+  1. server init <name>          Describe the server in .mcp/servers.yaml
+  2. server validate             Check that description
+  3. server build image <name>   Build the container image
+  4. server push --image <ref>   Upload the image to the platform
+  5. server deploy <name>        Run the server on the platform
+Then check it with server status and get client settings with server connect-config.
+To search tools across servers: mcp-runtime catalog tools
 
-Create, apply, export, and patch are direct Kubernetes operations and
-require --use-kube. For platform workflows, use mcp-runtime auth login
---api-url <platform-url> and platform-backed commands such as list, deploy,
-delete, status, logs, metrics, and policy.
+Commands that contact the platform need: mcp-runtime auth login --api-url <platform-url>
+In the console: Servers
 
-For building images from source, use 'server build'.
-For pushing MCP server images, use 'server push'.
+Admins only: --use-kube talks to Kubernetes directly and needs cluster access.
+apply, create, export, patch and egress work only with --use-kube.
 
 Usage:
   mcp-runtime server [command]
 
-Available Commands:
-  apply          Apply an MCP server manifest
-  build          Build MCP server images (push via `server push`)
+Publish:
+  build          Build MCP server images
+  deploy         Run a server on the platform
+  generate       Write server YAML files from .mcp metadata
+  init           Describe a new server in .mcp/servers.yaml
+  push           Upload a server image to the platform
+  validate       Validate .mcp metadata and optional grant/session YAML files
+
+Inspect and connect:
   connect-config Print client connection config for an MCP server
-  create         Create an MCP server
   delete         Delete an MCP server
-  deploy         Deploy an MCP server through the platform API
-  egress         Approve or revoke a server's external egress
-  export         Export an MCP server manifest
-  generate       Generate MCPServer manifests from .mcp metadata
-  get            Get MCP server details
-  init           Initialize .mcp metadata for a server
+  get            Show the details of one server
   list           List MCP servers
   logs           View server logs
-  metrics        Show gateway metrics and observability links for an MCP server
-  patch          Patch an MCP server manifest
-  policy         Inspect rendered gateway policy for an MCP server
-  push           Push a server image through the platform API
-  status         Show MCP server runtime status (pods, images, pull secrets)
-  validate       Validate .mcp metadata and optional grant/session YAML files
+  metrics        Show traffic metrics and dashboard links for a server
+  policy         Inspect the access policy of a server
+  status         Show whether servers are ready
+
+Direct Kubernetes (admin):
+  apply          Apply a server YAML file to Kubernetes
+  create         Create a server directly in Kubernetes
+  egress         Approve or revoke a server's external egress
+  export         Export a server as YAML from Kubernetes
+  patch          Patch a server directly in Kubernetes
 
 Flags:
   -h, --help       help for server

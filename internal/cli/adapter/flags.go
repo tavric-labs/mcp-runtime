@@ -38,7 +38,7 @@ type identityFlags struct {
 
 func bindIdentityFlags(cmd *cobra.Command, f *identityFlags) {
 	cmd.Flags().StringVar(&f.runtimeURL, "runtime-url", os.Getenv(agentadapter.EnvRuntimeURL),
-		"Platform-issued absolute MCP runtime URL (default: $"+agentadapter.EnvRuntimeURL+")")
+		"Server URL, https://<mcp-host>/<server>/mcp, shown in the server details in the console (default: $"+agentadapter.EnvRuntimeURL+")")
 	cmd.Flags().StringVar(&f.hostHeader, "host-header", os.Getenv(agentadapter.EnvHostHeader),
 		"Override the Host header sent to the runtime (default: $"+agentadapter.EnvHostHeader+")")
 	cmd.Flags().StringVar(&f.protocolVersion, "protocol-version", os.Getenv(agentadapter.EnvProtocolVersion),

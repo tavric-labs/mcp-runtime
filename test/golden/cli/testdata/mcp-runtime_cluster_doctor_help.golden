@@ -1,7 +1,12 @@
 Run pre-setup checks for Kubernetes nodes, storage, ingress, public DNS, TLS, and cluster prerequisites before installing MCP Runtime. See docs/cluster-readiness.md for the full checklist.
 
+Run it before 'mcp-runtime setup'. It uses the current kube context and needs cluster admin access. After install, use 'mcp-runtime cluster diagnostics'.
+
 Usage:
   mcp-runtime cluster doctor [flags]
+
+Examples:
+  mcp-runtime cluster doctor
 
 Flags:
   -h, --help   help for doctor

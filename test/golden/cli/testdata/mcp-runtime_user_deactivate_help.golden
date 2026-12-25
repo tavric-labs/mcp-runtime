@@ -1,7 +1,15 @@
 Permanently disable a platform account, remove its team memberships, and revoke its API keys, registry credentials, refresh tokens and MCP sessions. Audit history and the identity tombstone remain. Transfer sole team ownership first. This differs from team user remove, which removes only one membership.
 
+You must be a platform administrator. This cannot be undone, so --yes is required.
+
+Find the user ID with: mcp-runtime team user list <team-slug>
+
 Usage:
-  mcp-runtime user deactivate [user-id] [flags]
+  mcp-runtime user deactivate <user-id> [flags]
+
+Examples:
+  mcp-runtime user deactivate <user-id> --yes
+  mcp-runtime user deactivate <user-id> --yes --json
 
 Flags:
   -h, --help   help for deactivate

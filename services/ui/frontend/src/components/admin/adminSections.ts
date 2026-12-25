@@ -7,34 +7,33 @@ export type AdminSection = {
   description: string;
 };
 
-// Grouped so the primary sidebar reads as the organisation first, then the platform
-// itself. Access control is deliberately not here: the backend serves
+// One "Administration" group in the primary sidebar. Access control is deliberately not here: the backend serves
 // /runtime/grants and /runtime/sessions to any authenticated principal, so it
 // is a top-level workspace rather than an admin section.
 export const ADMIN_SECTIONS: AdminSection[] = [
   {
     id: "overview",
     label: "Platform overview",
-    group: "Organization",
-    description: "Platform-wide totals, health, deployment failures and audit changes.",
+    group: "Administration",
+    description: "Platform health and counts",
   },
   {
     id: "teams",
     label: "Teams",
-    group: "Organization",
-    description: "Tenant teams, their namespaces, and membership.",
+    group: "Administration",
+    description: "Teams and their members",
   },
   {
     id: "operations",
     label: "Operations",
-    group: "Organization",
-    description: "Platform users, the audit trail, and image activity.",
+    group: "Administration",
+    description: "Users, audit log and image publishing",
   },
   {
     id: "requests",
     label: "Requests",
-    group: "Platform",
-    description: "Gateway usage, every traced request (tool calls, CLI, console and API actions) and policy decisions.",
+    group: "Administration",
+    description: "Tool calls, policy decisions and traces",
   },
 ];
 
@@ -42,4 +41,4 @@ export function adminSection(id: string): AdminSection {
   return ADMIN_SECTIONS.find((section) => section.id === id) ?? ADMIN_SECTIONS[0];
 }
 
-export const ADMIN_GROUPS = ["Organization", "Platform"];
+export const ADMIN_GROUPS = ["Administration"];

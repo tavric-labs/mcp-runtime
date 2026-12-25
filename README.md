@@ -120,18 +120,28 @@ To build from source or run a disposable local Kind cluster, start with the
 ## Common commands
 
 ```bash
-./bin/mcp-runtime bootstrap              # preflight cluster prerequisites
-./bin/mcp-runtime setup                  # install platform stack
-./bin/mcp-runtime status                 # show platform health
-./bin/mcp-runtime auth login --api-url <platform-url>   # save platform credentials
-./bin/mcp-runtime team create acme --name "Acme Corp"   # create a team namespace (admin)
-./bin/mcp-runtime registry status        # inspect registry
-./bin/mcp-runtime server status          # inspect MCP servers
-./bin/mcp-runtime catalog tools          # search tools across visible servers
-./bin/mcp-runtime access grant list      # inspect access grants
-./bin/mcp-runtime adapter proxy --server <name> --agent <id> --auto-refresh   # connect an MCP client
-./bin/mcp-runtime ops status        # inspect platform stack
+mcp-runtime auth login --api-url <platform-url>   # sign in and save a profile
+mcp-runtime status                                # check the platform API and your login
+mcp-runtime server list                           # list servers you can see
+mcp-runtime server status --namespace <namespace> # check whether servers are ready
+mcp-runtime catalog tools                         # search tools across visible servers
+mcp-runtime access grant list                     # inspect access grants
+mcp-runtime adapter proxy --runtime-url <https-mcp-url> \
+  --server <server> --namespace <namespace> --agent <agent-id> --auto-refresh   # connect an MCP client
 ```
+
+Platform administration (needs cluster access):
+
+```bash
+mcp-runtime bootstrap                              # check cluster prerequisites
+mcp-runtime setup                                  # install the platform stack
+mcp-runtime team create <team-slug> --name "Acme Corp"  # create a team (platform admin sign-in)
+mcp-runtime registry status                        # inspect the registry
+mcp-runtime ops status                             # inspect the platform stack
+```
+
+Source builds use `./bin/mcp-runtime`. To match console pages with commands, see
+[Console and CLI](docs/reference-overview.md#console-and-cli).
 
 ## Comparison
 

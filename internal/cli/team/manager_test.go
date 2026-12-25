@@ -135,7 +135,7 @@ func TestIsLastTeamOwner(t *testing.T) {
 }
 
 func TestTeamUserCreateDuplicateEmailGuidesExistingUserPath(t *testing.T) {
-	err := explainTeamUserCreateError(errors.New(`API 400: pq: duplicate key value violates unique constraint "users_email_key"`))
+	err := explainTeamUserCreateError("acme", errors.New(`API 400: pq: duplicate key value violates unique constraint "users_email_key"`))
 	if !strings.Contains(err.Error(), "team user add") || strings.Contains(err.Error(), "users_email_key") {
 		t.Fatalf("duplicate email guidance = %q", err)
 	}

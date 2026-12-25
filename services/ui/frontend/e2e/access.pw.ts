@@ -36,13 +36,13 @@ test("agent → session → exact authorizing grant shares namespace-safe detail
   await expect(page.getByRole("heading", { name: "B Agent" })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("agent-details.png"), fullPage: true });
   await page.getByRole("link", { name: "team-a/session-b", exact: true }).click();
-  await expect(page.getByTestId("access-detail-kicker")).toHaveText("team-a / MCPAgentSession");
-  await expect(page.getByText("alice", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("access-detail-kicker")).toHaveText("team-a · Agent session");
+  await expect(page.getByText("alice", { exact: true }).first()).toBeVisible();
   await page.getByRole("link", { name: "team-a/delegated", exact: true }).click();
-  await expect(page.getByTestId("access-detail-kicker")).toHaveText("team-a / MCPAccessGrant");
-  await expect(page.getByLabel("Loaded decision breakdown")).toContainText("would_deny: 1");
+  await expect(page.getByTestId("access-detail-kicker")).toHaveText("team-a · Access grant");
+  await expect(page.getByLabel("Loaded decision breakdown")).toContainText("Would be denied (monitor mode) 1");
   await page.goBack();
-  await expect(page.getByTestId("access-detail-kicker")).toHaveText("team-a / MCPAgentSession");
+  await expect(page.getByTestId("access-detail-kicker")).toHaveText("team-a · Agent session");
 });
 
 test("agent ownership, certificate issuance and exact-agent tool activity remain distinct on mobile", async ({ page }) => {
@@ -93,7 +93,7 @@ test("deactivation previews impact and exposes partial failures with final state
   await page.goto("/#/agents?team=b&agent=agt-b");
   await page.getByText("Agent lifecycle", { exact: true }).click();
   await page.getByRole("button", { name: "Deactivate agent", exact: true }).click();
-  await expect(page.getByRole("alertdialog")).toContainText("1 visible active sessions");
+  await expect(page.getByRole("alertdialog")).toContainText("1 visible active session");
   await page.getByTestId("agent-confirm-yes").click();
   const result = page.getByTestId("agent-lifecycle-result");
   await expect(result.getByRole("alert")).toContainText("revocation is incomplete");
@@ -108,9 +108,9 @@ test("gateway audit opens exact grant and session deep links", async ({ page }) 
   await fixture(page);
   await page.goto("/#/admin/requests");
   await page.getByTestId("requests-section-decisions").locator("summary").click();
-  await page.getByRole("button", { name: "Load gateway decisions" }).click();
+  await page.getByRole("button", { name: "Load decisions" }).click();
   await page.getByRole("link", { name: "team-a/delegated", exact: true }).click();
-  await expect(page.getByTestId("access-detail-kicker")).toHaveText("team-a / MCPAccessGrant");
+  await expect(page.getByTestId("access-detail-kicker")).toHaveText("team-a · Access grant");
 });
 
 test("resource owner creates a time-bound grant for a known foreign team's active agent", async ({ page }) => {

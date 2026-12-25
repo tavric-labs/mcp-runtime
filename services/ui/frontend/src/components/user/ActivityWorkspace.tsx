@@ -13,6 +13,7 @@ import { UnauthorizedError } from "../../api/client";
 import { listTeams, readUserUsage } from "../../api/userWorkflows";
 import type { AuthStatus } from "../../api/types";
 import { isTenantUser } from "../../api/types";
+import { readableError } from "../../lib/format";
 
 const WINDOW_OPTIONS = [
   { value: "1", label: "Last 24 hours" },
@@ -79,7 +80,7 @@ export function ActivityWorkspace({ auth, onSignIn }: ActivityWorkspaceProps) {
         <EmptyState
           icon="activity"
           title="Sign in to see your activity."
-          detail="Usage is scoped to the MCP servers in your user and team namespaces."
+          detail="Activity covers the MCP servers in your namespace and your teams’ namespaces."
           testId="activity-signed-out"
           action={
             <Button variant="primary" icon="login" onClick={onSignIn}>
@@ -97,8 +98,8 @@ export function ActivityWorkspace({ auth, onSignIn }: ActivityWorkspaceProps) {
         <PageHeader title="Activity" />
         <EmptyState
           icon="activity"
-          title="This view is for tenant accounts."
-          detail="Administrators see org-wide usage in Administration → Requests."
+          title="This page is for team members."
+          detail="Administrators see platform-wide activity in Administration → Requests."
           testId="activity-admin-hidden"
         />
       </>
@@ -134,7 +135,7 @@ export function ActivityWorkspace({ auth, onSignIn }: ActivityWorkspaceProps) {
       ) : teamsQuery.error ? (
         <ErrorState
           title="Your team membership could not be loaded."
-          detail={teamsQuery.error instanceof Error ? teamsQuery.error.message : ""}
+          detail={readableError(teamsQuery.error, "Could not load your teams. Try again.")}
           onRetry={() => void teamsQuery.refetch()}
           testId="teams-error"
         />
@@ -176,11 +177,7 @@ export function ActivityWorkspace({ auth, onSignIn }: ActivityWorkspaceProps) {
         {membershipSection}
         <ErrorState
           title="Activity is unavailable."
-          detail={
-            usageQuery.error instanceof Error
-              ? `The analytics service did not answer: ${usageQuery.error.message}`
-              : "The analytics service did not respond."
-          }
+          detail={readableError(usageQuery.error, "Could not load activity. This does not mean there was none. Try again.")}
           onRetry={() => void usageQuery.refetch()}
           testId="activity-error"
         />

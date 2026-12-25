@@ -1,17 +1,18 @@
 # Publish an MCP Server
 
-For the supported platform workflow, start with `.mcp` metadata: initialize it
-with `mcp-runtime server init`, then build, push, deploy, and verify the server.
-Use a hand-written `MCPServer` manifest only for an admin/operator or GitOps
-workflow.
+Publishing turns your Model Context Protocol (MCP) server code into a running,
+governed server on your platform. Publish means the whole flow; "deploy" is only
+its last step.
 
-Publishing an MCP server takes five steps:
+1. **Init**: describe the server with `mcp-runtime server init`
+2. **Validate**: check that description on your machine
+3. **Build**: build the container image
+4. **Push**: upload the image to the platform registry
+5. **Deploy**: start the server on the platform
+6. **Verify**: confirm that it is ready and governed
 
-1. generate `.mcp` metadata with `server init` and validate it
-2. build the server image
-3. push the image to the platform registry
-4. deploy the server into the platform
-5. verify that the server is reachable and governed
+Then [grant access and connect](#grant-access-and-connect) an agent. Use a
+hand-written `MCPServer` manifest only for an admin or GitOps workflow.
 
 Use an existing platform account, or self-host with [Getting Started](self-hosting.md).
 Install the CLI with the [Quickstart](hosted-quickstart.md), and log in before building
@@ -33,76 +34,40 @@ Either way, the operator reconciles a server deployment, service, route, and opt
 
 ## Recommended workflow: initialize or edit `.mcp` metadata
 
-The metadata-driven server flow uses YAML files under `.mcp`. `server deploy`
-publishes directly from that metadata, while `server generate` renders
-`MCPServer` manifests when you need YAML for review or GitOps.
-
-Start with `server init` when you do not already have metadata:
-
-```bash
-mcp-runtime server init payments --scope org --tool list_invoices --tool refund_invoice
-mcp-runtime server init payments \
-  --scope org \
-  --tool list_invoices \
-  --tool-spec refund_invoice:high:destructive
-```
-
-This creates `.mcp/servers.yaml` with defaults. Re-run with `--force` to
-replace the same server entry, or edit the generated file when tools need
-different trust levels or side-effect values. `--tool` is shorthand for a
-read-only, low-trust tool. Use `--tool-spec name:low|medium|high:read|write|destructive`
-for per-tool metadata.
-
-For grant manifests, `access grant init --tool` is shorthand for
-`name:allow:<--trust>`. Use repeated `--tool-rule name:allow|deny:low|medium|high`
-when a grant needs mixed per-tool decisions or trust levels. For explicit
-session manifests, `access session init` supports `--trust`,
-`--expires-in`, `--expires-at`, `--revoked`, and upstream-token secret flags.
-For platform-backed access, use an active managed agent ID owned by the subject
-team. The cross-team example uses a format sample; replace it with an ID from
-`mcp-runtime agent list globex --status active`.
+The CLI reads your server description from YAML files under `.mcp`. These
+commands publish a server named `payments` for the team `acme`, so it runs in
+the namespace `mcp-team-acme`. Run them from the directory that holds your
+server's `Dockerfile`.
 
 ```bash
-mcp-runtime auth login --api-url https://platform.example.com
+# 1. Init (on your machine)
+mcp-runtime server init payments --scope tenant --tool list_invoices --tool-spec refund_invoice:high:destructive
 
-mcp-runtime access grant init payments-globex-cursor \
-  --namespace mcp-team-acme \
-  --server payments \
-  --team-id <globex-team-id> \
-  --agent-id agt_01arz3ndektsv4rrffq69g5fav \
-  --tool list_invoices \
-  --tool-rule refund_invoice:allow:high \
-  --side-effect read \
-  --side-effect destructive \
-  --output grant.yaml
+# 2. Validate (on your machine)
+mcp-runtime server validate
 
-mcp-runtime access session init cursor-session \
-  --namespace mcp-team-acme \
-  --server payments \
-  --human-id <user-id> \
-  --team-id <globex-team-id> \
-  --agent-id agt_01arz3ndektsv4rrffq69g5fav \
-  --trust medium \
-  --expires-in 1h \
-  --output session.yaml
+# 3. Build (needs Docker; sign in first)
+mcp-runtime auth login --api-url <platform-url>
+mcp-runtime server build image payments --tag v1.0.0
 
-mcp-runtime server validate --metadata-dir .mcp \
-  --grant-file grant.yaml --session-file session.yaml
+# 4. Push the exact image reference that the build printed
+mcp-runtime server push --scope tenant --image <image-ref-from-build>
 
-mcp-runtime access grant apply --file grant.yaml
-# Platform API session apply is admin-only. Use the adapter for agents:
-# mcp-runtime access session apply --file session.yaml
+# 5. Deploy
+mcp-runtime server deploy payments --scope tenant --team acme
+
+# 6. Verify
+mcp-runtime server status payments --namespace mcp-team-acme
 ```
 
-`server validate` cross-checks the grant and session manifests against the
-server metadata before they reach the cluster. Both `--grant-file` and
-`--session-file` are repeatable, and `--metadata-file <path>` replaces
-`--metadata-dir` when the metadata lives outside `.mcp`.
+For the organization catalog, use `--scope org` (without `--team`) and the
+namespace `mcp-servers-org`.
 
-Adapter-driven agents should skip manual session apply; after the grant exists,
-use `mcp-runtime adapter proxy --server payments --namespace mcp-team-acme
---agent agt_01arz3ndektsv4rrffq69g5fav --auto-refresh`, replacing the sample
-ID with the active agent's ID. See [Agent Adapters](connect-clients.md).
+`server init` creates `.mcp/servers.yaml` with defaults. `--tool <name>` alone
+declares a read, low-trust tool. Use
+`--tool-spec <name>:low|medium|high:read|write|destructive` to set the trust level
+and side effect of each tool. Re-run with `--force` to replace the same server
+entry, or edit the generated file.
 
 Example metadata:
 
@@ -111,10 +76,11 @@ version: v1
 servers:
   - name: payments
     description: Payments MCP server for invoice lookup and refund workflows.
-    scope: org
-    image: registry.example.com/org/payments
+    scope: tenant
+    image: registry.example.com/acme/payments
     imageTag: v1.0.0
-    route: /payments
+    route: /payments/mcp
+    publicPathPrefix: payments
     port: 8088
     replicas: 1
     gateway:
@@ -137,7 +103,7 @@ servers:
 - `name`
   The server name.
 - `description`
-  A short platform-facing summary shown in the server catalog.
+  A short summary shown on the **Servers** page of the console.
 - `image`
   The image repository.
 - `imageTag`
@@ -150,7 +116,7 @@ servers:
   API; when generating Kubernetes YAML directly, set `namespace` explicitly for
   team deployments.
 - `route`
-  The public path prefix that will become the server ingress path.
+  The public path of the server.
 - `port`
   The container port.
 - `replicas`
@@ -181,7 +147,7 @@ If fields are omitted, the loader applies defaults:
 
 For multi-team deployments, set `scope: tenant` and deploy through
 `server deploy --scope tenant` with platform credentials. The platform API
-resolves the target team namespace and defaults team ownership metadata. The
+resolves the target team namespace and fills in team ownership. The
 namespace is the write boundary for the `MCPServer`, grants, sessions, and
 secrets. `server deploy` creates by default; if a server with the same name
 already exists, pass `--update` to redeploy it intentionally.
@@ -193,12 +159,12 @@ create the pull Secret in the manifest's namespace before applying raw YAML.
 Deploy from metadata:
 
 ```bash
-mcp-runtime server deploy payments --scope org --metadata-dir .mcp
+mcp-runtime server deploy payments --scope tenant --team acme --metadata-dir .mcp
 
 # Redeploy an existing server after changing metadata or image tag.
-mcp-runtime server deploy payments --scope org --metadata-dir .mcp --update
+mcp-runtime server deploy payments --scope tenant --team acme --metadata-dir .mcp --update
 
-# Optional: render YAML for review/GitOps.
+# Optional: write YAML for review or GitOps.
 mcp-runtime server generate --metadata-dir .mcp --output manifests/
 ```
 
@@ -222,15 +188,15 @@ mcp-runtime server build image payments --tag v1.0.0 --platform linux/amd64
 After this command, push the exact image reference produced by the build output (or read it from the rewritten metadata):
 
 ```bash
-mcp-runtime auth login --api-url https://platform.example.com
-mcp-runtime server push --scope org --image <exact-image-ref-from-build>
+mcp-runtime auth login --api-url <platform-url>
+mcp-runtime server push --scope tenant --image <exact-image-ref-from-build>
 ```
 
 `server push` requires platform credentials from `mcp-runtime auth login` or
 `MCP_PLATFORM_API_TOKEN` with a saved or explicit `MCP_PLATFORM_API_URL`;
 unauthenticated pushes are
 rejected before Docker or the in-cluster helper starts. `<exact-image-ref-from-build>`
-may be a resolved public registry host such as `registry.example.com/org/payments:v1.0.0`,
+may be a resolved public registry host such as `registry.example.com/acme/payments:v1.0.0`,
 or a registry Service address when no public registry Ingress is configured.
 Use `--scope org` for org catalog images. Use `--scope tenant` for team
 images; if the image name has no repository prefix, the CLI prefixes it with
@@ -255,7 +221,7 @@ is already unlimited.
 Then deploy from metadata:
 
 ```bash
-mcp-runtime server deploy payments --scope org --metadata-dir .mcp
+mcp-runtime server deploy payments --scope tenant --team acme --metadata-dir .mcp
 ```
 
 ### Flow B: manual Docker build, push, and direct platform deploy
@@ -265,9 +231,9 @@ the `MCPServer` for you:
 
 ```bash
 docker build -t payments:v1.0.0 .
-mcp-runtime auth login --api-url https://platform.example.com
-mcp-runtime server push --scope org --image payments:v1.0.0
-mcp-runtime server deploy payments --scope org --image payments --tag v1.0.0
+mcp-runtime auth login --api-url <platform-url>
+mcp-runtime server push --scope tenant --image payments:v1.0.0
+mcp-runtime server deploy payments --scope tenant --team acme --image payments --tag v1.0.0
 ```
 
 Short names like `payments:v1.0.0` are valid for `server push` when that
@@ -292,14 +258,161 @@ with governance policy.
 
 Use this when you need full control of `MCPServer` fields and have
 admin/operator Kubernetes access. For the normal tenant platform path, use
-**Flow A/B** with `server deploy`.
+**Flow A** or **Flow B** with `server deploy`.
 
 ```bash
 docker build -t payments:v1.0.0 .
-mcp-runtime auth login --api-url https://platform.example.com
-mcp-runtime server push --scope tenant --image payments:v1.0.0
+mcp-runtime auth login --api-url <platform-url>
+mcp-runtime server push --scope org --image payments:v1.0.0
 mcp-runtime server apply --file payments.yaml --use-kube
 ```
+
+## What happens after deploy
+
+After the server description reaches the platform, the operator:
+
+1. stores the `MCPServer` resource in Kubernetes
+2. resolves the final image reference
+3. creates or updates a `Deployment`
+4. creates or updates a `Service`
+5. creates or updates an `Ingress`
+6. renders gateway policy when governed access is enabled
+7. updates `MCPServer.status` with readiness and progress
+
+With the default path-based shape, the server becomes available at:
+
+```text
+/{publicPathPrefix}/mcp
+```
+
+For the example above, that is:
+
+```text
+/payments/mcp
+```
+
+## Verify from the CLI
+
+Check that the server is ready. Team servers live in `mcp-team-<team-slug>`, so
+pass `--namespace` to these commands:
+
+```bash
+mcp-runtime auth login --api-url <platform-url>
+mcp-runtime server status --namespace mcp-team-acme
+mcp-runtime server get payments --namespace mcp-team-acme
+```
+
+In the console: **Servers**, then **View details** on the server.
+
+If the server uses governed access, check the policy the gateway enforces:
+
+```bash
+mcp-runtime server policy inspect payments --namespace mcp-team-acme
+```
+
+If traffic is failing:
+
+```bash
+mcp-runtime server policy inspect payments --namespace mcp-team-acme
+mcp-runtime status   # checks login and API reachability only
+
+# Admin/operator only
+mcp-runtime ops status
+mcp-runtime ops logs gateway --follow
+mcp-runtime server logs payments --namespace mcp-team-acme --follow --use-kube
+```
+
+## Grant access and connect
+
+A new server denies tool calls until an access grant allows an agent to use it.
+Run these after the server is ready.
+
+**1. Find the agent ID.** An agent is a team-owned identity your MCP client uses.
+
+```bash
+mcp-runtime agent list acme --status active
+```
+
+**2. Create and apply the grant.** This one allows both tools; the agent may
+read and make destructive changes.
+
+```bash
+mcp-runtime access grant init payments-cursor \
+  --namespace mcp-team-acme \
+  --server payments \
+  --agent-id <agent-id> \
+  --tool-rule list_invoices:allow:low \
+  --tool-rule refund_invoice:allow:high \
+  --side-effect read \
+  --side-effect destructive \
+  --trust high \
+  --output grant.yaml
+
+mcp-runtime server validate --grant-file grant.yaml
+mcp-runtime access grant apply --file grant.yaml
+```
+
+In the console: **Access control**, then **Create grant**.
+
+**3. Start the adapter** and connect your MCP client:
+
+```bash
+mcp-runtime adapter proxy --runtime-url https://mcp.example.com/payments/mcp --server payments --namespace mcp-team-acme --agent <agent-id> --auto-refresh
+```
+
+Leave it running and point your MCP client at `http://127.0.0.1:8099`. Sessions
+request low trust by default, so add `--requested-trust high` when the agent
+needs to call `refund_invoice`. See [Client Connections](connect-clients.md).
+
+### Grant another team
+
+A cross-team grant requires an expiry, at most 168 hours (seven days). Use an
+active agent of the other team (`mcp-runtime agent list globex --status active`)
+and that team's ID, not its slug (`mcp-runtime agent get <agent-id>`):
+
+```bash
+mcp-runtime access grant init payments-globex-cursor \
+  --namespace mcp-team-acme \
+  --server payments \
+  --team-id <globex-team-id> \
+  --agent-id <globex-agent-id> \
+  --tool list_invoices \
+  --expires-in 24h \
+  --output grant.yaml
+
+mcp-runtime access grant apply --file grant.yaml
+```
+
+`--tool <name>` allows a tool at the `--trust` level (default `low`). Use
+repeated `--tool-rule <name>:allow|deny:low|medium|high` when a grant needs mixed
+decisions or trust levels.
+
+### Check session files (admin)
+
+Agents get their session from the adapter, so you do not apply one by hand.
+Administrators who manage sessions as YAML can write and check one with
+`access session init`, which supports `--trust`, `--expires-in`, `--expires-at`,
+`--revoked`, and upstream-token secret flags:
+
+```bash
+mcp-runtime access session init cursor-session \
+  --namespace mcp-team-acme \
+  --server payments \
+  --human-id <user-id> \
+  --agent-id <agent-id> \
+  --trust high \
+  --expires-in 1h \
+  --output session.yaml
+
+mcp-runtime server validate --grant-file grant.yaml --session-file session.yaml
+# Platform API session apply is admin-only:
+# mcp-runtime access session apply --file session.yaml
+```
+
+`server validate` cross-checks grant and session files against the server
+metadata before they reach the platform. Both `--grant-file` and
+`--session-file` are repeatable, and `--metadata-file <path>` replaces
+`--metadata-dir` when the metadata lives outside `.mcp`.
 
 ## Retire a server
 
@@ -339,64 +452,6 @@ credentials, because its previous ownership labels are no longer available.
 Publishing the same name creates a fresh deployment and requires new access.
 The explicit Kubernetes deletion path (`--use-kube`) deletes only the server
 object and does not perform platform authorization cleanup.
-
-## What happens after deploy
-
-After the server description reaches the platform, the operator:
-
-1. stores the `MCPServer` resource in Kubernetes
-2. resolves the final image reference
-3. creates or updates a `Deployment`
-4. creates or updates a `Service`
-5. creates or updates an `Ingress`
-6. renders gateway policy when governed access is enabled
-7. updates `MCPServer.status` with readiness and progress
-
-With the default path-based shape, the server becomes available at:
-
-```text
-/{publicPathPrefix}/mcp
-```
-
-For the example above, that is:
-
-```text
-/payments/mcp
-```
-
-## Verify from the CLI
-
-Check server state:
-
-```bash
-mcp-runtime auth login --api-url https://platform.example.com
-mcp-runtime server status
-mcp-runtime server get payments
-mcp-runtime status
-```
-
-Tenant deploys land in the team namespace, `mcp-team-<team-slug>`, not
-`mcp-servers-org`. Pass `--namespace mcp-team-acme` to `server get`,
-`server status`, `server policy inspect`, and the `access` commands when the
-server is not in your default namespace.
-
-If the server uses governed access:
-
-```bash
-mcp-runtime server policy inspect payments
-mcp-runtime ops status
-```
-
-If traffic is failing:
-
-```bash
-mcp-runtime server policy inspect payments
-mcp-runtime status
-
-# Admin/operator only
-mcp-runtime ops logs gateway --follow
-mcp-runtime server logs payments --follow --use-kube
-```
 
 ## External egress for MCP servers
 
@@ -479,7 +534,8 @@ egress proxy and is tracked in
 ### Troubleshooting
 
 - **`could not reach <service>` in the server log, grants and sessions fine.**
-  Check `mcp-runtime server get <name>` for the `ExternalEgressReady` condition.
+  Check `mcp-runtime server get <name> --namespace <namespace>` for the
+  `ExternalEgressReady` condition.
   `NotRequested` means the server never declared `spec.egress`.
 - **`PendingApproval`.** An administrator has not approved the declaration.
   Review the hosts, then run `server egress approve`.
@@ -509,9 +565,8 @@ Check:
 
 Check:
 
-- `mcp-runtime server get <name>`
-- `mcp-runtime server status`
-- `mcp-runtime status`
+- `mcp-runtime server get <name> --namespace <namespace>`
+- `mcp-runtime server status --namespace <namespace>`
 
 Most often this is an image reference, image-pull, or routing mismatch.
 
@@ -519,8 +574,8 @@ Most often this is an image reference, image-pull, or routing mismatch.
 
 Check:
 
-- `mcp-runtime server policy inspect <name>`
-- your grant and session objects
+- `mcp-runtime server policy inspect <name> --namespace <namespace>`
+- your grants and sessions (**Access control** in the console)
 - `mcp-runtime ops logs gateway --follow`
 
 ### Event count is 0
@@ -561,7 +616,7 @@ metadata:
   namespace: mcp-servers-org
 spec:
   description: Payments MCP server for invoice lookup and refund workflows.
-  image: registry.example.com/payments
+  image: registry.example.com/org/payments
   imageTag: v1.0.0
   port: 8088
   publicPathPrefix: payments
@@ -586,7 +641,7 @@ but hand-written YAML must state them explicitly.
   Stable platform team ID for the server owner. The platform API defaults this
   for team namespaces; hand-written YAML should set it explicitly.
 - `spec.description`
-  A short platform-facing summary shown in the server catalog.
+  A short summary shown on the **Servers** page of the console.
 - `spec.image`
   The image repository to run.
 - `spec.imageTag`
@@ -634,7 +689,7 @@ default the gateway on. Hand-written YAML can omit `gateway` or use
 Apply the manifest only from an admin/operator workstation. `server apply`
 requires `--use-kube`, kubectl, and kubeconfig/RBAC access to the target
 namespace. For normal platform workflows, use the platform-backed
-`server deploy` flow in Option B.
+`server deploy` flow in Flow A or Flow B.
 
 ```bash
 mcp-runtime server apply --file payments.yaml --use-kube
@@ -649,4 +704,6 @@ mcp-runtime server status --use-kube   # pod detail; omit --use-kube for platfor
 - [API](api-reference.md)
 - [Platform services](platform-services.md)
 
-**Next:** [Agent Adapters](connect-clients.md): connect your MCP client through the adapter proxy.
+**Next:** [Teams and Access](teams-and-access.md) sets up teams and grants, then
+[Client Connections](connect-clients.md) connects your MCP client through the
+adapter.

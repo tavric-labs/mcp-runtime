@@ -36,6 +36,23 @@ describe("TracesPanel", () => {
     expect(within(table).getAllByText(TRACE.slice(0, 8))).toHaveLength(2);
   });
 
+  it("words tool decisions and actors for people and keeps the raw actor in a title", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      const json = url.includes("/events")
+        ? { events: [{ ...toolCall, decision: "deny", subject_team_id: "team-1" }] }
+        : url.includes("/runtime/teams")
+          ? { teams: [{ id: "team-1", name: "Acme", slug: "acme", namespace: "mcp-team-acme" }] }
+          : { users: [], images: [], audit_logs: [{ ...audit, auth_identity: "password:alice@example.com" }] };
+      return { ok: true, status: 200, json: async () => json, text: async () => "" };
+    }));
+    render(<AppProviders><TracesPanel onSignIn={() => {}} /></AppProviders>);
+    const table = await screen.findByTestId("traces-table");
+    expect(await within(table).findByText("Denied")).toHaveClass("badge-attention");
+    expect(await within(table).findByText("Acme")).toHaveAttribute("title", "team-1");
+    expect(within(table).getByText("alice@example.com")).toHaveAttribute("title", "password:alice@example.com");
+  });
+
   it("narrows both sources to one trace when its id is selected", async () => {
     const fetchMock = stubFetch();
     render(<AppProviders><TracesPanel onSignIn={() => {}} /></AppProviders>);

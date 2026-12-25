@@ -23,21 +23,23 @@ func New(runtime *core.Runtime) *cobra.Command {
 func NewWithManager(mgr *ServerManager) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "server",
-		Short: "Manage MCP servers",
-		Long: `Commands for managing MCP server deployments.
+		Short: "Publish, deploy and inspect MCP servers",
+		Long: `Publish, deploy and inspect Model Context Protocol (MCP) servers.
 
-With mcp-runtime auth login, supported commands use the platform API by default
-for normal user and admin workflows. Use --use-kube only for admin/dev/test
-direct Kubernetes operations; it requires kubectl plus admin/operator kubeconfig
-and RBAC access.
+Publish a server in this order:
+  1. server init <name>          Describe the server in .mcp/servers.yaml
+  2. server validate             Check that description
+  3. server build image <name>   Build the container image
+  4. server push --image <ref>   Upload the image to the platform
+  5. server deploy <name>        Run the server on the platform
+Then check it with server status and get client settings with server connect-config.
+To search tools across servers: mcp-runtime catalog tools
 
-Create, apply, export, and patch are direct Kubernetes operations and
-require --use-kube. For platform workflows, use mcp-runtime auth login
---api-url <platform-url> and platform-backed commands such as list, deploy,
-delete, status, logs, metrics, and policy.
+Commands that contact the platform need: mcp-runtime auth login --api-url <platform-url>
+In the console: Servers
 
-For building images from source, use 'server build'.
-For pushing MCP server images, use 'server push'.`,
+Admins only: --use-kube talks to Kubernetes directly and needs cluster access.
+apply, create, export, patch and egress work only with --use-kube.`,
 	}
 
 	mgr.BindUseKubeFlag(cmd)
@@ -58,10 +60,16 @@ For pushing MCP server images, use 'server push'.`,
 	var initEgressHosts []string
 	var initEgressPorts []int32
 	initCmd := &cobra.Command{
-		Use:   "init [name]",
-		Short: "Initialize .mcp metadata for a server",
-		Long:  "Initialize .mcp/servers.yaml metadata for a server. Use --tool flags to seed governed tool metadata, or --from-server to discover tools from a running MCP server automatically. Then build, push, and deploy with server build image, server push, and server deploy.",
-		Args:  cobra.ExactArgs(1),
+		Use:   "init <name>",
+		Short: "Describe a new server in .mcp/servers.yaml",
+		Long: `Write .mcp/servers.yaml, the description of your server that the other publish
+steps read. List its tools with --tool or --tool-spec, or use --from-server to
+read them from a running MCP server. Runs on your machine; no login needed.
+
+Next step: server validate, then server build image <name>.`,
+		Example: `  mcp-runtime server init payments --tool list_invoices
+  mcp-runtime server init payments --tool-spec refund_payment:high:destructive`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if initFromServer != "" {
 				core.Info(fmt.Sprintf("Discovering tools from %s ...", initFromServer))
@@ -108,7 +116,7 @@ For pushing MCP server images, use 'server push'.`,
 	initCmd.Flags().StringVar(&initToolRisk, "tool-risk", "", "Informational risk level for seeded tools: low, medium, or high")
 	initCmd.Flags().BoolVar(&initForce, "force", false, "Replace an existing metadata entry with the same server name")
 	initCmd.Flags().StringVar(&initFromServer, "from-server", "", "Discover tools by calling tools/list on a running MCP server at this URL (e.g. http://localhost:8088); discovered names are merged with --tool flags")
-	initCmd.Flags().StringArrayVar(&initEgressHosts, "egress-host", nil, "External DNS name the server must reach (for example www.googleapis.com); repeat for multiple. An administrator must approve it with 'server egress approve'")
+	initCmd.Flags().StringArrayVar(&initEgressHosts, "egress-host", nil, "External DNS name the server must reach (for example www.googleapis.com); repeat for multiple. An administrator must approve it with 'server egress approve --use-kube'")
 	initCmd.Flags().Int32SliceVar(&initEgressPorts, "egress-port", nil, "TCP port for --egress-host (default 443); repeat for multiple")
 
 	var namespace string
@@ -125,8 +133,12 @@ mcp-team-acme). Use --namespace to select a catalog or personal namespace
 directly; the platform API still checks read access. --team and --namespace
 are mutually exclusive.
 
-With --use-kube, --namespace selects a Kubernetes namespace (default:
-mcp-servers-org); --team is unavailable.`,
+With --use-kube (admin only), --namespace selects a Kubernetes namespace (default:
+mcp-servers-org); --team is unavailable.
+
+Requires mcp-runtime auth login. In the console: Servers.`,
+		Example: `  mcp-runtime server list
+  mcp-runtime server list --team acme`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.ListServers(namespace, team)
 		},
@@ -136,25 +148,30 @@ mcp-servers-org); --team is unavailable.`,
 
 	var getNamespace string
 	getCmd := &cobra.Command{
-		Use:   "get [name]",
-		Short: "Get MCP server details",
-		Long:  "Get detailed information about an MCP server",
-		Args:  cobra.ExactArgs(1),
+		Use:   "get <name>",
+		Short: "Show the details of one server",
+		Long: `Show the details of one server as JSON. Team servers live in mcp-team-<slug>,
+so pass --namespace for them. Requires mcp-runtime auth login.
+
+In the console: Servers.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.GetServer(args[0], getNamespace)
 		},
 	}
-	getCmd.Flags().StringVar(&getNamespace, "namespace", core.DefaultServerNamespace, "Namespace")
+	getCmd.Flags().StringVar(&getNamespace, "namespace", core.DefaultServerNamespace, "Namespace (team servers: mcp-team-<slug>; see server list)")
 
 	var createNamespace string
 	var image string
 	var imageTag string
 	var file string
 	createCmd := &cobra.Command{
-		Use:   "create [name]",
-		Short: "Create an MCP server",
-		Long:  "Create a new MCP server deployment",
-		Args:  cobra.ExactArgs(1),
+		Use:   "create <name>",
+		Short: "Create a server directly in Kubernetes",
+		Long: `Create a server in the cluster from flags or a YAML file. Admin only: requires
+--use-kube and cluster access, and changes the cluster. To publish a server the
+normal way, use server deploy.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if file != "" {
 				return mgr.CreateServerFromFile(file)
@@ -170,7 +187,10 @@ mcp-servers-org); --team is unavailable.`,
 	var applyFile string
 	applyCmd := &cobra.Command{
 		Use:   "apply",
-		Short: "Apply an MCP server manifest",
+		Short: "Apply a server YAML file to Kubernetes",
+		Long: `Apply an MCPServer YAML file to the cluster. Admin only: requires --use-kube
+and cluster access, and changes the cluster. To publish a server the normal way,
+use server deploy.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.ApplyServerFromFile(applyFile)
 		},
@@ -190,10 +210,19 @@ mcp-servers-org); --team is unavailable.`,
 	var deployMetadataDir string
 	var deployUpdate bool
 	deployCmd := &cobra.Command{
-		Use:   "deploy [name]",
-		Short: "Deploy an MCP server through the platform API",
-		Long:  "Deploy a new MCPServer through the authenticated platform API identity. When .mcp metadata is present, deploy includes its image, tool side-effect metadata, prompts, resources, and tasks. If the server already exists, pass --update to redeploy it.",
-		Args:  cobra.ExactArgs(1),
+		Use:   "deploy <name>",
+		Short: "Run a server on the platform",
+		Long: `Deploy a server and wait until it is ready. When .mcp metadata is present,
+deploy uses its image, tools and side effects, prompts, resources and tasks. If
+the server already exists, pass --update to redeploy it. A team server runs in
+the team namespace, mcp-team-<slug>.
+
+Requires mcp-runtime auth login. Run server push first.
+Next step: server status, then server connect-config.
+In the console: Servers.`,
+		Example: `  mcp-runtime server deploy payments --scope tenant --team acme
+  mcp-runtime server deploy payments --scope tenant --team acme --update`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.DeployServer(args[0], deployNamespace, deployTeam, deployScope, deployImage, deployTag, deployReplicas, deployPort, deployServicePort, deployMetadataFile, deployMetadataDir, deployUpdate)
 		},
@@ -215,8 +244,8 @@ mcp-servers-org); --team is unavailable.`,
 	var generateOutputDir string
 	generateCmd := &cobra.Command{
 		Use:   "generate",
-		Short: "Generate MCPServer manifests from .mcp metadata",
-		Long:  "Generate MCPServer YAML manifests from .mcp metadata. Normal user deploys should use server deploy directly; this command is for review, GitOps, and admin workflows that need YAML output.",
+		Short: "Write server YAML files from .mcp metadata",
+		Long:  "Write MCPServer YAML files from .mcp metadata, for review, GitOps and admin workflows. Runs on your machine. To publish a server, use server deploy; you do not need this step.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.GenerateManifests(generateMetadataFile, generateMetadataDir, generateOutputDir)
 		},
@@ -228,8 +257,9 @@ mcp-servers-org); --team is unavailable.`,
 	var exportNamespace string
 	var exportFile string
 	exportCmd := &cobra.Command{
-		Use:   "export [name]",
-		Short: "Export an MCP server manifest",
+		Use:   "export <name>",
+		Short: "Export a server as YAML from Kubernetes",
+		Long:  "Print the server YAML from the cluster, or write it to --file. Admin only: requires --use-kube and cluster access.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.ExportServer(args[0], exportNamespace, exportFile)
@@ -243,8 +273,9 @@ mcp-servers-org); --team is unavailable.`,
 	var patch string
 	var patchFile string
 	patchCmd := &cobra.Command{
-		Use:   "patch [name]",
-		Short: "Patch an MCP server manifest",
+		Use:   "patch <name>",
+		Short: "Patch a server directly in Kubernetes",
+		Long:  "Change fields of a server in the cluster. Admin only: requires --use-kube and cluster access, and changes the cluster.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.PatchServer(args[0], patchNamespace, patchType, patch, patchFile)
@@ -257,15 +288,19 @@ mcp-servers-org); --team is unavailable.`,
 
 	var deleteNamespace string
 	deleteCmd := &cobra.Command{
-		Use:   "delete [name]",
+		Use:   "delete <name>",
 		Short: "Delete an MCP server",
-		Long:  "Delete an MCP server deployment",
-		Args:  cobra.ExactArgs(1),
+		Long: `Delete a server from the platform. Agents can no longer call its tools.
+Team servers live in mcp-team-<slug>, so pass --namespace for them.
+Requires mcp-runtime auth login.
+
+In the console: Servers (Retire).`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.DeleteServer(args[0], deleteNamespace)
 		},
 	}
-	deleteCmd.Flags().StringVar(&deleteNamespace, "namespace", core.DefaultServerNamespace, "Namespace")
+	deleteCmd.Flags().StringVar(&deleteNamespace, "namespace", core.DefaultServerNamespace, "Namespace (team servers: mcp-team-<slug>; see server list)")
 
 	var logsNamespace string
 	var follow bool
@@ -277,9 +312,10 @@ mcp-servers-org); --team is unavailable.`,
 	var logsLimit int
 	var logsOutput string
 	logsCmd := &cobra.Command{
-		Use:   "logs [name]",
+		Use:   "logs <name>",
 		Short: "View server logs",
 		Long: `View logs from an MCP server.
+Team servers live in mcp-team-<slug>, so pass --namespace for them.
 
 By default this uses the authenticated platform API and returns a bounded
 snapshot. Platform defaults are the last 1h and 100 lines (maximum 24h and 500).
@@ -307,7 +343,7 @@ the historical --tail default of 200.`,
 			})
 		},
 	}
-	logsCmd.Flags().StringVar(&logsNamespace, "namespace", core.DefaultServerNamespace, "Namespace")
+	logsCmd.Flags().StringVar(&logsNamespace, "namespace", core.DefaultServerNamespace, "Namespace (team servers: mcp-team-<slug>; see server list)")
 	logsCmd.Flags().BoolVar(&follow, "follow", false, "Follow log output (direct Kubernetes mode only)")
 	logsCmd.Flags().BoolVar(&previous, "previous", false, "Show logs from the previous container instance (direct Kubernetes mode only)")
 	logsCmd.Flags().IntVar(&tail, "tail", 200, "Kubernetes: recent log lines to show (-1 for all). Platform API: explicit positive value mapped to --limit")
@@ -320,8 +356,13 @@ the historical --tail default of 200.`,
 	var statusNamespace string
 	statusCmd := &cobra.Command{
 		Use:   "status [name]",
-		Short: "Show MCP server runtime status (pods, images, pull secrets)",
-		Long:  "List MCPServer resources with their Deployment/pod status, image, and pull secrets. Pass a server name to inspect one server.",
+		Short: "Show whether servers are ready",
+		Long: `Show whether the servers in a namespace are ready. Pass a server name to
+inspect one server. Team servers live in mcp-team-<slug>, so pass --namespace
+for them. Requires mcp-runtime auth login. With --use-kube (admin only), also
+show images and pods.
+
+In the console: Servers.`,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if err := cobra.MaximumNArgs(1)(cmd, args); err != nil {
 				return err
@@ -340,21 +381,21 @@ the historical --tail default of 200.`,
 			return mgr.ServerStatus(statusNamespace, name)
 		},
 	}
-	statusCmd.Flags().StringVar(&statusNamespace, "namespace", core.DefaultServerNamespace, "Namespace to inspect")
+	statusCmd.Flags().StringVar(&statusNamespace, "namespace", core.DefaultServerNamespace, "Namespace (team servers: mcp-team-<slug>; see server list)")
 
 	var metricsNamespace string
 	var metricsOutput string
 	var metricsLinksOnly bool
 	metricsCmd := &cobra.Command{
-		Use:   "metrics [name]",
-		Short: "Show gateway metrics and observability links for an MCP server",
-		Long:  "Show the existing one-hour gateway metrics summary and authorized Grafana/Prometheus links through the platform API. Direct Kubernetes mode is not supported.",
+		Use:   "metrics <name>",
+		Short: "Show traffic metrics and dashboard links for a server",
+		Long:  "Show the last hour of gateway metrics for a server, with the Grafana and Prometheus links you are allowed to open. Requires mcp-runtime auth login. --use-kube is not supported.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.ServerMetrics(args[0], metricsNamespace, metricsOutput, metricsLinksOnly)
 		},
 	}
-	metricsCmd.Flags().StringVar(&metricsNamespace, "namespace", core.DefaultServerNamespace, "Namespace")
+	metricsCmd.Flags().StringVar(&metricsNamespace, "namespace", core.DefaultServerNamespace, "Namespace (team servers: mcp-team-<slug>; see server list)")
 	metricsCmd.Flags().StringVar(&metricsOutput, "output", "text", "Output format: text or json")
 	metricsCmd.Flags().BoolVar(&metricsLinksOnly, "links-only", false, "Print authorized observability links without metric values")
 
@@ -362,36 +403,45 @@ the historical --tail default of 200.`,
 	var connectClient string
 	var connectOutput string
 	connectCmd := &cobra.Command{
-		Use:   "connect-config [name]",
+		Use:   "connect-config <name>",
 		Short: "Print client connection config for an MCP server",
-		Args:  cobra.ExactArgs(1),
+		Long: `Print the settings that connect an MCP client (Claude, Cursor or VS Code) to a
+server. Team servers live in mcp-team-<slug>, so pass --namespace for them.
+Requires mcp-runtime auth login.
+
+In the console: Servers.`,
+		Example: `  mcp-runtime server connect-config payments --namespace mcp-team-acme --client claude
+  mcp-runtime server connect-config payments --namespace mcp-team-acme --client vscode`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.ConnectConfig(args[0], connectNamespace, connectClient, connectOutput)
 		},
 	}
-	connectCmd.Flags().StringVar(&connectNamespace, "namespace", core.DefaultServerNamespace, "Namespace")
+	connectCmd.Flags().StringVar(&connectNamespace, "namespace", core.DefaultServerNamespace, "Namespace (team servers: mcp-team-<slug>; see server list)")
 	connectCmd.Flags().StringVar(&connectClient, "client", "json", "Client config: claude, cursor, vscode, or json")
 	connectCmd.Flags().StringVarP(&connectOutput, "output", "o", "text", "Output format: text, json, or yaml")
 
 	var policyNamespace string
 	policyCmd := &cobra.Command{
 		Use:   "policy",
-		Short: "Inspect rendered gateway policy for an MCP server",
+		Short: "Inspect the access policy of a server",
 	}
 	inspectCmd := &cobra.Command{
-		Use:   "inspect [name]",
-		Short: "Show the rendered gateway policy document for a server",
+		Use:   "inspect <name>",
+		Short: "Show the access policy the gateway enforces for a server",
+		Long:  "Show the policy the gateway enforces for a server: its tools, grants and sessions. Team servers live in mcp-team-<slug>, so pass --namespace for them.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.InspectServerPolicy(args[0], policyNamespace)
 		},
 	}
-	inspectCmd.Flags().StringVar(&policyNamespace, "namespace", core.DefaultServerNamespace, "Namespace")
+	inspectCmd.Flags().StringVar(&policyNamespace, "namespace", core.DefaultServerNamespace, "Namespace (team servers: mcp-team-<slug>; see server list)")
 	policyCmd.AddCommand(inspectCmd)
 
 	buildCmd := &cobra.Command{
 		Use:   "build",
-		Short: "Build MCP server images (push via `server push`)",
+		Short: "Build MCP server images",
+		Long:  "Build MCP server images. Upload the result with server push.",
 	}
 	buildCmd.AddCommand(newBuildImageCmd(mgr.Logger()))
 
@@ -400,8 +450,13 @@ the historical --tail default of 200.`,
 	var pushScope string
 	pushCmd := &cobra.Command{
 		Use:   "push",
-		Short: "Push a server image through the platform API",
-		Long:  "Save a local Docker image and publish it through the authenticated platform registry API. Supports tenant and org scopes.",
+		Short: "Upload a server image to the platform",
+		Long: `Upload a local Docker image to the platform registry. Use --scope tenant for
+your team or --scope org for the whole organization.
+
+Requires mcp-runtime auth login. Run server build image first.
+Next step: server deploy.`,
+		Example: `  mcp-runtime server push --image registry.example.com/acme/payments:v1.0.0 --scope tenant`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			executor := mgr.exec
 			if executor == nil {
@@ -415,7 +470,19 @@ the historical --tail default of 200.`,
 	pushCmd.Flags().StringVar(&pushName, "name", "", "Override target repository/name")
 	pushCmd.Flags().StringVar(&pushScope, "scope", "", "Publish scope: tenant or org")
 
-	cmd.AddCommand(initCmd, listCmd, getCmd, createCmd, applyCmd, deployCmd, generateCmd, exportCmd, patchCmd, newEgressCmd(mgr), deleteCmd, logsCmd, statusCmd, metricsCmd, connectCmd, policyCmd, buildCmd, pushCmd, newValidateCmd())
+	egressCmd := newEgressCmd(mgr)
+	validateCmd := newValidateCmd()
+
+	addGroup := func(id, title string, commands ...*cobra.Command) {
+		cmd.AddGroup(&cobra.Group{ID: id, Title: title})
+		for _, command := range commands {
+			command.GroupID = id
+			cmd.AddCommand(command)
+		}
+	}
+	addGroup("publish", "Publish:", initCmd, validateCmd, buildCmd, pushCmd, deployCmd, generateCmd)
+	addGroup("inspect", "Inspect and connect:", listCmd, getCmd, statusCmd, logsCmd, metricsCmd, connectCmd, policyCmd, deleteCmd)
+	addGroup("kube", "Direct Kubernetes (admin):", applyCmd, createCmd, exportCmd, patchCmd, egressCmd)
 	return cmd
 }
 

@@ -32,7 +32,7 @@ export function UsageMetrics({ totals, scope, testId = "usage-summary" }: UsageM
           label: "Deny rate",
           value: denyRate,
           icon: "gauge",
-          hint: totals.events ? undefined : "No requests in this window",
+          hint: totals.events ? undefined : "No calls in this time range",
         },
       ]}
     />

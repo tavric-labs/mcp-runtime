@@ -76,10 +76,13 @@ export function outcomeTone(status: string | undefined): BadgeTone {
   switch ((status || "").toLowerCase()) {
     case "success":
     case "ok":
+    case "allow":
+    case "allowed":
       return "ready";
     case "error":
     case "failed":
     case "failure":
+    case "deny":
     case "denied":
       return "attention";
     case "":

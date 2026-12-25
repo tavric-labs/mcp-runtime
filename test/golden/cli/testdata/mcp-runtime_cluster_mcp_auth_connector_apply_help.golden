@@ -1,7 +1,10 @@
-Update the existing MCP Auth connector configuration
+Changes the cluster: updates the connector configuration of the installed MCP Auth server. Run with --dry-run first, then with --yes.
 
 Usage:
   mcp-runtime cluster mcp-auth connector apply [flags]
+
+Examples:
+  mcp-runtime cluster mcp-auth connector apply --file connectors.json --connector <name> --kubeconfig <path> --context <context> --dry-run
 
 Flags:
       --connector string    Connector name used by the MCP Auth deployment

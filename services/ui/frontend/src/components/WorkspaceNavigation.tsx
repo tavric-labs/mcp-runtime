@@ -18,27 +18,27 @@ export const WORKSPACE_TABS: WorkspaceTab[] = [
   {
     id: "workspace",
     label: "My workspace",
-    description: "Your memberships, resources, and management responsibilities.",
+    description: "Your teams and servers",
     icon: "user",
     visible: (auth) => auth.authenticated,
   },
   {
     id: "servers",
     label: "Servers",
-    description: "Deployed MCP servers and their governed tool catalog.",
+    description: "MCP servers and their tools",
     icon: "server",
   },
   {
     id: "agents",
     label: "Agents",
-    description: "Agent identities, access, sessions, and connection steps.",
+    description: "Team-owned agent identities and how to connect them",
     icon: "users",
     visible: (auth) => auth.authenticated,
   },
   {
     id: "access",
     label: "Access control",
-    description: "Grants and agent sessions enforced by the MCP gateway.",
+    description: "Grants and sessions: who can call which tools",
     icon: "shield",
     // Any authenticated principal, not only admins: the backend registers
     // /runtime/grants and /runtime/sessions with rr.auth, not rr.adminOnly.
@@ -47,21 +47,21 @@ export const WORKSPACE_TABS: WorkspaceTab[] = [
   {
     id: "activity",
     label: "Activity",
-    description: "Your MCP usage and team membership.",
+    description: "Tool calls and usage",
     icon: "activity",
     visible: isTenantUser,
   },
   {
     id: "keys",
     label: "API keys",
-    description: "Personal API keys for agents and CI jobs.",
+    description: "API keys for the CLI, agents and CI",
     icon: "key",
     visible: hasUserIdentity,
   },
   {
     id: "admin",
     label: "Administration",
-    description: "Access control, teams, operations, and platform health.",
+    description: "Platform overview, teams, operations and requests",
     icon: "gauge",
     visible: isAdmin,
   },

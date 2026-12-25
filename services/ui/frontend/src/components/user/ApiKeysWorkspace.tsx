@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { ApiKeyTable } from "./ApiKeyTable";
 import { CreateKeyForm } from "./CreateKeyForm";
-import { OneTimeKeyNotice } from "./OneTimeKeyNotice";
+import { CliKeyHint, OneTimeKeyNotice } from "./OneTimeKeyNotice";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { Icon } from "../../ui/Icon";
 import { PageHeader } from "../../ui/PageHeader";
@@ -13,6 +13,7 @@ import { CSRFError, UnauthorizedError } from "../../api/client";
 import { createUserAPIKey, listUserAPIKeys, revokeUserAPIKey } from "../../api/userWorkflows";
 import type { AuthStatus, UserAPIKey } from "../../api/types";
 import { hasUserIdentity } from "../../api/types";
+import { readableError } from "../../lib/format";
 
 export const USER_KEYS_QUERY_KEY = ["user", "api-keys"];
 
@@ -21,7 +22,7 @@ type ApiKeysWorkspaceProps = {
   onSignIn: () => void;
 };
 
-export function mutationErrorMessage(err: unknown): string {
+export function mutationErrorMessage(err: unknown, fallback = "The request failed. Try again."): string {
   if (err instanceof CSRFError) {
     return "Your session security token expired. Reload the page and try again.";
   }
@@ -35,7 +36,7 @@ export function mutationErrorMessage(err: unknown): string {
   if (raw.includes("name required") || raw.includes("invalid request body")) {
     return "That name was rejected. Enter a different name.";
   }
-  return raw.trim() || "The request failed. Try again.";
+  return readableError(err, fallback);
 }
 
 export function ApiKeysWorkspace({ auth, onSignIn }: ApiKeysWorkspaceProps) {
@@ -77,7 +78,7 @@ export function ApiKeysWorkspace({ auth, onSignIn }: ApiKeysWorkspaceProps) {
     onError: (error) => {
       setPendingRevoke(null);
       setNotice("");
-      setRevokeError(mutationErrorMessage(error));
+      setRevokeError(mutationErrorMessage(error, "Could not revoke the key. Try again."));
     },
   });
 
@@ -88,7 +89,7 @@ export function ApiKeysWorkspace({ auth, onSignIn }: ApiKeysWorkspaceProps) {
         <EmptyState
           icon="key"
           title="Sign in to manage your API keys."
-          detail="Keys are scoped to your platform account."
+          detail="API keys belong to your platform account."
           testId="keys-signed-out"
           action={
             <Button variant="primary" icon="login" onClick={onSignIn}>
@@ -108,8 +109,8 @@ export function ApiKeysWorkspace({ auth, onSignIn }: ApiKeysWorkspaceProps) {
         <PageHeader title="API keys" />
         <EmptyState
           icon="key"
-          title="This session has no user identity."
-          detail="Personal API keys are available when you sign in with a platform account."
+          title="This sign-in has no personal account."
+          detail="Sign in with your platform account to create and manage API keys."
           testId="keys-no-identity"
         />
       </>
@@ -146,7 +147,7 @@ export function ApiKeysWorkspace({ auth, onSignIn }: ApiKeysWorkspaceProps) {
         <PageHeader title="API keys" />
         <ErrorState
           title="Your API keys could not be loaded."
-          detail={mutationErrorMessage(keysQuery.error)}
+          detail={mutationErrorMessage(keysQuery.error, "Could not load your API keys. Try again.")}
           onRetry={() => void keysQuery.refetch()}
           testId="keys-error"
         />
@@ -156,13 +157,21 @@ export function ApiKeysWorkspace({ auth, onSignIn }: ApiKeysWorkspaceProps) {
 
   const keys = keysQuery.data ?? [];
   const activeCount = keys.filter((key) => !key.revoked).length;
-  const createError = createMutation.error ? mutationErrorMessage(createMutation.error) : "";
+  const createError = createMutation.error
+    ? mutationErrorMessage(createMutation.error, "Could not create the key. Try again.")
+    : "";
 
   return (
     <>
       <PageHeader
         title="API keys"
-        description="Personal keys authenticate agents and CI jobs as you. Revoking a key takes effect immediately."
+        description={
+          <>
+            API keys let agents and CI jobs act as you. Revoking a key takes effect immediately.{" "}
+            {/* The new-key notice carries the same line while it is open. */}
+            {oneTimeKey ? null : <CliKeyHint />}
+          </>
+        }
       />
 
       <CreateKeyForm
@@ -207,8 +216,8 @@ export function ApiKeysWorkspace({ auth, onSignIn }: ApiKeysWorkspaceProps) {
         {keys.length === 0 ? (
           <EmptyState
             icon="key"
-            title="You have no API keys yet."
-            detail="Create one to authenticate an agent or CI job against MCP Runtime."
+            title="No API keys yet."
+            detail="Create a key above to let an agent or CI job act as you."
             testId="api-keys-empty"
           />
         ) : (

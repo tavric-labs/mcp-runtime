@@ -2,7 +2,11 @@
 .analytics-page { min-width: 0; }
 .analytics-page h2 { font-size: 19px; letter-spacing: -0.3px; text-wrap: balance; }
 .analytics-filter-panel { padding: 24px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
-.analytics-page .filter-bar { display: block; margin: 0; }
+.analytics-filter-panel .filter-bar { display: block; margin: 0; }
+/* The trace search: input and Apply on one row, help text under the input. */
+.requests-section .filter-bar { align-items: flex-start; margin-bottom: var(--space-3); }
+.requests-section .filter-bar > .btn { margin-top: calc(13px * 1.5 + 8px); }
+.requests-section .filter-summary { margin-bottom: var(--space-3); }
 .analytics-primary-filters, .analytics-advanced-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; }
 .analytics-page .filter-bar .field { min-width: 0; }
 .analytics-filter-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 20px; }

@@ -5,6 +5,7 @@ package server
 // caught early rather than at policy-enforcement time in the cluster.
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -47,12 +48,18 @@ Catches:
   - grant allowedSideEffects that don't cover the tools they allow
   - session fields that are inconsistent with the server's policy
 
-Use --from-server to also verify tool names against a locally running MCP server.`,
+Use --from-server to also verify tool names against a locally running MCP server.
+Runs on your machine; no login needed.
+
+Next step: server build image <name>.`,
+		Example: `  mcp-runtime server validate
+  mcp-runtime server validate --from-server http://localhost:8088`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, path, err := loadMetadataForValidate(metadataDir, metadataFile)
 			if err != nil {
 				return err
 			}
+			nextStep := validateNextStep(cfg, metadataDir, metadataFile)
 			core.Info(fmt.Sprintf("Validating metadata: %s", path))
 
 			var issues []validateIssue
@@ -86,6 +93,7 @@ Use --from-server to also verify tool names against a locally running MCP server
 
 			if len(issues) == 0 {
 				core.Success("Validation passed — no issues found")
+				fmt.Fprintln(os.Stderr, nextStep)
 				return nil
 			}
 
@@ -106,6 +114,7 @@ Use --from-server to also verify tool names against a locally running MCP server
 				return fmt.Errorf("validation found %d issue(s) — fix them before deploying", len(issues))
 			}
 			fmt.Printf("Validation found %d warning(s)\n", len(issues))
+			fmt.Fprintln(os.Stderr, nextStep)
 			return nil
 		},
 	}
@@ -556,16 +565,48 @@ func loadMetadataForValidate(dir, file string) (*blueprint.RegistryFile, string,
 	if file != "" {
 		cfg, err := blueprint.LoadFromFile(file)
 		if err != nil {
-			return nil, "", err
+			return nil, "", withMissingMetadataHint(err)
 		}
 		return cfg, file, nil
 	}
 	path := filepath.Join(dir, "servers.yaml")
 	cfg, err := blueprint.LoadFromFile(path)
 	if err != nil {
-		return nil, "", err
+		return nil, "", withMissingMetadataHint(err)
 	}
 	return cfg, path, nil
+}
+
+const missingMetadataHint = "Run `mcp-runtime server init <name>` first, or pass --metadata-dir or --metadata-file"
+
+// withMissingMetadataHint says how to create metadata when there is none.
+// Other failures, such as invalid YAML, are returned unchanged.
+func withMissingMetadataHint(err error) error {
+	if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return fmt.Errorf("%w. %s", err, missingMetadataHint)
+}
+
+// validateNextStep names the build command for the validated metadata.
+func validateNextStep(cfg *blueprint.RegistryFile, metadataDir, metadataFile string) string {
+	name := "<server-name>"
+	if len(cfg.Servers) == 1 && strings.TrimSpace(cfg.Servers[0].Name) != "" {
+		name = strings.TrimSpace(cfg.Servers[0].Name)
+	}
+	next := "Next: mcp-runtime server build image " + name
+	if metadataFile != "" {
+		return next + " --metadata-file " + metadataFile
+	}
+	return next + metadataDirArg(metadataDir)
+}
+
+// metadataDirArg repeats a non-default metadata directory in next-step hints.
+func metadataDirArg(dir string) string {
+	if dir = strings.TrimSpace(dir); dir == "" || filepath.Clean(dir) == ".mcp" {
+		return ""
+	}
+	return " --metadata-dir " + dir
 }
 
 func riskRank(level string) int {

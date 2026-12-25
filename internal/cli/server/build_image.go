@@ -9,6 +9,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"mcp-runtime/pkg/topology"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"mcp-runtime/internal/blueprint"
+	"mcp-runtime/internal/cli/authfile"
 	"mcp-runtime/internal/cli/core"
 	"mcp-runtime/internal/cli/platformapi"
 	"mcp-runtime/internal/cli/registry"
@@ -41,7 +43,8 @@ func buildImage(ctx context.Context, logger *zap.Logger, serverName, dockerfile,
 	// platform login first, then env/cluster discovery) so the tag written
 	// here is the ref the user pushes and deploys. Without it a laptop user
 	// with no MCP_* env and no kubeconfig got the in-cluster registry DNS name.
-	if registryURL == "" {
+	resolvedRegistry := registryURL == ""
+	if resolvedRegistry {
 		registryURL = registry.ResolvePlatformRegistryURL(logger)
 	}
 
@@ -65,6 +68,9 @@ func buildImage(ctx context.Context, logger *zap.Logger, serverName, dockerfile,
 	fullImage := fmt.Sprintf("%s:%s", imageName, tag)
 	platform = normalizeDockerBuildPlatform(platform)
 	core.Info("Image repository: " + imageName)
+	if resolvedRegistry {
+		warnIfInClusterRegistryWithoutLogin(registryURL)
+	}
 
 	// Build Docker image
 	buildArgs := []string{"build"}
@@ -110,6 +116,20 @@ func buildImage(ctx context.Context, logger *zap.Logger, serverName, dockerfile,
 	return nil
 }
 
+// warnIfInClusterRegistryWithoutLogin explains an image tag that only resolves
+// inside a cluster because there is no saved sign-in.
+func warnIfInClusterRegistryWithoutLogin(registryURL string) {
+	host, _, _ := strings.Cut(registryURL, "/")
+	host, _, _ = strings.Cut(host, ":")
+	if !strings.HasSuffix(host, ".svc.cluster.local") {
+		return
+	}
+	if _, _, _, err := authfile.ResolveToken(); !errors.Is(err, authfile.ErrNotFound) {
+		return
+	}
+	core.Warn("Not logged in: tagging for the in-cluster registry. Sign in with mcp-runtime auth login --api-url <platform-url> and rebuild to target your platform registry.")
+}
+
 func metadataScopeForBuild(serverName, metadataFile, metadataDir string) (string, bool) {
 	server, ok, err := findMetadataServer(serverName, metadataFile, metadataDir)
 	if err != nil || !ok {
@@ -145,7 +165,7 @@ func scopedRepositoryNameForBuild(ctx context.Context, serverName, metadataFile,
 		}
 		client, err := platformapi.NewPlatformClient()
 		if err != nil {
-			return "", fmt.Errorf("build tenant-scoped image requires platform credentials; run mcp-runtime auth login or set MCP_PLATFORM_API_TOKEN with a saved or explicit MCP_PLATFORM_API_URL: %w", err)
+			return "", fmt.Errorf("build tenant-scoped image requires platform credentials. Run `mcp-runtime auth login --api-url <platform-url>`, or set MCP_PLATFORM_API_TOKEN with a saved or explicit MCP_PLATFORM_API_URL: %w", err)
 		}
 		scopedCtx, cancel := context.WithTimeout(ctx, buildTenantScopeTimeout)
 		defer cancel()

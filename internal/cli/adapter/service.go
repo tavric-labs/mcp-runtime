@@ -29,7 +29,7 @@ import (
 func newServiceCmd(_ *core.Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "service",
-		Short: "Install and control the per-user adapter daemon",
+		Short: "Run the adapter in the background (macOS)",
 		Long: `The adapter service keeps one loopback listener running for every saved
 profile. Each profile is a path on that listener, for example
 http://127.0.0.1:8099/cully/mcp. Only that port is used. Other localhost
@@ -46,7 +46,7 @@ Foreground troubleshooting stays on "adapter proxy".`,
 func newServiceInstallCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "install",
-		Short: "Install the user LaunchAgent",
+		Short: "Install and start the background service (macOS)",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if runtime.GOOS != "darwin" {
 				return fmt.Errorf("adapter service install is supported on macOS")
@@ -80,7 +80,7 @@ func newServiceUninstallCmd() *cobra.Command {
 	var purge bool
 	cmd := &cobra.Command{
 		Use:   "uninstall",
-		Short: "Remove the LaunchAgent and stop the managed daemon",
+		Short: "Stop and remove the background service",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if runtime.GOOS != "darwin" {
 				return fmt.Errorf("adapter service uninstall is supported on macOS")
@@ -251,12 +251,12 @@ func newServiceProfileCmd() *cobra.Command {
 			return nil
 		},
 	}
-	add.Flags().String("server", "", "MCP server name")
-	add.Flags().String("namespace", "", "MCP server namespace")
+	add.Flags().String("server", "", "Server name (required)")
+	add.Flags().String("namespace", "", "Namespace of the server")
 	add.Flags().String("team", "", "Team label shown in status")
-	add.Flags().String("agent", "", "Runtime agent id")
-	add.Flags().String("platform-url", "", "Platform API base URL")
-	add.Flags().String("runtime-url", "", "Upstream MCP URL")
+	add.Flags().String("agent", "", "Agent ID (agt_...; see mcp-runtime agent list <team-slug>)")
+	add.Flags().String("platform-url", "", "Platform URL (default: your sign-in)")
+	add.Flags().String("runtime-url", "", "Server URL, https://<mcp-host>/<server>/mcp (required)")
 	_ = add.MarkFlagRequired("server")
 	_ = add.MarkFlagRequired("runtime-url")
 	remove := &cobra.Command{
@@ -367,7 +367,7 @@ func stateDir() (string, error) {
 func enrollProfile(ctx context.Context, p adapterd.Profile) (material adapterd.Material, err error) {
 	token, base, _, err := authfile.ResolveToken()
 	if err != nil {
-		return adapterd.Material{}, fmt.Errorf("sign-in required; run mcp-runtime auth login")
+		return adapterd.Material{}, fmt.Errorf("sign-in required; run mcp-runtime auth login --api-url <platform-url>")
 	}
 	base = platformapi.NormalizeBaseURL(base)
 	if p.PlatformURL != "" && platformapi.NormalizeBaseURL(p.PlatformURL) != base {
@@ -478,7 +478,7 @@ func controlJSON(method, path string, body []byte, dest any) error {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("adapter daemon is not running: %w", err)
+		return fmt.Errorf("adapter daemon is not running (start it with mcp-runtime adapter service start): %w", err)
 	}
 	defer resp.Body.Close()
 	payload, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
@@ -575,7 +575,7 @@ func startLaunchd() error {
 	}
 	plist := adapterd.LaunchdPlistPath(home)
 	if _, err := os.Stat(plist); err != nil {
-		return fmt.Errorf("adapter service is not installed")
+		return fmt.Errorf("adapter service is not installed; run mcp-runtime adapter service install")
 	}
 	uid := os.Getuid()
 	domain := fmt.Sprintf("gui/%d", uid)

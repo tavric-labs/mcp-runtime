@@ -1,15 +1,22 @@
-Inspect and operate the bundled platform analytics, gateway, and observability stack. These commands require admin/operator Kubernetes access with kubectl; normal users should use the platform API and dashboard instead.
+Inspect and operate the bundled platform services: APIs, console, gateway,
+data stores and observability.
+
+These commands need admin access to the Kubernetes cluster with kubectl and act
+on the current kube context. Platform users can use 'mcp-runtime status' and the
+console instead.
+
+Start with 'mcp-runtime ops status', then 'ops logs <component>' or 'ops events'.
 
 Usage:
   mcp-runtime ops [command]
 
 Available Commands:
   events       Show recent Kubernetes events for the platform namespaces
-  grafana      Diagnose and recover bundled Grafana admin credentials
+  grafana      Check or reset the bundled Grafana admin password
   logs         View logs for a platform component
-  port-forward Port-forward a common platform service
+  port-forward Open a platform service on your machine
   restart      Restart one or all platform workloads
-  status       Show platform stack status
+  status       Show platform service status
 
 Flags:
   -h, --help   help for ops

@@ -1,7 +1,22 @@
-Create a password-login user and add them to a team
+Create a new account that signs in with email and password, and add it to a
+team. You must be an administrator or an owner of the team.
+
+The password is asked for twice and is not shown; it needs at least 8
+characters. For scripts, send it on stdin with --password-stdin.
+
+If the email already has an account, use mcp-runtime team user add instead.
+
+In the console: Teams
+
+Next: mcp-runtime team user list <team-slug>
 
 Usage:
-  mcp-runtime team user create [team-slug] [flags]
+  mcp-runtime team user create <team-slug> [flags]
+
+Examples:
+  mcp-runtime team user create <team-slug> --email <email>
+  mcp-runtime team user create <team-slug> --email <email> --role owner
+  mcp-runtime team user create <team-slug> --email <email> --password-stdin < password.txt
 
 Flags:
       --email string      Platform account email

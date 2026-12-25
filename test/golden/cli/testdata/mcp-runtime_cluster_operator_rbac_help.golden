@@ -1,4 +1,4 @@
-Reconcile operator permissions from this release
+Repair the operator's Kubernetes permissions without re-running setup or changing images. Needs cluster admin access.
 
 Usage:
   mcp-runtime cluster operator-rbac [command]

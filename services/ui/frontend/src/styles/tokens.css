@@ -33,8 +33,8 @@
   --text-on-accent: #071b28;
 
   /* Lines. */
-  --border: #29292f;
-  --border-strong: #3a3a43;
+  --border: #34343c;
+  --border-strong: #464650;
 
   /* Brand and interactive. */
   --accent: #74b9e8;
@@ -138,7 +138,7 @@
   --fs-page: 28px;
   --fs-section: 17px;
   --fs-body: 14px;
-  --fs-meta: 12px;
+  --fs-meta: 13px;
 
   --font-sans: "Space Grotesk", "Helvetica Neue", Arial, sans-serif;
   --font-serif: "DM Serif Display", Georgia, serif;

@@ -31,11 +31,12 @@
 .access-row-actions summary:hover { background: var(--surface-hover); color: var(--text); }
 .access-row-actions[open] summary { color: var(--accent); border-color: var(--accent-line); }
 .access-row-actions > div { display: grid; gap: 8px; margin-top: 10px; }
-.access-row-actions .btn { justify-content: flex-start; white-space: normal; min-width: 0; }
+.access-row-actions .btn { justify-content: flex-start; text-align: left; white-space: normal; min-width: 0; }
 .access-page > .form-panel { padding: 28px; border-radius: 12px; margin-bottom: 28px; }
 .access-page .form-panel-title { font-size: 20px; margin-bottom: 28px; }
 .access-page .form-fieldset { margin-bottom: 28px; }
 .access-page .form-fieldset > legend { font-size: 13px; letter-spacing: normal; text-transform: none; margin-bottom: 16px; }
+.access-page .form-fieldset > .field-hint { margin-bottom: var(--space-3); }
 .access-explanation { font-size: 12px; color: var(--text-secondary); line-height: 1.75; margin-top: 20px; }
 .access-explanation summary { padding-block: 8px; cursor: pointer; }
 .access-explanation p { max-width: 85ch; margin-top: 8px; }

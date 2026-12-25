@@ -1,11 +1,15 @@
-Delete an MCP server deployment
+Delete a server from the platform. Agents can no longer call its tools.
+Team servers live in mcp-team-<slug>, so pass --namespace for them.
+Requires mcp-runtime auth login.
+
+In the console: Servers (Retire).
 
 Usage:
-  mcp-runtime server delete [name] [flags]
+  mcp-runtime server delete <name> [flags]
 
 Flags:
   -h, --help               help for delete
-      --namespace string   Namespace (default "mcp-servers-org")
+      --namespace string   Namespace (team servers: mcp-team-<slug>; see server list) (default "mcp-servers-org")
 
 Global Flags:
       --debug      Enable debug mode with structured error logging

@@ -27,6 +27,7 @@ import { PageHeader } from "../../ui/PageHeader";
 import { ErrorState, LoadingState } from "../../ui/States";
 import { Icon } from "../../ui/Icon";
 import { useCatalog } from "../../hooks/useCatalog";
+import { readableError } from "../../lib/format";
 import { retireServer } from "../../api/catalog";
 import {
   formatPublishQuota,
@@ -46,6 +47,17 @@ type ServersWorkspaceProps = {
   params?: Record<string, string>;
   onParamsChange?: (params: Record<string, string | undefined>) => void;
 };
+
+// The tool table sits below the server cards, so a click that filters it has to
+// bring it into view. Deferred a frame so a closing detail sheet settles first.
+function revealToolCatalog() {
+  window.requestAnimationFrame(() => {
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    document
+      .getElementById("tool-catalog-title")
+      ?.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth", block: "start" });
+  });
+}
 
 const STATUS_OPTIONS: Array<{ value: ServerStatusFilter; label: string }> = [
   { value: "all", label: "All" },
@@ -158,9 +170,9 @@ export function ServersWorkspace({
   if (catalog.status === "loading") {
     return (
       <>
-        <PageHeader title="Servers" description="Deployed MCP servers and their governed tool catalog." />
+        <PageHeader title="Servers" description="Model Context Protocol (MCP) servers and the tools they offer." />
         <LoadingState
-          label="Loading namespaces, servers, and tools…"
+          label="Loading servers and tools…"
           testId="catalog-loading"
           variant="cards"
           rows={3}
@@ -175,7 +187,7 @@ export function ServersWorkspace({
         <PageHeader title="Servers" />
         <ErrorState
           title="Your session expired."
-          detail="Sign in again to reload the server catalog."
+          detail="Sign in again to reload your servers."
           onRetry={onSignIn}
           retryLabel="Sign in"
           testId="catalog-unauthorized"
@@ -189,7 +201,7 @@ export function ServersWorkspace({
       <>
         <PageHeader title="Servers" />
         <ErrorState
-          title="The server catalog could not be loaded."
+          title="Could not load servers and tools."
           detail={catalog.error}
           onRetry={catalog.reload}
           testId="catalog-error"
@@ -204,9 +216,11 @@ export function ServersWorkspace({
       title: `Retire ${server.name}?`,
       body: (
         <>
-          The MCPServer object in <strong>{server.namespace}</strong> is deleted and its endpoint stops
-          answering. Tools it publishes leave the catalog. This cannot be undone from here; the server
-          would have to be published again.
+          This deletes the server from <strong>{server.namespace}</strong>. Its endpoint stops answering
+          and its tools disappear from this page. To get it back, publish it again.
+          <span className="cell-detail">
+            Same from the CLI: <code>mcp-runtime server delete {server.name} --namespace {server.namespace}</code>
+          </span>
         </>
       ),
       confirmLabel: "Retire server",
@@ -227,9 +241,7 @@ export function ServersWorkspace({
           setParams({ server: undefined, tool: undefined });
           catalog.reload();
         } catch (error) {
-          setActionError(
-            error instanceof Error ? error.message : `${server.name} could not be retired.`
-          );
+          setActionError(readableError(error, `${server.name} could not be retired.`));
         } finally {
           setRetiringKey("");
           setConfirm(null);
@@ -243,6 +255,15 @@ export function ServersWorkspace({
   const scopeLabel = serverFilters.namespace ? `namespace ${serverFilters.namespace}` : "all namespaces you can read";
   const serversFiltered =
     serverFilters.search.trim() !== "" || serverFilters.status !== "all" || serverFilters.namespace !== "";
+
+  const notReadyCount = visibleServers.length - readyCount;
+  const readyHint =
+    visibleServers.length === 0
+      ? "No servers to check"
+      : notReadyCount === 0
+        ? "All replicas up"
+        : `${notReadyCount} ${notReadyCount === 1 ? "needs" : "need"} attention`;
+  const quota = formatPublishQuota(catalog.publishPolicy);
 
   const serverChips: FilterChip[] = [];
   if (serverFilters.search.trim()) {
@@ -276,7 +297,7 @@ export function ServersWorkspace({
     <>
       <PageHeader
         title="Servers"
-        description={`Deployed MCP servers and their governed tool catalog for ${scopeLabel}.`}
+        description={`Model Context Protocol (MCP) servers and the tools they offer, for ${scopeLabel}.`}
         actions={
           <Button
             variant="secondary"
@@ -304,7 +325,7 @@ export function ServersWorkspace({
             label: "Ready",
             value: readyCount,
             icon: "check",
-            hint: "All replicas up",
+            hint: readyHint,
             tone: readyCount === visibleServers.length ? "default" : "warning",
           },
           { label: "Tools", value: scopedTools.length, icon: "tool", hint: "Published by these servers" },
@@ -312,7 +333,7 @@ export function ServersWorkspace({
             label: "Tools with drift",
             value: driftCount,
             icon: "alert",
-            hint: "Missing or ungoverned",
+            hint: "Declared and live tools differ",
             tone: driftCount > 0 ? "warning" : "default",
           },
           // The runtime does not cap admin publishing, so the quota is only
@@ -321,9 +342,9 @@ export function ServersWorkspace({
             ? [
                 {
                   label: "Publish quota",
-                  value: formatPublishQuota(catalog.publishPolicy),
+                  value: quota,
                   icon: "inbox" as const,
-                  hint: "Active servers against your limit",
+                  hint: quota === "off" ? "No publish limit enforced" : "Active servers against your limit",
                   testId: "server-quota",
                 },
               ]
@@ -344,7 +365,7 @@ export function ServersWorkspace({
           <section className="section">
             <div className="section-head">
               <h2 className="section-title" id="server-list-title">
-                Server fleet
+                All servers
               </h2>
             </div>
 
@@ -416,6 +437,7 @@ export function ServersWorkspace({
               onScope={(key) => {
                 setToolFilters((current) => ({ ...current, serverKey: key }));
                 setParams({ tool: undefined });
+                if (key) revealToolCatalog();
               }}
               onInspect={(key) => setParams({ server: key, tool: undefined, inventory: undefined })}
               onInspectInventory={(key, item) => setParams({ server: key, tool: undefined, inventory: item })}
@@ -428,6 +450,7 @@ export function ServersWorkspace({
           <ToolCatalog
             tools={visibleTools}
             scopedCount={scopedTools.length}
+            serversFiltered={serversFiltered}
             filters={toolFilters}
             scopedServerName={scopedServerName}
             selectedToolKey={selectedToolKey}
@@ -452,6 +475,7 @@ export function ServersWorkspace({
             onShowTools={() => {
               setToolFilters((current) => ({ ...current, serverKey: serverKey(inspectedServer) }));
               setParams({ server: undefined, inventory: undefined });
+              revealToolCatalog();
             }}
             onSelectTool={(key) => setParams({ tool: key, server: undefined, inventory: undefined })}
           />

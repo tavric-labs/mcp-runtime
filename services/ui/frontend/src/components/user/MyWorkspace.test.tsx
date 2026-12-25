@@ -7,13 +7,13 @@ import { MyWorkspace } from "./MyWorkspace";
 import type { AuthStatus } from "../../api/types";
 
 const TENANT: AuthStatus = { authenticated: true, principal: { subject: "me", role: "user" } };
-function stub({ role = "member", activityStatus = 200, teamsStatus = 200 } = {}) {
+function stub({ role = "member", activityStatus = 200, teamsStatus = 200, serverStatus = "Ready" } = {}) {
   const calls: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input); calls.push(url);
     let status = 200; let body: unknown = {};
     if (url.includes("/workspace/teams")) { status = teamsStatus; body = { teams: [{ id: "team", slug: "acme", name: "Acme", namespace: "mcp-team-acme", role }] }; }
-    else if (url.includes("/workspace/servers")) body = { servers: [{ name: "mine", namespace: "mcp-team-acme", status: "Ready", can_manage: true }, { name: "visible", namespace: "mcp-team-acme", status: "Ready", can_manage: false }], deployment_attribution: "unavailable" };
+    else if (url.includes("/workspace/servers")) body = { servers: [{ name: "mine", namespace: "mcp-team-acme", status: serverStatus, can_manage: true }, { name: "visible", namespace: "mcp-team-acme", status: "Ready", can_manage: false }], deployment_attribution: "unavailable" };
     else if (url.includes("/workspace/access")) body = { grants: [], sessions: [] };
     else if (url.includes("/user/analytics/usage")) { status = activityStatus; body = { recent: [] }; }
     else if (url.includes("/teams/acme/agents")) body = { agents: [{ id: "agent", name: "Team agent", status: "active" }] };
@@ -35,6 +35,11 @@ describe("My workspace", () => {
     expect(await screen.findByTestId("workspace-activity-error")).toBeInTheDocument();
     expect(screen.getAllByRole("heading", { name: "Acme" })).toHaveLength(1);
     expect(await axe(container, { rules: { "color-contrast": { enabled: false } } })).toHaveNoViolations();
+  });
+  it("marks a failing server the same way the Servers page does", async () => {
+    stub({ serverStatus: "Error" });
+    render(<AppProviders><MyWorkspace auth={TENANT} onSignIn={vi.fn()} /></AppProviders>);
+    expect(await screen.findByText("Error")).toHaveClass("badge-attention");
   });
   it("offers owner membership management and keeps it separate from platform administration", async () => {
     stub({ role: "owner" });

@@ -1,22 +1,25 @@
-Manage platform-stored agent sessions
+A session is a time-limited or revocable consent to use a grant. The adapter
+creates one when an agent connects, so you rarely create sessions by hand.
+
+In the console: Access control.
 
 Usage:
   mcp-runtime access session [command]
 
 Available Commands:
-  apply       Apply a session manifest
+  apply       Apply a session file
   delete      Delete an access session
   get         Get an access session
-  init        Initialize an MCPAgentSession manifest
+  init        Write a session file for an administrator to apply
   list        List access sessions
   revoke      Revoke an agent session
-  unrevoke    Clear the revoked flag on an agent session
+  unrevoke    Restore a revoked session
 
 Flags:
   -h, --help   help for session
 
 Global Flags:
       --debug      Enable debug mode with structured error logging
-      --use-kube   Use direct Kubernetes mode with kubectl; requires admin/operator cluster access (admin/dev/test only)
+      --use-kube   Admin only: change Kubernetes directly with kubectl instead of the platform API (admin/dev/test)
 
 Use "mcp-runtime access session [command] --help" for more information about a command.

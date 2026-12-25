@@ -4,7 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { AsyncSection } from "./AsyncSection";
 import { traceExploreURL } from "./UsageAnalyticsPanel";
 import { listEvents, readOperations } from "../../api/admin";
-import { StatusBadge, outcomeTone } from "../../ui/Badge";
+import { StatusBadge, decisionTone, outcomeTone } from "../../ui/Badge";
+import { actorLabel, decisionLabel } from "../usage/labels";
 import { Button, ButtonLink } from "../../ui/Button";
 import { DataTable, buildColumns } from "../../ui/DataTable";
 import { TextField } from "../../ui/Field";
@@ -16,13 +17,15 @@ import {
   mergeTraceActivity,
   type TraceActivityRow,
 } from "../../lib/traceActivity";
-import { ADMIN_QUERY_KEY, OPERATIONS_LIMIT, useAdminReload } from "../../hooks/useAdminData";
+import { ADMIN_QUERY_KEY, OPERATIONS_LIMIT, useAdminReload, useTeams } from "../../hooks/useAdminData";
 
 type TracesPanelProps = {
   onSignIn: () => void;
 };
 
-const LOADED_NOTE = `loaded entries (the API returns at most ${OPERATIONS_LIMIT} per source)`;
+const LOADED_NOTE = `loaded entries (at most ${OPERATIONS_LIMIT} from each source)`;
+
+const sentenceCase = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 
 // A section of the Requests page: the page owns the header and Refresh.
 export function TracesPanel({ onSignIn }: TracesPanelProps) {
@@ -42,6 +45,12 @@ export function TracesPanel({ onSignIn }: TracesPanelProps) {
     queryKey: [ADMIN_QUERY_KEY, "traces", "gateway", traceId],
     queryFn: () => listEvents({ limit: OPERATIONS_LIMIT, ...(traceId ? { trace_id: traceId } : {}) }),
   });
+
+  const teamsQuery = useTeams(true);
+  const teamNames = useMemo(
+    () => new Map((teamsQuery.data ?? []).map((team) => [team.id, team.name || team.slug])),
+    [teamsQuery.data]
+  );
 
   const rows = useMemo(
     () => mergeTraceActivity(platform.data?.audit_logs ?? [], gateway.data ?? []),
@@ -71,12 +80,22 @@ export function TracesPanel({ onSignIn }: TracesPanelProps) {
           sortValue: (row) => row.target,
           cell: (row) => <span className="cell-code wrap-anywhere">{row.target}</span>,
         },
-        { id: "actor", header: "Actor", sortValue: (row) => row.actor, cell: (row) => row.actor },
+        {
+          id: "actor",
+          header: "Actor",
+          sortValue: (row) => actorLabel(row.actor, teamNames),
+          cell: (row) => <span title={row.actor}>{actorLabel(row.actor, teamNames)}</span>,
+        },
         {
           id: "outcome",
           header: "Outcome",
           sortValue: (row) => row.outcome,
-          cell: (row) => <StatusBadge tone={outcomeTone(row.outcome)}>{row.outcome}</StatusBadge>,
+          cell: (row) =>
+            row.kind === "tool" ? (
+              <StatusBadge tone={decisionTone(row.outcome)}>{decisionLabel(row.outcome)}</StatusBadge>
+            ) : (
+              <StatusBadge tone={outcomeTone(row.outcome)}>{sentenceCase(row.outcome)}</StatusBadge>
+            ),
         },
         {
           id: "trace",
@@ -115,7 +134,7 @@ export function TracesPanel({ onSignIn }: TracesPanelProps) {
       ]),
     // follow only calls state setters, which are stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    []
+    [teamNames]
   );
 
   function follow(id: string) {
@@ -148,14 +167,15 @@ export function TracesPanel({ onSignIn }: TracesPanelProps) {
     <>
       <FilterBar label="Filter traces" onSubmit={apply}>
         <TextField
-          label="Trace id"
+          label="Trace ID"
           type="search"
           fieldClassName="grow"
           leadingIcon
           placeholder="32 hex digits, e.g. 4bf92f3577b34da6a3ce929d0e0e4736"
           value={draft}
           data-testid="traces-trace-filter"
-          error={invalid ? "A trace id is 32 lowercase hex digits." : undefined}
+          hint="A trace ID groups everything one action did. Select an ID below to filter. The CLI prints one when you add --debug."
+          error={invalid ? "A trace ID is 32 lowercase hex digits." : undefined}
           onChange={(event) => setDraft(event.target.value)}
         />
         <Button type="submit" variant="primary" data-testid="traces-apply">
@@ -163,23 +183,23 @@ export function TracesPanel({ onSignIn }: TracesPanelProps) {
         </Button>
         {traceLink ? (
           <ButtonLink variant="secondary" href={traceLink} target="_blank" rel="noreferrer" trailingIcon="external" data-testid="traces-open-tempo">
-            Open in Tempo
+            Open trace in Grafana
           </ButtonLink>
         ) : null}
       </FilterBar>
 
-      <FilterSummary chips={chips} count={`${rows.length} operations loaded`} onClear={clear} testId="traces-summary" />
+      <FilterSummary chips={chips} count={`${rows.length} ${rows.length === 1 ? "operation" : "operations"} loaded`} onClear={clear} testId="traces-summary" />
 
-      {gatewayUnavailable ? (
+      {gatewayUnavailable && platform.data ? (
         <p className="section-note" role="status" data-testid="traces-gateway-unavailable">
-          Tool calls could not be loaded, so only platform operations are shown. The gateway analytics path may be unavailable.
+          Tool calls are temporarily unavailable; showing platform actions only. Refresh to try again.
         </p>
       ) : null}
 
       <AsyncSection
         query={platform}
-        loadingLabel="Loading traced operations…"
-        errorTitle="Traced operations could not be loaded."
+        loadingLabel="Loading requests…"
+        errorTitle="Could not load requests. This does not mean there were none."
         onRetry={reload}
         onSignIn={onSignIn}
         testId="traces"
@@ -188,10 +208,16 @@ export function TracesPanel({ onSignIn }: TracesPanelProps) {
           columns={columns}
           rows={rows}
           rowKey={(row) => row.key}
-          caption="Traced platform operations and tool calls with their trace ids."
+          caption="Tool calls and platform actions with their trace IDs."
           regionLabel="Request traces"
           testId="traces-table"
-          emptyMessage={traceId ? "Nothing was recorded under this trace id." : "No traced operations recorded yet."}
+          emptyMessage={
+            gatewayUnavailable
+              ? "No platform actions to show. Tool calls could not be loaded."
+              : traceId
+                ? "Nothing was recorded under this trace ID. Clear the filter to see all requests."
+                : "No requests yet. Connect an agent to a server and call a tool; it appears here."
+          }
           pageNote={LOADED_NOTE}
         />
       </AsyncSection>

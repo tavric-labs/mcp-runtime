@@ -48,9 +48,9 @@ func TestQuickPlatformStatus(t *testing.T) {
 			// A nil runtime and empty PATH prove the command needs no kubectl or subprocesses.
 			t.Setenv("PATH", "")
 			cmd := status.New(nil)
-			var out bytes.Buffer
+			var out, errOut bytes.Buffer
 			cmd.SetOut(&out)
-			cmd.SetErr(&out)
+			cmd.SetErr(&errOut)
 			cmd.SilenceErrors = true
 			cmd.SilenceUsage = true
 			err := cmd.Execute()
@@ -59,6 +59,13 @@ func TestQuickPlatformStatus(t *testing.T) {
 			}
 			if got, want := out.String(), "Platform: "+api.URL+"\nStatus: "+tc.want+"\n"; got != want {
 				t.Fatalf("output = %q, want %q", got, want)
+			}
+			wantHint := ""
+			if tc.wantErr == "" {
+				wantHint = "Next: mcp-runtime server list\n"
+			}
+			if got := errOut.String(); got != wantHint {
+				t.Fatalf("stderr = %q, want %q", got, wantHint)
 			}
 			if requests.Load() != 1 {
 				t.Fatalf("requests = %d, want one quick API request", requests.Load())
@@ -145,8 +152,9 @@ func TestQuickPlatformStatusSavedProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := status.New(nil)
-	var out bytes.Buffer
+	var out, errOut bytes.Buffer
 	cmd.SetOut(&out)
+	cmd.SetErr(&errOut)
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}

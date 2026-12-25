@@ -9,6 +9,8 @@ import { AsyncSection } from "./AsyncSection";
 import { StatusBadge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { AgentLifecycleDialog } from "./AgentLifecycleDialog";
+import { AgentCliHelp } from "./AgentCliHelp";
+import { readableError } from "../../lib/format";
 import { CopyButton } from "../../ui/CopyButton";
 import { DataTable, buildColumns } from "../../ui/DataTable";
 import { SelectField, TextField } from "../../ui/Field";
@@ -94,7 +96,7 @@ export function AgentsPanel({ onSignIn, auth, initialTeam, initialAgent, onTeamC
       setCreating(false);
       await reload();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The change could not be applied.");
+      setError(readableError(cause, "The change could not be applied. Try again."));
     } finally {
       setBusy(false);
     }
@@ -167,13 +169,13 @@ export function AgentsPanel({ onSignIn, auth, initialTeam, initialAgent, onTeamC
     },
     {
       id: "id",
-      header: "Immutable ID",
+      header: "Agent ID",
       cell: (agent) => <span className="copy-row"><span className="copy-value" title={agent.id}>{agent.id}</span><CopyButton value={agent.id} label={`Copy agent ID ${agent.id}`} /></span>,
     },
     {
       id: "status",
       header: "Status",
-      cell: (agent) => <StatusBadge tone={agent.status === "active" ? "ready" : "attention"}>{agent.status}</StatusBadge>,
+      cell: (agent) => <StatusBadge tone={agent.status === "active" ? "ready" : "attention"}>{agent.status === "active" ? "Active" : "Inactive"}</StatusBadge>,
     },
     {
       id: "actions",
@@ -195,11 +197,18 @@ export function AgentsPanel({ onSignIn, auth, initialTeam, initialAgent, onTeamC
 
   const hasNext = teamSlug === "*" ? (allPage + 1) * 100 < allAgents.length : Boolean(agentsQuery.data?.next_cursor);
 
+  const hasPrevious = teamSlug === "*" ? allPage > 0 : cursors.length > 0;
+  const filtered = Boolean(search.trim() || status || hasPrevious);
+  const canCreateHere = teamSlug === "*" ? manageableTeams.length > 0 : manageableTeams.some((team) => team.slug === teamSlug);
+  const emptyMessage = filtered ? "No agents match this team and filter." : canCreateHere
+    ? "No agents yet. An agent is a team-owned identity your MCP client uses. Choose Create agent identity, then grant it access to a server."
+    : "No agents yet. Ask a team owner or administrator to create one.";
+
   if (selectedAgent) return <AgentDetailPanel key={selectedAgent} initialView={initialView} onViewChange={onViewChange} id={selectedAgent} platformAdmin={platformAdmin} onBack={() => { setSelectedAgent(""); onAgentChange?.(""); }} />;
 
   return (
     <>
-      <PageHeader title="Agent Management" description="Browse team-owned agent identities, access, sessions, and connection steps."
+      <PageHeader title="Agents" description="An agent is a team-owned identity your MCP client uses. Open one to grant access and connect it."
         actions={platformAdmin || manageableTeams.length > 0 ? (
           <Button ref={createButtonRef} variant="primary" icon="plus"
             disabled={teamsQuery.isPending || Boolean(teamsQuery.error) || manageableTeams.length === 0 || busy}
@@ -215,7 +224,7 @@ export function AgentsPanel({ onSignIn, auth, initialTeam, initialAgent, onTeamC
         <form onSubmit={submitCreate}>
           <div className="form-grid">
             <SelectField label="Identity team" value={createTeam} required disabled={busy} options={[{ value: "", label: "Choose a team" }, ...manageableTeams.map(team => ({ value: team.slug, label: team.name || team.slug }))]} onChange={event => setCreateTeam(event.target.value)} />
-            <TextField ref={createNameRef} label="New agent name" value={createName} required autoFocus maxLength={64} disabled={busy} data-testid="agent-create-name" hint="1–64 characters. The platform generates an immutable agent ID." onChange={event => setCreateName(event.target.value)} />
+            <TextField ref={createNameRef} label="New agent name" value={createName} required autoFocus maxLength={64} disabled={busy} data-testid="agent-create-name" hint="1–64 characters. The platform creates a permanent agent ID." onChange={event => setCreateName(event.target.value)} />
           </div>
           <div className="inline-actions">
             <Button type="submit" variant="primary" busy={busy} data-testid="agent-create-submit">Create agent</Button>
@@ -247,13 +256,14 @@ export function AgentsPanel({ onSignIn, auth, initialTeam, initialAgent, onTeamC
       <section className="section" aria-label="Agents">
         {teamsQuery.isPending ? <LoadingState label="Loading teams…" testId="agents-teams-loading" /> : teamsQuery.error ? <ErrorState title="Teams could not be loaded." detail="Retry the request before viewing agents." onRetry={() => void teamsQuery.refetch()} testId="agents-teams-error" /> : !teamSlug ? <EmptyState title="No teams are available." testId="agents-no-team" /> : (
           <AsyncSection query={teamSlug === "*" ? allAgentsQuery : agentsQuery} loadingLabel="Loading agents…" errorTitle="Agents could not be loaded." onRetry={() => void (teamSlug === "*" ? allAgentsQuery.refetch() : agentsQuery.refetch())} onSignIn={onSignIn} testId="agents">
-            <DataTable columns={columns} rows={agents} rowKey={(agent) => agent.id} caption="Team agent directory with immutable IDs, lifecycle status, and management actions." regionLabel="Team agents" testId="agents-table" emptyMessage="No agents match this team and filter." />
-            <div className="inline-actions" aria-label="Agent directory pagination">
-              <Button variant="secondary" disabled={teamSlug === "*" ? allPage === 0 : cursors.length === 0} data-testid="agents-previous" onClick={() => teamSlug === "*" ? setAllPage((current) => current - 1) : setCursors((current) => current.slice(0, -1))}>Previous</Button>
+            <DataTable columns={columns} rows={agents} rowKey={(agent) => agent.id} caption="Team agents with their agent ID, status and actions." regionLabel="Team agents" testId="agents-table" emptyMessage={emptyMessage} />
+            {hasPrevious || hasNext ? <div className="inline-actions agents-pagination" aria-label="Agent directory pagination">
+              <Button variant="secondary" disabled={!hasPrevious} data-testid="agents-previous" onClick={() => teamSlug === "*" ? setAllPage((current) => current - 1) : setCursors((current) => current.slice(0, -1))}>Previous</Button>
               <Button variant="secondary" disabled={!hasNext} data-testid="agents-next" onClick={() => teamSlug === "*" ? setAllPage((current) => current + 1) : setCursors((current) => [...current, agentsQuery.data?.next_cursor ?? ""])}>Next</Button>
-            </div>
+            </div> : null}
           </AsyncSection>
         )}
+        <AgentCliHelp teamSlug={selectedTeam?.slug} />
       </section>
 
       {lifecycle ? <AgentLifecycleDialog agent={lifecycle} onClose={() => setLifecycle(null)} onChanged={reload} /> : null}

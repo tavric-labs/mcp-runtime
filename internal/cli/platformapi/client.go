@@ -21,7 +21,7 @@ import (
 const maxAPIBodyRead = 4 << 20
 
 // errPlatformNoBaseURL is returned when a token exists but the API base URL is missing.
-var errPlatformNoBaseURL = errors.New("set MCP_PLATFORM_API_URL or run mcp-runtime auth login with --api-url to use the platform API")
+var errPlatformNoBaseURL = errors.New("platform URL is missing: set MCP_PLATFORM_API_URL or run mcp-runtime auth login --api-url <platform-url>")
 
 // PlatformClient calls the platform API with an API key.
 type PlatformClient struct {
@@ -140,6 +140,12 @@ func httpAPIError(status int, body []byte) error {
 		}
 	}
 	s := strings.TrimSpace(string(body))
+	// Proxy error pages are HTML; show the status name instead of the markup.
+	if strings.HasPrefix(s, "<") {
+		if s = http.StatusText(status); s == "" {
+			s = "unexpected HTML error page"
+		}
+	}
 	if s == "" {
 		return fmt.Errorf("API returned HTTP %d", status)
 	}
@@ -182,15 +188,25 @@ func (c *PlatformClient) CurrentPrincipal(ctx context.Context) (Principal, error
 	return out.Principal, nil
 }
 
+// platformAuthGuidance says how to sign in. The --use-kube note stays last.
+const platformAuthGuidance = "  Run: mcp-runtime auth login --api-url <platform-url>\n" +
+	"  (for normal platform access)\n" +
+	"  Admins only: `--use-kube` is direct Kubernetes mode, for admin/operator Kubernetes access only"
+
 // PlatformAuthRequiredMessage tells users how to use the platform-backed CLI path.
-const PlatformAuthRequiredMessage = "platform API credentials are required; run `mcp-runtime auth login --api-url <platform-url>` for normal platform access. `--use-kube` is direct Kubernetes mode for admin/dev/test environments with admin/operator Kubernetes access only"
+const PlatformAuthRequiredMessage = "not logged in: platform API credentials are required.\n" + platformAuthGuidance
 
 // AuthRequiredError wraps platform credential errors with user-facing mode guidance.
 func AuthRequiredError(err error) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("%s: %w", PlatformAuthRequiredMessage, err)
+	message := PlatformAuthRequiredMessage
+	if !errors.Is(err, authfile.ErrNotFound) && !errors.Is(err, errPlatformNoBaseURL) {
+		// The credentials may exist but be unreadable, so do not call them missing.
+		message = "could not load platform credentials.\n" + platformAuthGuidance
+	}
+	return fmt.Errorf("%s\n  Details: %w", message, err)
 }
 
 // ResolvePlatformOrKube returns direct Kubernetes mode only when useKube is explicit.

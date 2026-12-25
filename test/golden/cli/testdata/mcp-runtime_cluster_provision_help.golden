@@ -1,7 +1,20 @@
-Provision a new Kubernetes cluster (requires cloud provider credentials)
+Creates a new Kubernetes cluster. The default provider is kind, a local
+cluster that needs the kind CLI and a running container engine, not cloud
+credentials. kind makes the new cluster your current context.
+
+--provider eks uses eksctl and your AWS credentials and creates billable
+resources. gke and aks are not implemented yet: with --dry-run they print the
+command to run yourself.
+
+Preview first with --dry-run. Next: 'mcp-runtime cluster doctor'.
 
 Usage:
   mcp-runtime cluster provision [flags]
+
+Examples:
+  mcp-runtime cluster provision --dry-run
+  mcp-runtime cluster provision --nodes 1 --name <cluster-name>
+  mcp-runtime cluster provision --provider eks --region us-west-1 --dry-run
 
 Flags:
       --dry-run           Print the cluster config and command that would run without creating any cluster

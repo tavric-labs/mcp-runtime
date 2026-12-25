@@ -1,4 +1,4 @@
-Manage the bundled MCP Auth identity connector
+Manage the identity provider connector of the installed MCP Auth server. Needs cluster admin access.
 
 Usage:
   mcp-runtime cluster mcp-auth connector [command]

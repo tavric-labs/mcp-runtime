@@ -1,11 +1,11 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AgentsPanel } from "./AgentsPanel";
 import { AppProviders } from "../../providers/AppProviders";
 
-function setup(options: { role?: "admin" | "user"; teamRole?: "owner" | "member"; accessNamespace?: string; initialTeam?: string; secondTeam?: boolean } = {}) {
+function setup(options: { role?: "admin" | "user"; teamRole?: "owner" | "member"; accessNamespace?: string; grants?: unknown[]; initialTeam?: string; secondTeam?: boolean } = {}) {
   let status = "active";
   const agent = () => ({ id: "agt_01arz3ndektsv4rrffq69g5fav", team_id: "team-acme", team_slug: "acme", name: "Ops Agent", status });
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -16,7 +16,7 @@ function setup(options: { role?: "admin" | "user"; teamRole?: "owner" | "member"
     }
     if (url.endsWith("/runtime/agents/agt_01arz3ndektsv4rrffq69g5fav") && (!init?.method || init.method === "GET")) {
       const namespace = options.accessNamespace;
-      return { ok: true, status: 200, json: async () => ({ agent: agent(), grants: namespace ? [{ name: "agent-grant", namespace, disabled: false }] : [], sessions: namespace ? [{ name: "agent-session", namespace, revoked: false }] : [], can_manage: options.role !== "user" || options.teamRole === "owner" }) } as unknown as Response;
+      return { ok: true, status: 200, json: async () => ({ agent: agent(), grants: options.grants ? options.grants : namespace ? [{ name: "agent-grant", namespace, disabled: false }] : [], sessions: namespace ? [{ name: "agent-session", namespace, revoked: false }] : [], can_manage: options.role !== "user" || options.teamRole === "owner" }) } as unknown as Response;
     }
     if (url.includes("/runtime/namespaces")) return { ok: true, status: 200, json: async () => ({ namespaces: [] }) } as unknown as Response;
     if (url.includes("/runtime/servers")) return { ok: true, status: 200, json: async () => ({ servers: [] }) } as unknown as Response;
@@ -63,7 +63,7 @@ describe("AgentsPanel", () => {
     await user.click(screen.getByTestId("agent-deactivate"));
     await user.click(screen.getByTestId("agent-confirm-yes"));
     expect(await screen.findByTestId("agent-reactivate")).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByText("inactive")).toBeInTheDocument());
+    await waitFor(() => expect(within(screen.getByTestId("agents-table")).getByText("Inactive")).toBeInTheDocument());
   });
 
   it("shows a member only scoped read actions and no grant controls", async () => {
@@ -117,5 +117,22 @@ describe("AgentsPanel", () => {
     await user.click(screen.getByTestId("agent-create-submit"));
     await screen.findByTestId("agent-action-notice");
     expect(screen.getByTestId("agent-team-select")).toHaveValue("beta");
+  });
+
+  it("fills the connect commands from the single usable grant and explains the client step", async () => {
+    const user = userEvent.setup();
+    setup({ grants: [
+      { name: "g1", namespace: "mcp-team-acme", serverRef: { name: "demo" }, disabled: false },
+      { name: "old", namespace: "mcp-team-acme", serverRef: { name: "stale" }, disabled: false, expiresAt: "2000-01-01T00:00:00Z" },
+    ] });
+    await user.click(await screen.findByTestId("agent-open"));
+    expect(await screen.findByText("Expired")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Connect" }));
+    expect(screen.getByText(`mcp-runtime auth login --api-url ${window.location.origin}`)).toBeInTheDocument();
+    expect(screen.getByText(/--server demo --namespace mcp-team-acme --agent agt_/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Point your MCP client at the adapter" })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Access & sessions" }));
+    await user.click(screen.getAllByRole("button", { name: "Disable" })[0]!);
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("loses access to demo unless another grant allows it");
   });
 });

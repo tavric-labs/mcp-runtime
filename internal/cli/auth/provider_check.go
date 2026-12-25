@@ -68,6 +68,9 @@ func newProviderCheckCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "provider-check",
 		Short: "Check an OIDC provider before mcp-auth setup",
+		Long: `Read an OpenID Connect (OIDC) provider's discovery document and check that mcp-auth
+can use it. Run this before setting up mcp-auth. No platform login is needed.`,
+		Example: `  mcp-runtime auth provider-check --issuer-url https://idp.example.com`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			issuer = strings.TrimSpace(issuer)
 			if issuer == "" {

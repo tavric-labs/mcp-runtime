@@ -88,6 +88,26 @@ function InventoryGroup({ title, items, selectedInventory }: { title: string; it
   );
 }
 
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+function decisionLabel(decision: string | undefined): string {
+  if (decision === "allow") return "Allowed";
+  if (decision === "deny") return "Denied";
+  return decision || "Not reported";
+}
+
+// A failed read says nothing about the data, and offers the retry in place.
+function LoadFailure({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <p className="section-note">
+      {message} This does not mean there is no data.{" "}
+      <Button variant="ghost" size="sm" onClick={onRetry}>Try again</Button>
+    </p>
+  );
+}
+
 export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool, selectedInventory }: ServerDetailProps) {
   const [configTab, setConfigTab] = useState<"claude" | "cursor" | "vscode" | "raw">("claude");
   const ready = isServerReady(server);
@@ -168,7 +188,7 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
       claude: { label: "Claude Desktop", hint: "~/Library/Application Support/Claude/claude_desktop_config.json", value: JSON.stringify(clientConnectSnippet(server, "mcpServers"), null, 2) },
       cursor: { label: "Cursor", hint: "~/.cursor/mcp.json or .cursor/mcp.json", value: JSON.stringify(clientConnectSnippet(server, "mcpServers"), null, 2) },
       vscode: { label: "VS Code", hint: ".vscode/mcp.json", value: JSON.stringify(clientConnectSnippet(server, "servers"), null, 2) },
-      raw: { label: "Raw JSON", hint: "The server-provided access configuration", value: JSON.stringify(server.access_json || {}, null, 2) },
+      raw: { label: "Raw JSON", hint: "", value: JSON.stringify(server.access_json || {}, null, 2) },
     };
   }, [server]);
 
@@ -200,152 +220,15 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
         </p>
       </div>
 
-      {connectConfig && installLinks.length > 0 ? (
-        <section aria-label="Install in an MCP client" data-testid="server-detail-install">
-          <p className="detail-label">Install in your client</p>
-          <div className="inline-actions client-install-actions">
-            {installLinks.map((link) => (
-              <ButtonLink
-                key={link.id}
-                href={link.href}
-                size="sm"
-                data-testid={`server-install-${link.id}`}
-                target={link.href.startsWith("https:") ? "_blank" : undefined}
-                rel={link.href.startsWith("https:") ? "noopener noreferrer" : undefined}
-              >
-                {link.label}
-              </ButtonLink>
-            ))}
-          </div>
-          <p className="section-note">Review the setup in your client. Claude Code and Codex open a setup prompt; send it when you are ready. You can also copy the configuration below.</p>
-        </section>
-      ) : null}
-
-      {connectConfig ? (
-        <div>
-          <div className="section-head">
-            <p className="detail-label">Connect from an MCP client</p>
-            <CopyButton
-              value={connectConfig}
-              label={`Copy the MCP client config for ${server.name}`}
-              testId="server-detail-copy-config"
-            />
-          </div>
-          <div className="detail-tabs" role="tablist" aria-label="MCP client configuration">
-            {(Object.keys(configTabs) as Array<keyof typeof configTabs>).map((key) => (
-              <button key={key} type="button" role="tab" aria-selected={configTab === key} className={configTab === key ? "detail-tab is-active" : "detail-tab"} onClick={() => setConfigTab(key)}>
-                {configTabs[key].label}
-              </button>
-            ))}
-          </div>
-          <p className="section-note" style={{ marginBottom: "var(--space-2)" }}>
-            Paste this into {configTabs[configTab].hint}.
-          </p>
-          <code className="code-block" data-testid="server-detail-config">
-            {configTabs[configTab].value}
-          </code>
-        </div>
-      ) : (
-        <p className="section-note" data-testid="server-detail-no-config">
-          The runtime did not resolve a public connect endpoint for this server, so there is no client
-          config to copy.
-        </p>
-      )}
-
-      <dl className="detail-rows">
-        <div>
-          <dt>Replicas ready</dt>
-          <dd className="num">{server.ready || "—"}</dd>
-        </div>
-        <div>
-          <dt>Status</dt>
-          <dd>{server.status || "Unknown"}</dd>
-        </div>
-        {formatAge(server.age) ? (
-          <div>
-            <dt>Age</dt>
-            <dd title={formatAbsolute(server.age)}>{formatAge(server.age)}</dd>
-          </div>
-        ) : null}
-        {server.image ? (
-          <div>
-            <dt>Image</dt>
-            <dd>
-              <span className="copy-row">
-                <span className="copy-value" title={server.image}>
-                  {server.image}
-                </span>
-                <CopyButton value={server.image} label={`Copy the image reference for ${server.name}`} />
-              </span>
-            </dd>
-          </div>
-        ) : null}
-        {server.endpoint ? (
-          <div>
-            <dt>Endpoint</dt>
-            <dd>
-              <span className="copy-row">
-                <span className="copy-value" title={server.endpoint}>
-                  {server.endpoint}
-                </span>
-                <CopyButton
-                  value={server.endpoint}
-                  label={`Copy the endpoint for ${server.name}`}
-                  testId="server-detail-copy-endpoint"
-                />
-              </span>
-            </dd>
-          </div>
-        ) : null}
-        {prompts.length || resources.length || tasks.length ? (
-          <div>
-            <dt>Also serves</dt>
-            <dd>
-              {[
-                prompts.length ? `${prompts.length} prompts` : "",
-                resources.length ? `${resources.length} resources` : "",
-                tasks.length ? `${tasks.length} tasks` : "",
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </dd>
-          </div>
-        ) : null}
-        {server.uid ? (
-          <div>
-            <dt>UID</dt>
-            <dd className="cell-code">{server.uid}</dd>
-          </div>
-        ) : null}
-      </dl>
-
-      <section className="protocol-inventory" data-testid="server-detail-runtime-status">
-        <div className="section-head">
-          <p className="detail-label">Runtime status</p>
-          <span className="section-note">Operator state and recent runtime observations</span>
-        </div>
-        {runtimeStatusQuery.error ? <p className="section-note">Some runtime details are unavailable.</p> : null}
-        <dl className="detail-rows">
-          <div><dt>Transport</dt><dd>{runtimeStatus?.transport || "Unknown"}</dd></div>
-          <div><dt>Connection</dt><dd>{runtimeStatus?.connectionState || server.status || "Unknown"}</dd></div>
-          <div><dt>Authentication source</dt><dd>{runtimeStatus?.authSource || auth.label || "Unknown"}</dd></div>
-          {runtimeStatus?.lastProbeTime ? <div><dt>Last inventory probe</dt><dd>{new Date(runtimeStatus.lastProbeTime).toLocaleString()}</dd></div> : null}
-          {runtimeStatus?.lastError ? <div><dt>Last error</dt><dd title={runtimeStatus.lastError.reason}>{runtimeStatus.lastError.message} · {new Date(runtimeStatus.lastError.observedAt).toLocaleString()}</dd></div> : null}
-          {runtimeStatus?.lastSession ? <div><dt>Last session</dt><dd title={runtimeStatus.lastSession.namespace || undefined}>{runtimeStatus.lastSession.id}{runtimeStatus.lastSession.toolName ? ` · ${runtimeStatus.lastSession.toolName}` : ""} · {new Date(runtimeStatus.lastSession.usedAt).toLocaleString()}</dd></div> : null}
-          {!runtimeStatus?.lastSession && runtimeStatus?.lastSessionState === "none" ? <div><dt>Last session</dt><dd>No session-backed call was recorded.</dd></div> : null}
-          {!runtimeStatus?.lastSession && runtimeStatus?.lastSessionState === "unavailable" ? <div><dt>Last session</dt><dd>Activity access or analytics is unavailable.</dd></div> : null}
-        </dl>
-      </section>
-
       <div>
         <div className="section-head">
           <p className="detail-label">Tools ({toolRows.length})</p>
           <Button variant="ghost" size="sm" onClick={onShowTools} data-testid="server-detail-show-tools">
-            Filter catalog to this server
+            Show in the Tools table
           </Button>
         </div>
         {toolRows.length === 0 ? (
-          <p className="section-note">This server publishes no tools in the current catalog read.</p>
+          <p className="section-note">No tools are listed for this server.</p>
         ) : (
           <div className="tool-scroll-list" data-testid="server-detail-tools" tabIndex={0}>
             {toolRows.map((tool) => {
@@ -355,7 +238,7 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
                     {tool.name}
                     {tool.risk ? (
                       <StatusBadge tone={riskTone(tool.risk)} dot={false}>
-                        {tool.risk}
+                        {`risk: ${tool.risk}`}
                       </StatusBadge>
                     ) : null}
                     {tool.trust ? (
@@ -392,6 +275,81 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
         )}
       </div>
 
+      {connectConfig && server.gatewayEnabled ? (
+        <p className="section-note" data-testid="server-detail-session-note">
+          If this server requires an agent session, direct connections are denied. Connect through an agent
+          instead: <a className="link-button" href="#/agents">open Agents</a>, select an agent, then Connect.
+        </p>
+      ) : null}
+
+      {connectConfig && installLinks.length > 0 ? (
+        <section aria-label="Install in an MCP client" data-testid="server-detail-install">
+          <p className="detail-label">Option 1: one-click install</p>
+          <div className="inline-actions client-install-actions">
+            {installLinks.map((link) => (
+              <ButtonLink
+                key={link.id}
+                href={link.href}
+                size="sm"
+                data-testid={`server-install-${link.id}`}
+                target={link.href.startsWith("https:") ? "_blank" : undefined}
+                rel={link.href.startsWith("https:") ? "noopener noreferrer" : undefined}
+              >
+                {link.label}
+              </ButtonLink>
+            ))}
+          </div>
+          <p className="section-note">Review the setup in your client. Claude Code and Codex open a setup prompt; send it when you are ready. You can also add the config by hand.</p>
+        </section>
+      ) : null}
+
+      {connectConfig ? (
+        <div>
+          <div className="section-head">
+            <p className="detail-label">
+              {installLinks.length > 0 ? "Option 2: add the config by hand" : "Add the config by hand"}
+            </p>
+            <span className="inline-actions">
+              <span className="section-note" aria-hidden="true">Copy raw JSON</span>
+              <CopyButton
+                value={connectConfig}
+                label={`Copy raw JSON for ${server.name}`}
+                testId="server-detail-copy-config"
+              />
+            </span>
+          </div>
+          <div className="detail-tabs" role="tablist" aria-label="MCP client configuration">
+            {(Object.keys(configTabs) as Array<keyof typeof configTabs>).map((key) => (
+              <button key={key} type="button" role="tab" aria-selected={configTab === key} className={configTab === key ? "detail-tab is-active" : "detail-tab"} onClick={() => setConfigTab(key)}>
+                {configTabs[key].label}
+              </button>
+            ))}
+          </div>
+          <p className="section-note" style={{ marginBottom: "var(--space-2)" }}>
+            {configTab === "raw"
+              ? "The configuration exactly as the platform publishes it."
+              : `Paste this into ${configTabs[configTab].hint}.`}
+          </p>
+          <code className="code-block" data-testid="server-detail-config">
+            {configTabs[configTab].value}
+          </code>
+          <p className="section-note">To use the format shown for this client, select the text above and copy it.</p>
+          <p className="section-note">
+            Same from the CLI:{" "}
+            <code>
+              mcp-runtime server connect-config {server.name} --namespace {server.namespace} --client{" "}
+              {configTab === "raw" ? "json" : configTab}
+            </code>
+            . Sign in with <code>mcp-runtime auth login</code> first.
+          </p>
+        </div>
+      ) : (
+        <p className="section-note" data-testid="server-detail-no-config">
+          The runtime did not resolve a public connect endpoint for this server, so there is no client
+          config to copy.
+        </p>
+      )}
+
       {prompts.length || resources.length || tasks.length ? (
         <section className="protocol-inventory" data-testid="server-detail-inventory">
           <div className="section-head">
@@ -418,10 +376,98 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
         </section>
       ) : null}
 
+      <section className="protocol-inventory" data-testid="server-detail-runtime-status">
+        <div className="section-head">
+          <p className="detail-label">Runtime status</p>
+          <span className="section-note">What the platform last saw</span>
+        </div>
+        {runtimeStatusQuery.error ? <LoadFailure message="Could not load some runtime details." onRetry={() => void runtimeStatusQuery.refetch()} /> : null}
+        <dl className="detail-rows">
+          <div><dt>Transport</dt><dd>{runtimeStatus?.transport || "Not reported"}</dd></div>
+          <div><dt>Connection</dt><dd>{runtimeStatus?.connectionState || server.status || "Not reported"}</dd></div>
+          <div><dt>Authentication source</dt><dd>{runtimeStatus?.authSource || auth.label || "Not reported"}</dd></div>
+          {runtimeStatus?.lastProbeTime ? <div><dt>Last inventory probe</dt><dd>{new Date(runtimeStatus.lastProbeTime).toLocaleString()}</dd></div> : null}
+          {runtimeStatus?.lastError ? <div><dt>Last error</dt><dd title={runtimeStatus.lastError.reason}>{runtimeStatus.lastError.message} · {new Date(runtimeStatus.lastError.observedAt).toLocaleString()}</dd></div> : null}
+          {runtimeStatus?.lastSession ? <div><dt>Last session</dt><dd title={runtimeStatus.lastSession.namespace || undefined}>{runtimeStatus.lastSession.id}{runtimeStatus.lastSession.toolName ? ` · ${runtimeStatus.lastSession.toolName}` : ""} · {new Date(runtimeStatus.lastSession.usedAt).toLocaleString()}</dd></div> : null}
+          {!runtimeStatus?.lastSession && runtimeStatus?.lastSessionState === "none" ? <div><dt>Last session</dt><dd>No session-backed call was recorded.</dd></div> : null}
+          {!runtimeStatus?.lastSession && runtimeStatus?.lastSessionState === "unavailable" ? <div><dt>Last session</dt><dd>Could not read session activity, or you do not have access to it.</dd></div> : null}
+        </dl>
+      </section>
+
+      <div>
+        <p className="detail-label">Technical details</p>
+        <dl className="detail-rows">
+          <div>
+            <dt>Replicas ready</dt>
+            <dd className="num">{server.ready || "—"}</dd>
+          </div>
+          <div>
+            <dt>Status</dt>
+            <dd>{server.status || "Not reported"}</dd>
+          </div>
+          {formatAge(server.age) ? (
+            <div>
+              <dt>Age</dt>
+              <dd title={formatAbsolute(server.age)}>{formatAge(server.age)}</dd>
+            </div>
+          ) : null}
+          {server.image ? (
+            <div>
+              <dt>Image</dt>
+              <dd>
+                <span className="copy-row">
+                  <span className="copy-value" title={server.image}>
+                    {server.image}
+                  </span>
+                  <CopyButton value={server.image} label={`Copy the image reference for ${server.name}`} />
+                </span>
+              </dd>
+            </div>
+          ) : null}
+          {server.endpoint ? (
+            <div>
+              <dt>Endpoint</dt>
+              <dd>
+                <span className="copy-row">
+                  <span className="copy-value" title={server.endpoint}>
+                    {server.endpoint}
+                  </span>
+                  <CopyButton
+                    value={server.endpoint}
+                    label={`Copy the endpoint for ${server.name}`}
+                    testId="server-detail-copy-endpoint"
+                  />
+                </span>
+              </dd>
+            </div>
+          ) : null}
+          {prompts.length || resources.length || tasks.length ? (
+            <div>
+              <dt>Also serves</dt>
+              <dd>
+                {[
+                  prompts.length ? plural(prompts.length, "prompt") : "",
+                  resources.length ? plural(resources.length, "resource") : "",
+                  tasks.length ? plural(tasks.length, "task") : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </dd>
+            </div>
+          ) : null}
+          {server.uid ? (
+            <div>
+              <dt>UID</dt>
+              <dd className="cell-code">{server.uid}</dd>
+            </div>
+          ) : null}
+        </dl>
+      </div>
+
       {server.observability ? (
         <section className="protocol-inventory" data-testid="server-detail-observability">
           <div className="section-head">
-            <p className="detail-label">Server observability</p>
+            <p className="detail-label">Metrics and logs</p>
             <span className="section-note">Scoped to {server.namespace}/{server.name}</span>
           </div>
           <div className="inline-actions" aria-label="Server metrics">
@@ -436,14 +482,14 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
           </div>
           <div data-testid="server-detail-metric-summary" aria-label="Server metrics summary">
             {metricsQuery.isPending ? <p className="section-note">Loading one-hour metrics…</p> : null}
-            {metricsQuery.error ? <p className="section-note">Server metrics are unavailable.</p> : null}
+            {metricsQuery.error ? <LoadFailure message="Could not load server metrics." onRetry={() => void metricsQuery.refetch()} /> : null}
             {metricsQuery.data ? (
               <>
                 <dl className="detail-rows">
-                  <div><dt>tools/call rate</dt><dd>{metricsQuery.data.tools_call_rate_per_second == null ? "No data" : `${metricsQuery.data.tools_call_rate_per_second.toFixed(2)} / sec`}</dd></div>
-                  <div><dt>tools/call p95</dt><dd>{metricsQuery.data.tools_call_p95_seconds == null ? "No data" : `${(metricsQuery.data.tools_call_p95_seconds * 1000).toFixed(0)} ms`}</dd></div>
-                  <div><dt>Upstream HTTP 5xx rate</dt><dd>{metricsQuery.data.upstream_5xx_rate_per_second == null ? "No data" : `${metricsQuery.data.upstream_5xx_rate_per_second.toFixed(3)} / sec`}</dd></div>
-                  <div><dt>Policy denies</dt><dd>{metricsQuery.data.policy_deny_count == null ? "No data" : Math.round(metricsQuery.data.policy_deny_count)}</dd></div>
+                  <div><dt>Tool call rate</dt><dd>{metricsQuery.data.tools_call_rate_per_second == null ? "No data" : `${metricsQuery.data.tools_call_rate_per_second.toFixed(2)} / sec`}</dd></div>
+                  <div><dt title="95th percentile latency">Tool call latency (p95)</dt><dd>{metricsQuery.data.tools_call_p95_seconds == null ? "No data" : `${(metricsQuery.data.tools_call_p95_seconds * 1000).toFixed(0)} ms`}</dd></div>
+                  <div><dt title="Server errors per second">Server error rate (5xx)</dt><dd>{metricsQuery.data.upstream_5xx_rate_per_second == null ? "No data" : `${metricsQuery.data.upstream_5xx_rate_per_second.toFixed(3)} / sec`}</dd></div>
+                  <div><dt>Calls denied by policy</dt><dd>{metricsQuery.data.policy_deny_count == null ? "No data" : Math.round(metricsQuery.data.policy_deny_count)}</dd></div>
                   <div><dt>Slowest tool p95</dt><dd>{metricsQuery.data.slowest_tool || "Not enough calls"}</dd></div>
                 </dl>
                 <p className="section-note">Window: last {metricsQuery.data.window}. The slowest tool is shown after at least five calls.</p>
@@ -456,7 +502,7 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
               <span className="section-note">Last hour · up to 100 lines</span>
             </div>
             {logsQuery.isPending ? <p className="section-note">Loading server logs…</p> : null}
-            {logsQuery.error ? <p className="section-note">Server logs are unavailable.</p> : null}
+            {logsQuery.error ? <LoadFailure message="Could not load server logs." onRetry={() => void logsQuery.refetch()} /> : null}
             {!logsQuery.isPending && !logsQuery.error && (logsQuery.data || []).length === 0 ? <p className="section-note">No recent server logs.</p> : null}
             {(logsQuery.data || []).length > 0 ? (
               <div className="event-list" data-testid="server-detail-logs" role="log" aria-label={`Recent logs for ${server.name}`}>
@@ -478,14 +524,14 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
           <span className="section-note">Last 20 events</span>
         </div>
         {eventsQuery.isPending ? <p className="section-note">Loading activity…</p> : null}
-        {eventsQuery.error ? <p className="section-note">Activity is unavailable for this server.</p> : null}
+        {eventsQuery.error ? <LoadFailure message="Could not load activity for this server." onRetry={() => void eventsQuery.refetch()} /> : null}
         {!eventsQuery.isPending && !eventsQuery.error && (eventsQuery.data || []).length === 0 ? <p className="section-note">No recent activity recorded.</p> : null}
         {(eventsQuery.data || []).length > 0 ? (
           <div className="event-list" data-testid="server-detail-events">
             {(eventsQuery.data || []).map((event, index) => (
               <div className="event-row" key={`${event.timestamp || "event"}-${index}`}>
                 <span>{event.tool_name || event.event_type || "Gateway event"}</span>
-                <StatusBadge tone={event.decision === "deny" ? "warning" : "ready"}>{event.decision || "unknown"}</StatusBadge>
+                <StatusBadge tone={event.decision === "deny" ? "warning" : "ready"}>{decisionLabel(event.decision)}</StatusBadge>
                 <time dateTime={event.timestamp}>{event.timestamp ? new Date(event.timestamp).toLocaleString() : "—"}</time>
               </div>
             ))}

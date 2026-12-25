@@ -1,12 +1,12 @@
-Show the existing one-hour gateway metrics summary and authorized Grafana/Prometheus links through the platform API. Direct Kubernetes mode is not supported.
+Show the last hour of gateway metrics for a server, with the Grafana and Prometheus links you are allowed to open. Requires mcp-runtime auth login. --use-kube is not supported.
 
 Usage:
-  mcp-runtime server metrics [name] [flags]
+  mcp-runtime server metrics <name> [flags]
 
 Flags:
   -h, --help               help for metrics
       --links-only         Print authorized observability links without metric values
-      --namespace string   Namespace (default "mcp-servers-org")
+      --namespace string   Namespace (team servers: mcp-team-<slug>; see server list) (default "mcp-servers-org")
       --output string      Output format: text or json (default "text")
 
 Global Flags:

@@ -1,4 +1,4 @@
-Check the status of the container registry
+Show whether the registry is running, with its replicas and address. Needs admin cluster access through the current kube context.
 
 Usage:
   mcp-runtime registry status [flags]

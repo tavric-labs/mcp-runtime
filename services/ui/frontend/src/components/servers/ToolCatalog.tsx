@@ -26,6 +26,7 @@ const DRIFT_OPTIONS = [
 type ToolCatalogProps = {
   tools: ToolRow[];
   scopedCount: number;
+  serversFiltered?: boolean;
   filters: ToolFilters;
   scopedServerName: string;
   selectedToolKey: string;
@@ -37,6 +38,7 @@ type ToolCatalogProps = {
 export function ToolCatalog({
   tools,
   scopedCount,
+  serversFiltered,
   filters,
   scopedServerName,
   selectedToolKey,
@@ -83,10 +85,12 @@ export function ToolCatalog({
         <h2 className="section-title" id="tool-catalog-title">
           Tools
         </h2>
-        <p className="section-note">
-          Governance metadata is declared by each server and evaluated by the gateway.
-        </p>
       </div>
+      <p className="section-note">
+        Select a tool name for details. Trust: the level a session needs to call the tool. Side effect:
+        read, write or destructive. Drift: declared = expected; missing = declared but not reported
+        live; ungoverned = served but never declared.
+      </p>
 
       <FilterBar label="Filter tools">
         <TextField
@@ -128,7 +132,11 @@ export function ToolCatalog({
         sortTestIdPrefix="tool-sort"
         selectedKey={selectedToolKey}
         emptyMessage={
-          scopedCount === 0 ? "No tools are published in this scope." : "No tools match these filters."
+          scopedCount > 0
+            ? "No tools match these filters."
+            : serversFiltered
+              ? "No tools because no server matches the filters above."
+              : "No tools are published in this scope."
         }
         pageSize={25}
       />

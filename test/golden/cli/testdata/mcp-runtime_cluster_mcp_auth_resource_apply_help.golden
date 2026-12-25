@@ -1,7 +1,10 @@
-Add or update one resource's login, client and connector
+Changes the cluster: writes one resource's wiring into the installed MCP Auth. Run with --dry-run first, then with --yes.
 
 Usage:
   mcp-runtime cluster mcp-auth resource apply [flags]
+
+Examples:
+  mcp-runtime cluster mcp-auth resource apply --file resource.yaml --kubeconfig <path> --context <context> --dry-run
 
 Flags:
       --context string      Explicit Kubernetes context

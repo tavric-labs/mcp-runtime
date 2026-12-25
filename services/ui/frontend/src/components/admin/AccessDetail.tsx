@@ -1,17 +1,16 @@
 import { useMemo } from "react";
 
 import type { AccessSelection } from "./AccessControlPanel";
-import { sessionState } from "./AccessControlPanel";
+import { expiryText, grantStatus, sessionState, SubjectList } from "./AccessControlPanel";
 import { StatusBadge, decisionTone } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { DataTable, buildColumns } from "../../ui/DataTable";
 import { PageHeader } from "../../ui/PageHeader";
 import { ErrorState, LoadingState } from "../../ui/States";
-import { expiryState, formatAbsolute, formatTimestamp } from "../../lib/format";
+import { formatAbsolute, formatTimestamp } from "../../lib/format";
 import { ForbiddenError } from "../../api/client";
 import { useAccessActivity } from "../../hooks/useAdminData";
-import { subjectLabel } from "../../api/types";
-import type { GatewayEvent, SessionSummary } from "../../api/types";
+import type { GatewayEvent, GrantSummary, SessionSummary } from "../../api/types";
 import { AuthorizingGrant, revocationLabel } from "../access/accessLinks";
 
 type AccessDetailProps = {
@@ -21,6 +20,35 @@ type AccessDetailProps = {
 };
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+const DECISION_LABELS: Record<string, string> = {
+  allow: "Allowed",
+  deny: "Denied",
+  would_deny: "Would be denied (monitor mode)",
+};
+
+// Plain wording for the reason codes emitted by pkg/policy and the gateway. The
+// code itself stays on screen; unknown codes are shown without a gloss.
+const REASON_GLOSSES: Record<string, string> = {
+  allowed: "Passed the policy checks",
+  authentication_failed: "The caller could not be authenticated",
+  missing_identity: "No human, agent or team identity was presented",
+  missing_session: "The server requires a session and none was presented",
+  session_not_found: "No matching session was found",
+  session_revoked: "The session was revoked",
+  session_expired: "The session has expired",
+  no_matching_grant: "No grant covers this identity",
+  grant_expired: "Every matching grant has expired",
+  grant_without_trust: "The grant sets no maximum trust",
+  tool_not_granted: "No active grant allows this tool",
+  tool_denied: "A grant rule denies this tool",
+  trust_too_low: "The tool needs more trust than the grant and session allow",
+  side_effect_not_allowed: "The grant does not allow this side effect",
+  tool_side_effect_unknown: "The server does not declare this tool's side effect",
+  primitive_not_granted: "No grant allows this resource, prompt or skill",
+  primitive_denied: "A grant rule denies this resource, prompt or skill",
+  policy_unavailable: "The gateway could not load its access policy",
+};
 
 function eventToolName(event: GatewayEvent): string {
   const payload = event.payload || {};
@@ -88,20 +116,26 @@ export function AccessDetail({ selection, onBack, sectionLabel }: AccessDetailPr
           header: "Decision",
           sortValue: (event) => event.decision || "",
           cell: (event) => (
-            <StatusBadge tone={decisionTone(event.decision)}>{event.decision || "unknown"}</StatusBadge>
+            <StatusBadge tone={decisionTone(event.decision)}>{DECISION_LABELS[event.decision || ""] || event.decision || "unknown"}</StatusBadge>
           ),
         },
         {
           id: "reason",
           header: "Reason",
-          cell: (event) => <span className="wrap-anywhere">{(event.payload?.reason as string) || "—"}</span>,
+          cell: (event) => {
+            const reason = (event.payload?.reason as string) || "";
+            const gloss = REASON_GLOSSES[reason];
+            return <><span className="wrap-anywhere">{reason || "—"}</span>{gloss ? <span className="cell-detail">{gloss}</span> : null}</>;
+          },
         },
       ]),
     []
   );
 
   const session = !isGrant ? item as SessionSummary : null;
-  const grant = isGrant ? (item as { disabled: boolean; mode?: string; maxTrust?: string; allowedSideEffects?: string[] }) : null;
+  const grant = isGrant ? item as GrantSummary : null;
+  const status = grant ? grantStatus(grant) : sessionState(item as SessionSummary);
+  const expiresAt = (grant ?? session)?.expiresAt;
 
   return (
     <div data-testid="access-detail">
@@ -113,75 +147,57 @@ export function AccessDetail({ selection, onBack, sectionLabel }: AccessDetailPr
         ]}
         description={
           <span className="cell-code" data-testid="access-detail-kicker">
-            {item.namespace} / {isGrant ? "MCPAccessGrant" : "MCPAgentSession"}
+            {item.namespace} · {isGrant ? "Access grant" : "Agent session"}
           </span>
         }
         actions={
           <Button variant="secondary" icon="chevronLeft" onClick={onBack} data-testid="access-detail-back">
-            Back to access control
+            Back to Access control
           </Button>
         }
       />
 
       <dl className="detail-grid" style={{ marginBottom: "var(--space-6)" }}>
-        {isGrant ? <div><dt>Policy mode</dt><dd>{grant?.mode || "enforce"}</dd></div> : null}
+        {isGrant ? <div><dt>Policy mode</dt><dd>{grant?.mode === "monitor" ? "Monitor" : "Enforce"}</dd></div> : null}
         <div>
           <dt>Server</dt>
           <dd>{item.serverRef?.name || "—"}</dd>
         </div>
         <div>
           <dt>Subject</dt>
-          <dd>{subjectLabel(item.subject)}</dd>
+          <dd><SubjectList subject={item.subject} /></dd>
         </div>
         <div>
-          <dt>{isGrant ? "Trust ceiling" : "Consented trust"}</dt>
+          <dt>{isGrant ? "Maximum trust" : "Consented trust"}</dt>
           <dd>{(isGrant ? grant?.maxTrust : session?.consentedTrust) || "—"}</dd>
         </div>
-        {isGrant ? (
+        {grant ? (
           <div>
             <dt>Allowed side effects</dt>
-            <dd>{(grant?.allowedSideEffects || []).join(", ") || "—"}</dd>
+            <dd>{(grant.allowedSideEffects || []).join(", ") || "—"}</dd>
           </div>
-        ) : (
-          <div>
-            <dt>Expires</dt>
-            <dd title={formatAbsolute(session?.expiresAt)}>
-              {expiryState(session?.expiresAt) === "none"
-                ? "No expiry"
-                : expiryState(session?.expiresAt) === "unparseable"
-                  ? `Unreadable (${session?.expiresAt})`
-                  : formatTimestamp(session?.expiresAt)}
-            </dd>
-          </div>
-        )}
+        ) : null}
+        <div>
+          <dt>Expires</dt>
+          <dd title={formatAbsolute(expiresAt)}>{expiryText(expiresAt)}</dd>
+        </div>
         <div>
           <dt>Status</dt>
-          <dd>
-            {isGrant ? (
-              <StatusBadge tone={grant?.disabled ? "attention" : "ready"}>
-                {grant?.disabled ? "Disabled" : "Active"}
-              </StatusBadge>
-            ) : (
-              (() => {
-                const state = sessionState(item as never);
-                return <StatusBadge tone={state.tone}>{state.label}</StatusBadge>;
-              })()
-            )}
-          </dd>
+          <dd><StatusBadge tone={status.tone}>{status.label}</StatusBadge></dd>
         </div>
       </dl>
-      {session ? <dl className="detail-grid">
-        <div><dt>Authorizing human</dt><dd>{session.subject?.humanID || "Unknown — no human recorded"}</dd></div>
+      {session ? <dl className="detail-grid" style={{ marginBottom: "var(--space-6)" }}>
+        <div><dt>Authorizing human</dt><dd className="wrap-anywhere">{session.subject?.humanID || "Unknown — no human recorded"}</dd></div>
         <div><dt>Authorizing grant</dt><dd><AuthorizingGrant session={session} /></dd></div>
         {session.revoked ? <><div><dt>Revocation cause</dt><dd>{revocationLabel(session)}</dd></div><div><dt>Revoked at</dt><dd>{session.revokedAt ? formatTimestamp(session.revokedAt) : "Unknown"}</dd></div></> : null}
       </dl> : null}
 
       <section className="section">
-        <div className="section-head">
+        <div style={{ marginBottom: "var(--space-3)" }}>
           <h2 className="section-title" id="access-activity-title">
-            {isGrant ? "Decisions in the last 7 days" : "Tool call timeline"}
+            Gateway decisions
           </h2>
-          <p className="section-note">Most recent 1,000 matching gateway decisions in the last 7 days. Counts describe loaded events; older or undelivered events are not included.</p>
+          <p className="section-note">Up to 1,000 matching decisions from the last 7 days. Older or undelivered events are not counted.</p>
         </div>
 
         {activityQuery.isPending ? (
@@ -191,19 +207,20 @@ export function AccessDetail({ selection, onBack, sectionLabel }: AccessDetailPr
           />
         ) : activityQuery.error instanceof ForbiddenError ? (
           <ErrorState
-            title="Admin access required."
-            detail="Gateway decision events are restricted to admin accounts on this cluster. The grant or session itself is shown above."
+            title="You do not have permission to view gateway decisions."
+            detail="Ask a platform administrator. The grant or session itself is shown above."
             testId="access-activity-forbidden"
           />
         ) : activityQuery.error ? (
           <ErrorState
-            title={isGrant ? "Activity is unavailable." : "Timeline is unavailable."}
-            detail="Gateway decision events come from the analytics service, which is not answering on this cluster. This is not the same as no activity."
+            title="Could not load activity."
+            detail="This does not mean there was none. Try again. If it keeps failing, ask a platform administrator to check the analytics service."
+            onRetry={() => void activityQuery.refetch()}
             testId="access-activity-error"
           />
         ) : (
           <>
-          <p aria-label="Loaded decision breakdown">{["allow", "deny", "would_deny"].map((decision) => `${decision}: ${rows.filter((row) => row.decision === decision).length}`).join(" · ")}</p>
+          <p aria-label="Loaded decision breakdown">{Object.entries(DECISION_LABELS).map(([decision, label]) => `${label} ${rows.filter((row) => row.decision === decision).length}`).join(" · ")}</p>
           <DataTable
             columns={columns}
             rows={rows}
@@ -211,7 +228,7 @@ export function AccessDetail({ selection, onBack, sectionLabel }: AccessDetailPr
             caption="Gateway decisions recorded against this access record."
             regionLabel="Gateway decisions"
             testId="access-activity-table"
-            emptyMessage={isGrant ? "No recent activity." : "No tool calls recorded."}
+            emptyMessage={isGrant ? "No decisions yet. They appear after an agent calls a tool under this grant." : "No decisions yet. They appear after an agent calls a tool in this session."}
           />
           </>
         )}

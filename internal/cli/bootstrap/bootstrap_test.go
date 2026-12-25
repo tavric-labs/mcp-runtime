@@ -40,3 +40,23 @@ func TestFormatKubectlFailureFallsBackToErrorString(t *testing.T) {
 		t.Fatalf("message = %q", msg)
 	}
 }
+
+func TestFormatKubectlFailureDropsKlogNoise(t *testing.T) {
+	out := []byte("E0101 10:00:00.000000    1 memcache.go:265] \"Unhandled Error\" err=\"couldn't get current server API group list\"\n" +
+		"The connection to the server 127.0.0.1:59146 was refused - did you specify the right host or port?\n")
+	msg := formatKubectlFailure("kubectl cannot reach cluster", out, errors.New("exit status 1"))
+	if strings.Contains(msg, "memcache.go") {
+		t.Fatalf("klog noise kept: %q", msg)
+	}
+	if !strings.Contains(msg, "127.0.0.1:59146") {
+		t.Fatalf("cause lost: %q", msg)
+	}
+}
+
+func TestFormatKubectlFailureKeepsKlogWhenItIsAllThereIs(t *testing.T) {
+	out := []byte("E0101 10:00:00.000000    1 memcache.go:265] \"Unhandled Error\"\n")
+	msg := formatKubectlFailure("kubectl cannot reach cluster", out, errors.New("exit status 1"))
+	if !strings.Contains(msg, "memcache.go") {
+		t.Fatalf("only detail was dropped: %q", msg)
+	}
+}

@@ -131,7 +131,7 @@ for (const role of ["user", ""]) {
     await expect(page.getByTestId("admin-section-overview")).toHaveCount(0);
     expect(requests.filter(item => item.path.startsWith("/admin/") || item.path === "/runtime/components")).toEqual([]);
     await page.goto("/#/agents");
-    if (role) await expect(page.getByRole("heading", { name: "Agent Management" })).toBeVisible();
+    if (role) await expect(page.getByRole("heading", { name: "Agents", exact: true })).toBeVisible();
     else await expect(page.getByTestId("catalog-signed-out")).toBeVisible();
     await expect(page.getByRole("button", { name: "Create agent identity" })).toHaveCount(0);
   });

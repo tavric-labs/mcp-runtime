@@ -1,21 +1,29 @@
-Commands for managing the Kubernetes cluster
+Admin commands that work directly on the Kubernetes cluster with your
+kubeconfig. People who only use the platform do not need them.
+
+Which check to run:
+  cluster doctor       before install: is the cluster ready for setup?
+  cluster diagnostics  after install: is MCP Runtime healthy?
+  cluster status       quick look: connectivity, nodes, MCPServer definition, operator pods
+
+Check the target first with 'kubectl config current-context'.
 
 Usage:
   mcp-runtime cluster [command]
 
 Available Commands:
-  bind          Save the kubeconfig and context used by --use-kube
+  bind          Save the target for direct Kubernetes (--use-kube) commands
   binding       Show the saved --use-kube target
-  cert          Manage cert-manager resources
-  config        Configure cluster settings
+  cert          Manage the registry TLS certificate (admin)
+  config        Install the ingress controller and select a kube context
   diagnostics   Diagnose an installed MCP Runtime cluster
   doctor        Check whether a cluster is ready for MCP Runtime setup
-  identity      Inspect workload adapter identity health
-  init          Initialize cluster configuration
+  identity      Inspect the certificates adapters sign in with (admin)
+  init          Install the MCPServer definition and runtime namespace
   mcp-auth      Manage the installed MCP Auth server's connectors and resources
   operator-rbac Reconcile operator permissions from this release
-  provision     Provision a new cluster
-  status        Check cluster status
+  provision     Create a new cluster (local kind by default)
+  status        Show a quick cluster overview
   unbind        Remove the saved --use-kube target
 
 Flags:

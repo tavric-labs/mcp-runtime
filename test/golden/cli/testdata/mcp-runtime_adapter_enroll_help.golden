@@ -1,15 +1,24 @@
-Issue platform-managed mTLS files for an external adapter
+Create a session and save its client certificate, key and CA bundle on this
+machine, for use with the --tls flags of adapter proxy or your own client.
+You do not need this if adapter proxy is given --server and --agent.
+
+Sign in first: mcp-runtime auth login --api-url <platform-url>
+Next step: the output prints the --tls flags to pass to adapter proxy.
 
 Usage:
   mcp-runtime adapter enroll [flags]
 
+Examples:
+  mcp-runtime adapter enroll --server workspace-demo --namespace mcp-team-acme \
+    --agent agt_01arz3ndektsv4rrffq69g5fav
+
 Flags:
-      --agent string             Agent identifier to associate with the certificate identity (default: $MCP_RUNTIME_ADAPTER_AGENT)
+      --agent string             Agent ID (agt_...; see mcp-runtime agent list <team-slug>) (default: $MCP_RUNTIME_ADAPTER_AGENT)
   -h, --help                     help for enroll
-      --namespace string         Namespace of the target MCPServer; defaults to the principal's primary namespace (default: $MCP_RUNTIME_ADAPTER_NAMESPACE)
+      --namespace string         Namespace of the server; defaults to your primary namespace (default: $MCP_RUNTIME_ADAPTER_NAMESPACE)
       --platform-url string      Platform API base URL; overrides the URL stored by mcp-runtime auth login (default: $MCP_PLATFORM_API_URL)
       --requested-trust string   Explicit session trust request: low, medium, or high; capped by the grant (default: low or $MCP_RUNTIME_ADAPTER_REQUESTED_TRUST)
-      --server string            MCPServer name to enroll a session-bound adapter certificate for (default: $MCP_RUNTIME_ADAPTER_SERVER)
+      --server string            Server name; creates a session and client certificate for it (default: $MCP_RUNTIME_ADAPTER_SERVER)
       --trust-domain string      Optional platform SPIFFE trust domain override; defaults to the domain returned by the platform
 
 Global Flags:

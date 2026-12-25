@@ -714,6 +714,11 @@ fieldset.field > .field-label {
   text-align: left;
   vertical-align: top;
   border-bottom: 1px solid var(--border);
+  /* Words stay whole; long identifiers opt back in below. */
+  overflow-wrap: break-word;
+}
+
+.data-table :is(.wrap-anywhere, .copy-value, code) {
   overflow-wrap: anywhere;
 }
 
@@ -794,6 +799,15 @@ fieldset.field > .field-label {
   text-align: right;
 }
 
+/* Numeric headers sit over their right-aligned figures. */
+.data-table thead th.num .column-sort {
+  justify-content: flex-end;
+}
+
+.data-table thead th.num .th-static {
+  text-align: right;
+}
+
 .cell-detail {
   display: block;
   margin-top: 6px;
@@ -813,7 +827,11 @@ fieldset.field > .field-label {
 .cell-code {
   font-family: var(--font-mono);
   font-size: var(--fs-meta);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+}
+
+.cell-code.wrap-anywhere {
+  white-space: normal;
 }
 
 .table-empty {
@@ -877,11 +895,12 @@ fieldset.field > .field-label {
 
 .detail-rows > div {
   display: grid;
-  grid-template-columns: minmax(110px, 30%) 1fr;
+  grid-template-columns: minmax(110px, 30%) minmax(0, 1fr);
   gap: var(--space-3);
 }
 
 .detail-rows dd {
+  min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -1005,6 +1024,16 @@ fieldset.field > .field-label {
   color: var(--text-secondary);
   overflow-wrap: anywhere;
   max-width: 68ch;
+}
+
+.state-detail code {
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  color: var(--text);
 }
 
 .state-actions {
@@ -1338,7 +1367,7 @@ fieldset.field > .field-label {
 }
 
 .series-grid { stroke: var(--border); stroke-dasharray: 3 4; opacity: 0.6; }
-.series-tick { fill: var(--text-secondary); font-size: 11px; }
+.series-tick { fill: var(--text-secondary); font-size: 12px; }
 .series-axis-label { fill: var(--text-secondary); font-size: 12px; }
 .series-axis { stroke: var(--border-strong); stroke-width: 1; }
 .series-area { fill: var(--accent-soft); }
@@ -1373,4 +1402,32 @@ fieldset.field > .field-label {
   .page-actions { width: 100%; }
   .page-actions > .btn { flex: 1 1 auto; }
   .data-table th, .data-table td { padding-block: 16px; }
+}
+
+/* A link dressed as a button is not underlined. */
+a.btn, a.btn:hover { text-decoration: none; }
+.section-head .inline-actions { align-items: center; gap: var(--space-2); }
+.copy-row > .cell-detail { margin-top: 0; white-space: nowrap; }
+.table-region + .section-note, .pagination + .section-note, .form-grid + .section-note { margin-top: var(--space-3); }
+/* Timestamps and trace actions stay on one line so rows keep one height. */
+[data-testid="traces-table"] tbody tr > :first-child,
+[data-testid="gateway-audit-table"] tbody tr > :first-child { white-space: nowrap; }
+[data-testid="traces-table"] .cell-actions { flex-wrap: nowrap; white-space: nowrap; }
+[data-testid="tool-table"] tbody td:nth-child(2) { white-space: nowrap; }
+/* A name that opens a row is never broken mid-word; the table scrolls instead. */
+.data-table tbody tr > :first-child > .link-button { white-space: nowrap; }
+/* Keeps the screen-reader copy status inside its scrolling table. */
+.copy-row { position: relative; }
+/* A target such as team/server is not squeezed into a few letters per line. */
+[data-testid="traces-table"] tbody tr > :nth-child(4) { min-width: 150px; }
+/* Laptop and 720p projector widths: tighter gutters keep the last column in view. */
+@media (max-width: 1365px) {
+  .data-table th, .data-table td { padding-inline: var(--space-3); }
+  .data-table thead th { padding-inline: 0; }
+  .data-table thead th .th-static, .column-sort { padding-inline: var(--space-3); }
+}
+@media (max-width: 480px) {
+  .tabs { gap: 0; }
+  .tab { padding-inline: 7px; font-size: 13px; }
+  .tab-count { margin-left: 4px; }
 }

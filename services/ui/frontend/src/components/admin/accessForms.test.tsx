@@ -219,7 +219,9 @@ describe("access subject pickers", () => {
     expect(screen.getByRole("option", { name: "Team only" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Agent" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Human and agent" })).toBeInTheDocument();
-    expect(screen.getByText(/Agent choices come from the selected team's active agent directory/)).toBeInTheDocument();
+    expect(screen.queryByText(/Agent choices come from/)).not.toBeInTheDocument();
+    await userEvent.setup().selectOptions(subjectMode, "agent");
+    expect(screen.getByText(/Agent choices come from the selected team's active agents/)).toBeInTheDocument();
   });
 
   it("submits the selected active agent and displays inactive agents as disabled", async () => {

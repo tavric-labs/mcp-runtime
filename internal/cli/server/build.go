@@ -16,9 +16,14 @@ func newBuildImageCmd(logger *zap.Logger) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "image <server-name>",
-		Short: "Build Docker image for an MCP server",
-		Long:  "Build a Docker image from Dockerfile and update metadata file.",
-		Args:  cobra.ExactArgs(1),
+		Short: "Build a server image and record it in .mcp metadata",
+		Long: `Build a Docker image from your Dockerfile and write the image name and tag to
+the .mcp metadata. Needs Docker. Tenant servers also need mcp-runtime auth login.
+
+Next step: server push.`,
+		Example: `  mcp-runtime server build image payments
+  mcp-runtime server build image payments --tag v1.0.0`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return BuildImage(cmd.Context(), logger, args[0], dockerfile, metadataFile, metadataDir, registryURL, tag, platform, contextDir)
 		},

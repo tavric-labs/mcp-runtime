@@ -17,6 +17,14 @@ For API integrations, read the resource and endpoint contract together with
 the authentication and authorization matrix. A valid payload alone does not
 give the caller permission to manage the resource.
 
+## Console and CLI
+
+The console is the web UI; the CLI is `mcp-runtime`. Sign in first. Some actions
+need a team owner or platform administrator, and some exist on one side only.
+[Console and CLI map](ui-and-cli-map.md) lists each task with its console screen,
+CLI command and guide. Every command and flag is listed in
+[CLI Commands](cli-reference.md).
+
 ## Related guides
 
 [Concepts and Architecture](concepts-overview.md) explains why the contracts are

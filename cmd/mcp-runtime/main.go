@@ -36,22 +36,42 @@ func main() {
 
 	initCommands(logger)
 
-	err = rootCmd.Execute()
+	failed, err := rootCmd.ExecuteC()
 	endTrace()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		if hint := errorHint(failed, err); hint != "" {
+			fmt.Fprintln(os.Stderr, hint)
+		}
 		os.Exit(1)
 	}
 }
 
 var rootCmd = &cobra.Command{
 	Use:   "mcp-runtime",
-	Short: "MCP Runtime Management CLI",
-	Long: `MCP Runtime CLI provides commands to manage the MCP platform including:
-- Container registry
-- Kubernetes cluster
-- MCP server deployments
-- Platform configuration`,
+	Short: "Publish, govern and observe MCP servers",
+	Long: `MCP Runtime deploys Model Context Protocol (MCP) servers, controls which
+agents may call which tools, and records tool calls.
+
+Start here:
+  1. Sign in and check the platform
+       mcp-runtime auth login --api-url <platform-url>
+       mcp-runtime status
+  2. Publish a server
+       mcp-runtime server init <server>
+       mcp-runtime server validate
+       mcp-runtime server build image <server>
+       mcp-runtime server push --image <image>:<tag>
+       mcp-runtime server deploy <server> --team <team-slug>
+  3. Let an agent use it
+       mcp-runtime agent create <team-slug> --name <agent-name>
+       mcp-runtime access grant init <grant> --namespace <namespace> --server <server> --agent-id <agent-id> --tool <tool>
+       mcp-runtime access grant apply --file grant.yaml
+  4. Connect an MCP client through the local adapter
+       mcp-runtime adapter proxy --runtime-url <runtime-url> --server <server> --namespace <namespace> --agent <agent-id>
+
+The "Platform administration" commands need admin access to the cluster.
+In the console: Servers, Agents, Access control.`,
 	Version: fmt.Sprintf("%s (commit: %s, built: %s)", version, commit, date),
 	// Keep usage enabled during Cobra validation; command wrappers disable it
 	// after validation passes so runtime errors do not dump command help.

@@ -1,10 +1,10 @@
-Build MCP server images (push via `server push`)
+Build MCP server images. Upload the result with server push.
 
 Usage:
   mcp-runtime server build [command]
 
 Available Commands:
-  image       Build Docker image for an MCP server
+  image       Build a server image and record it in .mcp metadata
 
 Flags:
   -h, --help   help for build

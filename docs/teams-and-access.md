@@ -1,4 +1,6 @@
-# Multi-Team Isolation
+# Teams and Access
+
+<span id="multi-team-isolation"></span>
 
 For approved upstream credentials scoped to a server, tool and current managed
 agent session, see [Scoped credential broker](credential-broker.md). Its CLI
@@ -35,83 +37,10 @@ The source-of-truth data plane is:
   claims, or from the
   session named by a verified adapter certificate.
 
-## Create an agent identity in the console
+## When you need team isolation
 
-Open **Agents** → **Create agent identity**. Choose the owning team, enter a
-name (1–64 characters), and select **Create agent**. This action is available
-from **All teams** as well as a team-filtered directory. Platform administrators
-can choose any team; team owners can choose only teams they own. Members have
-read access. If no team exists, administrators must create one in **Teams** first.
-
-The platform generates the immutable agent ID. Open the created agent to grant
-access and follow its client connection steps. Creating an identity does not
-issue a session or grant access automatically.
-
-## Inspect an agent's ownership and activity
-
-Open **Agents** and select an agent. The detail view shows its owning team,
-creator's recorded user ID, creation/update times, applicable grants and visible
-sessions. The creator is historical attribution; the owning team controls the
-agent. Session rows identify the delegating human and authorizing grant, with
-expiry and revocation state. Counts cover only sessions visible to your account.
-
-The **Access & sessions**, **Connect**, **Activity**, and **Certificates** tabs
-separate management from history. Tabs support arrow keys and retain the
-selected view in the URL (`view=connect`, `view=activity`, or
-`view=certificates`). **Connect agent** opens copyable sign-in and adapter
-commands with the full agent ID included. Expand **Agent lifecycle** to review
-deactivation or reactivation; changes still require confirmation.
-
-**Recorded certificate issuance** is separate from session counts because one
-session can receive several renewed certificates. The count covers recorded
-issuances in the last seven days; the table shows the latest 100 with human,
-session, server, serial, fingerprint and certificate expiry. Recording begins
-with v0.12.0. Older or unrecorded certificates are unknown, so zero recorded
-issuances does not mean no certificates have ever existed. Private keys and
-certificate PEM are never shown. A revoked/expired session denies access even
-before a certificate's expiry. History failures leave identity/access usable
-and display unavailable data instead of zero.
-
-**MCP tool activity** filters analytics by the exact Agent ID and `tools/call`,
-with one-hour, 24-hour and seven-day windows. It shows call totals, gateway
-allow/deny decisions, HTTP failures, per-tool/server groups and recent human and
-session attribution. Tables are capped at 50 rows; totals cover the selected
-window. Team users see their authorized namespace/resource-team activity;
-shared catalog and foreign-resource calls can be excluded. Administrators can
-see platform-wide activity for the selected agent.
-
-An allowed gateway decision is not proof a tool succeeded: MCP errors can use
-HTTP 200. The view shows observed MCP activity, not the agent's full task,
-prompts or intent. Analytics failures are reported separately from directory,
-grant, session and certificate data.
-
-## When to use this
-
-**Access control** separates grants from sessions. Search matches names,
-servers and subject identities within the selected namespace. Open a record's
-name to inspect it; use its **Actions** menu to disable a grant, change its mode,
-revoke linked sessions or revoke/restore an individual session. Changes require
-confirmation. Empty directories offer creation actions without empty table
-headers. Summary counts cover the namespace selection, while search filters
-the displayed records. Inactive grants include expired and disabled records;
-unavailable counts show a dash.
-
-To delegate through the dashboard, open **Access control**, select the resource
-namespace, create a grant, and choose **Delegate to another team**. Enter the
-recipient's exact team slug and select an active agent, a stable member ID, both,
-or explicitly the entire recipient team. Recipient lookup requires resource
-namespace management rights and does not expose general foreign-team directory
-or membership-management access. Choices are paginated and are cleared when the
-resource or lookup changes. The form defaults to a 24-hour expiry; the API
-enforces the configured maximum and revalidates recipients when saving.
-
-Use **Revoke sessions** on a grant to atomically revoke all explicitly linked
-platform sessions, including links stored in another namespace. Disable or
-expire the grant as well to prevent future issuance. Retrying revocation reports
-only newly revoked sessions; revoked history remains inspectable. Administration's
-Gateway audit shows actor and resource teams separately. Unknown historical
-actor attribution stays unknown; the resource `team_id` does not prove actor
-membership.
+A team's `slug` is its short team ID, such as `acme`. You use it in commands, and
+the team's servers live in the namespace `mcp-team-<team-slug>`.
 
 The default `mcp-servers-org` namespace is fine for a single team, local
 development, and simple evaluation clusters. For a deployment that hosts
@@ -129,16 +58,26 @@ Agent sessions are platform records for that server, not objects you edit in
 the namespace. When `serverRef.namespace` is omitted, clients and renderers
 should treat the current resource namespace as the intended boundary.
 
+## Common tasks
+
+| Task | Console | CLI |
+|---|---|---|
+| Create a team | **Administration → Teams**, **New team** | `mcp-runtime team create <team-slug>` |
+| Add an existing account to a team | **Teams**, **Add existing user** | `mcp-runtime team user add <team-slug> <user-id> --role member` |
+| Create an agent | **Agents**, **Create agent identity** | `mcp-runtime agent create <team-slug> --name <name>` |
+| Give an agent access to a server | **Access control**, **Create grant** | `mcp-runtime access grant init <name> --server <server> --namespace <namespace> --agent-id <agent-id>`, then `mcp-runtime access grant apply --file grant.yaml` |
+| Revoke a session | **Access control**, the session's **Actions** menu, **Revoke** | `mcp-runtime access session revoke <name> --namespace <namespace>` |
+
 ## Provisioning a team namespace
 
 Admins create a managed team namespace through the platform API with
 `team create`:
 
 ```bash
-mcp-runtime auth login --api-url https://platform.example.com
+mcp-runtime auth login --api-url <platform-url>
 mcp-runtime team create acme --name "Acme"
 mcp-runtime team user create acme \
-  --username acme-user@example.com \
+  --email acme-user@example.com \
   --role member
 mcp-runtime team list
 ```
@@ -161,16 +100,15 @@ password-login user for a team. The command creates the user and team membership
 in one transaction as `member` or `owner`, and then the user can sign in with:
 
 ```bash
-mcp-runtime auth login \
-  --api-url https://platform.example.com \
-  --username acme-user@example.com \
-  --password '...'
+mcp-runtime auth login --api-url <platform-url> --email acme-user@example.com
 ```
 
-For an existing platform user, find their user ID in the platform UI and run
+You are prompted for the password.
+
+For an existing platform user, find their user ID in the console and run
 `mcp-runtime team user add <team-slug> <user-id> --role member` (or set the role
 to `owner`). This changes only the team membership and does not reset the user's
-password. In the UI, open Administration → Teams and choose **Add existing user**,
+password. In the console, open **Administration → Teams** and choose **Add existing user**,
 then enter that user ID and select a role. **Create account in this team** is for
 new accounts and requires a temporary password of at least eight characters.
 Validation failures appear in the form; an existing email offers the membership
@@ -256,6 +194,86 @@ rules:
 
 `kubectl apply` uses create, update, and patch; Kubernetes has no
 separate `apply` verb.
+
+## Create an agent identity in the console
+
+Open **Agents** → **Create agent identity**. Choose the owning team, enter a
+name (1–64 characters), and select **Create agent**. This action is available
+from **All teams** as well as a team-filtered directory. Platform administrators
+can choose any team; team owners can choose only teams they own. Members have
+read access. If no team exists, administrators must create one in **Teams** first.
+
+The platform generates the Agent ID, which never changes. Open the created agent to grant
+access and follow its client connection steps. Creating an identity does not
+issue a session or grant access automatically.
+
+## Inspect an agent's ownership and activity
+
+Open **Agents** and select an agent. The detail view shows its owning team,
+creator's recorded user ID, creation/update times, applicable grants and visible
+sessions. The creator is historical attribution; the owning team controls the
+agent. Session rows identify the delegating human and authorizing grant, with
+expiry and revocation state. Counts cover only sessions visible to your account.
+
+The **Access & sessions**, **Connect**, **Activity**, and **Certificates** tabs
+separate management from history. Tabs support arrow keys and retain the
+selected view in the URL (`view=connect`, `view=activity`, or
+`view=certificates`). **Connect agent** opens copyable sign-in and adapter
+commands with the full agent ID included. Expand **Agent lifecycle** to review
+deactivation or reactivation; changes still require confirmation.
+
+**Recorded certificate issuance** is separate from session counts because one
+session can receive several renewed certificates. The count covers recorded
+issuances in the last seven days; the table shows the latest 100 with human,
+session, server, serial, fingerprint and certificate expiry. Recording begins
+with v0.12.0. Older or unrecorded certificates are unknown, so zero recorded
+issuances does not mean no certificates have ever existed. Private keys and
+certificate PEM are never shown. A revoked/expired session denies access even
+before a certificate's expiry. History failures leave identity/access usable
+and display unavailable data instead of zero.
+
+**MCP tool activity** filters analytics by the exact Agent ID and `tools/call`,
+with one-hour, 24-hour and seven-day windows. It shows call totals, gateway
+allow/deny decisions, HTTP failures, per-tool/server groups and recent human and
+session attribution. Tables are capped at 50 rows; totals cover the selected
+window. Team users see their authorized namespace/resource-team activity;
+shared catalog and foreign-resource calls can be excluded. Administrators can
+see platform-wide activity for the selected agent.
+
+An allowed gateway decision is not proof a tool succeeded: MCP errors can use
+HTTP 200. The view shows observed MCP activity, not the agent's full task,
+prompts or intent. Analytics failures are reported separately from directory,
+grant, session and certificate data.
+
+<span id="when-to-use-this"></span>
+
+## Manage grants and sessions in the console
+
+**Access control** separates grants from sessions. Search matches names,
+servers and subject identities within the selected namespace. Open a record's
+name to inspect it; use its **Actions** menu to disable a grant, change its mode,
+revoke linked sessions or revoke/restore an individual session. Changes require
+confirmation. Empty directories offer creation actions without empty table
+headers. Summary counts cover the namespace selection, while search filters
+the displayed records. Inactive grants include expired and disabled records;
+unavailable counts show a dash.
+
+To delegate in the console, open **Access control**, select the resource
+namespace, create a grant, and choose **Delegate to another team**. Enter the
+recipient's exact team slug and select an active agent, a stable member ID, both,
+or explicitly the entire recipient team. Recipient lookup requires resource
+namespace management rights and does not expose general foreign-team directory
+or membership-management access. Choices are paginated and are cleared when the
+resource or lookup changes. The form defaults to a 24-hour expiry; the API
+enforces the configured maximum and revalidates recipients when saving.
+
+Use **Revoke sessions** on a grant to atomically revoke all explicitly linked
+platform sessions, including links stored in another namespace. Disable or
+expire the grant as well to prevent future issuance. Retrying revocation reports
+only newly revoked sessions; revoked history remains inspectable. Administration's
+Gateway audit shows actor and resource teams separately. Unknown historical
+actor attribution stays unknown; the resource `team_id` does not prove actor
+membership.
 
 ## Team Fields
 
@@ -397,7 +415,7 @@ Keep identifiers stable:
 |---|---|
 | `teamID` | Use the platform store team UUID or another immutable identity-provider tenant/team ID. Do not use a mutable display name. |
 | `humanID` | Use the identity provider's stable subject claim, or email when that is stable in your environment. |
-| `agentID` | Use the immutable `agt_<26-character lowercase ULID>` returned by the platform agent directory. Do not type or reuse a human-readable name as an ID. |
+| `agentID` | Use the Agent ID (`agt_<26-character lowercase ULID>`) returned by the platform agent directory. Do not type or reuse a human-readable name as an ID. |
 
 `mcp-runtime access grant init` and `access session init` scaffold local YAML on
 the workstation only. `access grant apply` uses the platform API by default after
@@ -438,12 +456,12 @@ release. Do not use
 `mcp-runtime update` for this: it upgrades the platform, not the CLI.
 
 Grants default to enforcement. Add `--mode monitor` when initializing a grant,
-or choose **Monitor** in the dashboard, to observe tool, trust and side-effect
+or choose **Monitor** in the console, to observe tool, trust and side-effect
 denials before enforcing them. Audit events include `would_deny` and
 `would_deny_reason`. Identity and required-session checks still block, and a
 monitor grant cannot override a matching enforcing grant's denial. Disabled
 and expired grants cannot shadow denials. After reviewing the observations,
-switch the grant to **Enforce** in the dashboard or set `spec.mode: enforce`
+switch the grant to **Enforce** in the console or set `spec.mode: enforce`
 in the manifest and apply it through the CLI. Deploy gateways supporting policy
 schema v5 before enabling monitor mode.
 

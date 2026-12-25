@@ -1,4 +1,7 @@
-Commands for managing the container registry
+Manage the container registry that holds server images.
+
+status and info read the cluster from your current kube context and need admin
+cluster access. To publish a server image, use server push.
 
 Usage:
   mcp-runtime registry [flags]
@@ -6,9 +9,9 @@ Usage:
 
 Available Commands:
   enable-auth Enable repository-scoped authentication on the bundled registry
-  info        Show registry information
+  info        Show the registry address and how to connect
   provision   Configure an external registry
-  status      Check registry status
+  status      Check whether the registry is running
 
 Flags:
   -h, --help   help for registry

@@ -23,6 +23,11 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ### Changed
 
+- Usability pass over the console, CLI and docs: clearer labels, empty, loading
+  and error states, readable refusal reasons, CLI help examples and next-step
+  hints on errors, an updated CLI reference and a new
+  [console and CLI map](docs/ui-and-cli-map.md). No new commands, flags, pages,
+  routes or API calls.
 - The OAuth Go example's SDK update returns unsupported-protocol rejections as
   structured JSON-RPC errors (`-32022`, with requested/supported versions) while
   retaining HTTP 400. QA checks these structured fields instead of SDK message

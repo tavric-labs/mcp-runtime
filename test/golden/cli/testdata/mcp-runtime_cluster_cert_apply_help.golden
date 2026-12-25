@@ -1,7 +1,14 @@
-Apply ClusterIssuer and registry Certificate manifests
+Changes the cluster: applies the ClusterIssuer and the registry Certificate.
+cert-manager and the CA secret must already exist. Preview with --dry-run.
+
+Next: 'mcp-runtime cluster cert wait'.
 
 Usage:
   mcp-runtime cluster cert apply [flags]
+
+Examples:
+  mcp-runtime cluster cert apply --dry-run
+  mcp-runtime cluster cert apply
 
 Flags:
       --dry-run   Run preflight checks and print the resources that would be applied without modifying the cluster

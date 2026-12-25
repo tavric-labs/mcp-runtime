@@ -67,7 +67,7 @@ export function GoogleSignInButton({ onCredential, onError }: GoogleSignInButton
         });
       })
       .catch(() => {
-        onError?.("Google sign-in is unavailable right now. Use another sign-in method or try again.");
+        onError?.("Google sign-in is unavailable right now. Use another sign-in method, or reload the page to try again.");
       });
 
     return () => {

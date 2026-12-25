@@ -1,4 +1,4 @@
-Show registry URL and connection information
+Show the registry address and how to connect to it. Needs admin cluster access through the current kube context.
 
 Usage:
   mcp-runtime registry info [flags]

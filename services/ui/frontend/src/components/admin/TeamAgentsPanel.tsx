@@ -9,7 +9,7 @@ import { CopyButton } from "../../ui/CopyButton";
 import { DataTable, buildColumns } from "../../ui/DataTable";
 import { MetricGrid } from "../../ui/MetricCard";
 import { ErrorState, LoadingState } from "../../ui/States";
-import { formatTimestamp } from "../../lib/format";
+import { formatTimestamp, readableError } from "../../lib/format";
 
 type Props = { team: TeamRecord; members?: TeamMembership[] };
 
@@ -33,8 +33,8 @@ export function TeamAgentsPanel({ team, members }: Props) {
   const agents = [...new Map((query.data?.pages.flatMap(page => page.agents) ?? []).map(agent => [agent.id, agent])).values()];
   const columns = buildColumns<AgentRecord>([
     { id: "name", header: "Agent", rowHeader: true, sortValue: agent => agent.name, cell: agent => <a className="link-button" href={`#/agents?team=${encodeURIComponent(team.slug)}&agent=${encodeURIComponent(agent.id)}`}>{agent.name}</a> },
-    { id: "status", header: "Status", cell: agent => <StatusBadge tone={agent.status === "active" ? "ready" : "attention"}>{agent.status}</StatusBadge> },
-    { id: "id", header: "Stable ID", cell: agent => <span className="copy-row"><span className="copy-value" title={agent.id}>{agent.id}</span><CopyButton value={agent.id} label={`Copy agent ID ${agent.id}`} /></span> },
+    { id: "status", header: "Status", cell: agent => <StatusBadge tone={agent.status === "active" ? "ready" : "attention"}>{agent.status === "active" ? "Active" : "Inactive"}</StatusBadge> },
+    { id: "id", header: "Agent ID", cell: agent => <span className="copy-row"><span className="copy-value" title={agent.id}>{agent.id}</span><CopyButton value={agent.id} label={`Copy agent ID ${agent.id}`} /></span> },
     { id: "creator", header: "Created by", cell: agent => {
       const member = members?.find(row => row.user_id === agent.created_by);
       return <>{member?.email || agent.created_by || "Not recorded"}{member?.email ? <span className="cell-detail copy-value">{agent.created_by}</span> : null}</>;
@@ -50,14 +50,14 @@ export function TeamAgentsPanel({ team, members }: Props) {
     </div>
     <p className="section-note">Includes active and inactive agents owned by this team. Open an agent for its grants, sessions, recorded certificates and tool activity. The creator identifies who registered the agent; it does not identify every human who uses it.</p>
     {query.isPending ? <LoadingState label={`Loading agents of ${team.name || team.slug}…`} testId="team-agents-loading" /> : null}
-    {query.error ? <ErrorState title="Team agents could not be loaded." detail={query.error instanceof Error ? query.error.message : ""} onRetry={() => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())} testId="team-agents-error" /> : null}
+    {query.error ? <ErrorState title="Team agents could not be loaded." detail={readableError(query.error, "Could not load team agents. Try again.")} onRetry={() => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())} testId="team-agents-error" /> : null}
     {query.data ? <>
       <MetricGrid label="Loaded team agents" metrics={[
         { label: "Agents loaded", value: agents.length },
         { label: "Active agents loaded", value: agents.filter(agent => agent.status === "active").length },
         { label: "Inactive agents loaded", value: agents.filter(agent => agent.status === "inactive").length },
       ]} />
-      <p className="section-note" role="status" aria-label="Agent directory completeness">{query.hasNextPage || query.error || repeatedCursor ? `${agents.length} agents loaded. The directory is incomplete.` : `All ${agents.length} team agents loaded.`}</p>
+      <p className="section-note" role="status" aria-label="Agent directory completeness">{query.hasNextPage || query.error || repeatedCursor ? `${agents.length} ${agents.length === 1 ? "agent" : "agents"} loaded. The directory is incomplete.` : `All ${agents.length} team ${agents.length === 1 ? "agent" : "agents"} loaded.`}</p>
       <DataTable columns={columns} rows={agents} rowKey={agent => agent.id} caption="Agents registered to the selected team, with lifecycle and creator attribution." regionLabel="Team agents" testId="team-agents-table" emptyMessage="No agents registered to this team." />
       {repeatedCursor ? <ErrorState title="The agent directory returned a repeated cursor." onRetry={() => void query.refetch()} testId="team-agents-cursor-error" /> : null}
       {query.hasNextPage ? <Button variant="secondary" busy={query.isFetchingNextPage} disabled={query.isFetching} onClick={() => void query.fetchNextPage()} data-testid="team-agents-more">{query.isFetchingNextPage ? "Loading agents…" : "Load more agents"}</Button> : null}

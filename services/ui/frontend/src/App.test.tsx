@@ -102,7 +102,7 @@ describe("App", () => {
     renderApp();
 
     expect(await screen.findByTestId("catalog-signed-out")).toBeInTheDocument();
-    expect(screen.getByTestId("account-trigger")).toHaveTextContent("Account");
+    expect(screen.getByTestId("account-trigger")).toHaveTextContent("Sign in");
     await user.click(screen.getByTestId("account-trigger"));
     expect(screen.getByTestId("account-menu-signin")).toBeInTheDocument();
     expect(
@@ -133,14 +133,17 @@ describe("App", () => {
 
   it("filters navigation without offering pages outside the account's access", async () => {
     const user = userEvent.setup();
-    stubRoutes({ "/auth/status": SIGNED_OUT });
+    stubRoutes({
+      "/auth/status": { status: 200, body: { authenticated: true, principal: { role: "user", subject: "me" } } },
+      ...EMPTY_CATALOG,
+    });
     renderApp();
-    await screen.findByTestId("catalog-signed-out");
+    await screen.findByTestId("workspace-tab-access");
 
     const filter = screen.getByRole("searchbox", { name: "Filter navigation" });
-    await user.type(filter, "access");
-    expect(screen.getByRole("status")).toHaveTextContent("No matching pages.");
-    expect(screen.queryByTestId("workspace-tab-access")).not.toBeInTheDocument();
+    await user.type(filter, "platform overview");
+    expect(screen.getByText("No matching pages.")).toBeInTheDocument();
+    expect(screen.queryByTestId("admin-section-overview")).not.toBeInTheDocument();
     await user.clear(filter);
     expect(screen.getByTestId("workspace-tab-servers")).toBeInTheDocument();
   });
@@ -265,6 +268,24 @@ describe("App", () => {
     expect(screen.getByTestId("login-form")).toBeInTheDocument();
   });
 
+  it("explains that API key sign-in is not enabled instead of asking to retry", async () => {
+    const user = userEvent.setup();
+    stubRoutes({
+      "/auth/status": SIGNED_OUT,
+      "/auth/login": { status: 503, body: { error: "api_key_not_configured" } },
+    });
+
+    renderApp();
+    await openAccountSignIn(user);
+    await user.type(screen.getByTestId("login-email"), "nobody@example.com");
+    await user.type(screen.getByTestId("login-password"), "wrong");
+    await user.click(screen.getByTestId("login-submit"));
+
+    expect(await screen.findByTestId("login-error")).toHaveTextContent(
+      "API key sign-in is not enabled on this installation. Use your account email and password."
+    );
+  });
+
   it("returns to the signed-out state after sign out", async () => {
     const user = userEvent.setup();
     const { calls } = stubRoutes({
@@ -277,7 +298,7 @@ describe("App", () => {
     await signOut(user);
 
     await waitFor(() =>
-      expect(screen.getByTestId("account-trigger")).toHaveTextContent("Account")
+      expect(screen.getByTestId("account-trigger")).toHaveTextContent("Sign in")
     );
     expect(calls.some((call) => call.url === "/auth/logout" && call.init.method === "POST")).toBe(
       true

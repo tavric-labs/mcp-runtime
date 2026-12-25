@@ -21,14 +21,28 @@ func New(_ *core.Runtime) *cobra.Command {
 	mgr := &Manager{}
 	cmd := &cobra.Command{
 		Use:   "catalog",
-		Short: "Search MCP Runtime catalogs",
-		Long:  "Search MCP tools exposed by servers visible to the logged-in platform user.",
+		Short: "Find tools across the servers you can see",
+		Long: `Find the tools offered by the MCP servers you can see. A tool is an action a
+server offers. Description, endpoint and connect config appear with -o json.
+
+Requires mcp-runtime auth login. In the console: Servers.`,
+		Example: `  mcp-runtime catalog tools
+  mcp-runtime catalog tool list_invoices --server payments`,
 	}
 
 	var filters catalogFilters
 	toolsCmd := &cobra.Command{
 		Use:   "tools",
-		Short: "List tools across visible MCP servers",
+		Short: "List tools across the servers you can see",
+		Long: `List the tools offered by the MCP servers you can see, with the trust level each
+requires and its side effect. Drift is declared (expected), missing (declared
+but not reported live) or ungoverned (served but never declared).
+
+Requires mcp-runtime auth login. Description, endpoint and connect config appear
+with -o json. In the console: Servers.`,
+		Example: `  mcp-runtime catalog tools
+  mcp-runtime catalog tools --side-effect destructive
+  mcp-runtime catalog tools --server payments -o json`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.ListTools(filters)
 		},
@@ -37,9 +51,13 @@ func New(_ *core.Runtime) *cobra.Command {
 
 	var detailFilters catalogFilters
 	toolCmd := &cobra.Command{
-		Use:   "tool [name]",
-		Short: "Show one tool from the catalog",
-		Args:  cobra.ExactArgs(1),
+		Use:   "tool <name>",
+		Short: "Show one tool by name",
+		Long: `Show one tool by name. Use -o json for its description, endpoint and connect
+config. Requires mcp-runtime auth login. List names with: mcp-runtime catalog tools`,
+		Example: `  mcp-runtime catalog tool list_invoices
+  mcp-runtime catalog tool list_invoices --server payments -o json`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.GetTool(args[0], detailFilters)
 		},
@@ -65,11 +83,11 @@ type catalogFilters struct {
 func bindToolFilterFlags(cmd *cobra.Command, filters *catalogFilters) {
 	cmd.Flags().StringVarP(&filters.Query, "query", "q", "", "Search text")
 	cmd.Flags().StringVar(&filters.Namespace, "namespace", "", "Namespace filter")
-	cmd.Flags().StringVar(&filters.Team, "team", "", "Team ID filter")
+	cmd.Flags().StringVar(&filters.Team, "team", "", "Team ID filter, not the slug (see team_id in -o json output)")
 	cmd.Flags().StringVar(&filters.Server, "server", "", "Server name filter")
 	cmd.Flags().StringVar(&filters.SideEffect, "side-effect", "", "Side effect filter: read, write, destructive")
 	cmd.Flags().StringVar(&filters.Trust, "trust", "", "Required trust filter: low, medium, high")
-	cmd.Flags().StringVar(&filters.Risk, "risk", "", "Risk filter: low, medium, high")
+	cmd.Flags().StringVar(&filters.Risk, "risk", "", "Informational risk level filter: low, medium, high")
 	cmd.Flags().StringVar(&filters.Drift, "drift", "", "Drift filter: declared, ungoverned, missing")
 	cmd.Flags().StringVarP(&filters.Output, "output", "o", "table", "Output format: table, json, yaml")
 }
@@ -77,13 +95,13 @@ func bindToolFilterFlags(cmd *cobra.Command, filters *catalogFilters) {
 func (m *Manager) ListTools(filters catalogFilters) error {
 	client, err := platformapi.NewPlatformClient()
 	if err != nil {
-		return err
+		return platformapi.AuthRequiredError(err)
 	}
 	rows, err := client.ListRuntimeTools(context.Background(), filters.queryMap())
 	if err != nil {
 		return err
 	}
-	return printToolRows(rows, filters.Output)
+	return printToolRows(rows, filters.Output, filters.active())
 }
 
 func (m *Manager) GetTool(name string, filters catalogFilters) error {
@@ -94,7 +112,7 @@ func (m *Manager) GetTool(name string, filters catalogFilters) error {
 	}
 	client, err := platformapi.NewPlatformClient()
 	if err != nil {
-		return err
+		return platformapi.AuthRequiredError(err)
 	}
 	rows, err := client.ListRuntimeTools(context.Background(), filtersMap)
 	if err != nil {
@@ -110,9 +128,9 @@ func (m *Manager) GetTool(name string, filters catalogFilters) error {
 		}
 	}
 	if len(matched) == 0 {
-		return core.NewWithBase(nil, fmt.Sprintf("tool %q not found", name))
+		return core.NewWithBase(nil, fmt.Sprintf("tool %q not found. List names with: mcp-runtime catalog tools", name))
 	}
-	return printToolRows(matched, filters.Output)
+	return printToolRows(matched, filters.Output, filters.active())
 }
 
 func (f catalogFilters) queryMap() map[string]string {
@@ -128,7 +146,17 @@ func (f catalogFilters) queryMap() map[string]string {
 	}
 }
 
-func printToolRows(rows []platformapi.RuntimeToolRow, output string) error {
+// active reports whether any filter narrows the listing.
+func (f catalogFilters) active() bool {
+	for _, value := range f.queryMap() {
+		if strings.TrimSpace(value) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func printToolRows(rows []platformapi.RuntimeToolRow, output string, filtered bool) error {
 	switch strings.ToLower(strings.TrimSpace(output)) {
 	case "", "table":
 		tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
@@ -144,7 +172,17 @@ func printToolRows(rows []platformapi.RuntimeToolRow, output string) error {
 				valueOrDash(row.DriftStatus),
 			)
 		}
-		return tw.Flush()
+		if err := tw.Flush(); err != nil {
+			return err
+		}
+		if len(rows) == 0 {
+			if filtered {
+				fmt.Fprintln(os.Stderr, "No tools match these filters. Remove the filters to see all.")
+			} else {
+				fmt.Fprintln(os.Stderr, "No tools found. Check published servers with: mcp-runtime server list")
+			}
+		}
+		return nil
 	case "json":
 		data, err := json.MarshalIndent(map[string]any{"tools": rows}, "", "  ")
 		if err != nil {

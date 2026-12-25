@@ -1,4 +1,4 @@
-Manage the installed MCP Auth server's connectors and resources
+Manage sign-in wiring for the installed MCP Auth server: its main identity connector and the MCP servers that sign people in on their own. Needs cluster admin access.
 
 Usage:
   mcp-runtime cluster mcp-auth [command]

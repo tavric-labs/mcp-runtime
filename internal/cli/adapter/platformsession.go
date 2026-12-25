@@ -42,11 +42,11 @@ func (f *platformSessionFlags) enabled() bool {
 
 func bindPlatformSessionFlags(cmd *cobra.Command, f *platformSessionFlags) {
 	cmd.Flags().StringVar(&f.server, "server", os.Getenv(EnvAdapterServer),
-		"MCPServer name to enroll a session-bound adapter certificate for (default: $"+EnvAdapterServer+")")
+		"Server name; creates a session and client certificate for it (default: $"+EnvAdapterServer+")")
 	cmd.Flags().StringVar(&f.namespace, "namespace", os.Getenv(EnvAdapterNamespace),
-		"Namespace of the target MCPServer; defaults to the principal's primary namespace (default: $"+EnvAdapterNamespace+")")
+		"Namespace of the server; defaults to your primary namespace (default: $"+EnvAdapterNamespace+")")
 	cmd.Flags().StringVar(&f.agent, "agent", os.Getenv(EnvAdapterAgent),
-		"Agent identifier to associate with the certificate identity (default: $"+EnvAdapterAgent+")")
+		"Agent ID (agt_...; see mcp-runtime agent list <team-slug>) (default: $"+EnvAdapterAgent+")")
 	cmd.Flags().StringVar(&f.platformURL, "platform-url", os.Getenv(EnvPlatformURL),
 		"Platform API base URL; overrides the URL stored by mcp-runtime auth login (default: $"+EnvPlatformURL+")")
 	cmd.Flags().StringVar(&f.requestedTrust, "requested-trust", os.Getenv(EnvAdapterRequestedTrust),

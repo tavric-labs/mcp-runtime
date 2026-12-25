@@ -75,24 +75,33 @@ func newExplainCmd(mgr *AccessManager) *cobra.Command {
 	opts := explainOptions{RPCMethod: "tools/call"}
 	cmd := &cobra.Command{
 		Use:   "explain",
-		Short: "Explain a hypothetical access decision",
-		Long: `Evaluate a hypothetical MCP request against the rendered gateway policy without sending traffic.
+		Short: "Check whether a tool call would be allowed",
+		Long: `Check whether a tool call would be allowed or denied, and why, without sending
+any traffic. The request is evaluated against the rendered gateway policy.
+Use it to debug a grant before or after you apply it. Sign in first.
+A server that requires agent sessions denies a request without one, so also
+pass --session and the --agent it was issued to.
+In the console: Access control.
 
 The default policy source is the live rendered policy for --server. Use --policy-file to evaluate a local rendered policy document instead. A denied decision is printed and exits with status 1; an allowed decision exits with status 0.
 
 Explain evaluates the identity you supply, while the gateway evaluates the sub claim of the token the client presents. Use --token-file or --token-env to take the human identity from a token's sub claim (the signature is not verified and nothing else from the token is printed).`,
+		Example: `  mcp-runtime access explain --server workspace-demo --namespace mcp-team-acme \
+    --human alice@example.com --tool write-file
+  mcp-runtime access explain --server workspace-demo --namespace mcp-team-acme \
+    --human alice@example.com --tool write-file --policy-file candidate-policy.json --json`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.ExplainAccess(opts, cmd.OutOrStdout())
 		},
 	}
-	cmd.Flags().StringVar(&opts.Server, "server", "", "MCPServer name to evaluate")
-	cmd.Flags().StringVar(&opts.Namespace, "namespace", core.DefaultServerNamespace, "MCPServer namespace")
-	cmd.Flags().StringVar(&opts.HumanID, "human", "", "Human identity to evaluate")
-	cmd.Flags().StringVar(&opts.AgentID, "agent", "", "Agent identity to evaluate")
-	cmd.Flags().StringVar(&opts.TeamID, "team", "", "Team identity to evaluate")
-	cmd.Flags().StringVar(&opts.SessionID, "session", "", "Agent session identity to evaluate")
-	cmd.Flags().StringVar(&opts.Tool, "tool", "", "MCP tool name to evaluate")
+	cmd.Flags().StringVar(&opts.Server, "server", "", "Server name (required)")
+	cmd.Flags().StringVar(&opts.Namespace, "namespace", core.DefaultServerNamespace, "Namespace of the server")
+	cmd.Flags().StringVar(&opts.HumanID, "human", "", "Human ID: platform user ID or the sub claim from your identity provider")
+	cmd.Flags().StringVar(&opts.AgentID, "agent", "", "Agent ID (agt_...; see mcp-runtime agent list <team-slug>)")
+	cmd.Flags().StringVar(&opts.TeamID, "team", "", "Team ID, not the slug (see mcp-runtime agent get <agent-id>)")
+	cmd.Flags().StringVar(&opts.SessionID, "session", "", "Agent session ID to evaluate")
+	cmd.Flags().StringVar(&opts.Tool, "tool", "", "Tool name to evaluate")
 	cmd.Flags().StringVar(&opts.RPCMethod, "rpc-method", opts.RPCMethod, "MCP JSON-RPC method to evaluate")
 	cmd.Flags().StringVar(&opts.TokenFile, "token-file", "", "File containing a JWT; its sub claim is used as the human identity")
 	cmd.Flags().StringVar(&opts.TokenEnv, "token-env", "", "Environment variable containing a JWT; its sub claim is used as the human identity")

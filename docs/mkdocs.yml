@@ -102,6 +102,7 @@ nav:
       - Architecture: architecture.md
   - CLI and API Reference:
       - Overview: reference-overview.md
+      - Console and CLI Map: ui-and-cli-map.md
       - CLI Commands: cli-reference.md
       - API and Resources: api-reference.md
       - Authentication and Authorization: security/authz-matrix.md

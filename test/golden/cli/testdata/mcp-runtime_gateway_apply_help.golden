@@ -13,8 +13,14 @@ supplied with --secret-file client.pem=<file>. Header values people submit live
 only in the gateway's memory, so restarting MCP Auth does not clear them;
 restarting the gateway does.
 
+Changes the cluster. --file, --tls-secret, --kubeconfig, --context and
+--expect-cluster-id are required. Run with --dry-run first, then with --yes.
+
 Usage:
   mcp-runtime gateway apply [flags]
+
+Examples:
+  mcp-runtime gateway apply --file gateway.json --secret-file client.pem=client.pem --tls-secret <secret> --kubeconfig <path> --context <context> --expect-cluster-id <id> --dry-run
 
 Flags:
       --context string             Explicit Kubernetes context

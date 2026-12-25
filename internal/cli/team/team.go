@@ -1,6 +1,7 @@
 package team
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -16,7 +17,7 @@ import (
 // teamUserPasswordPrompt is replaceable by tests and never echoes password input.
 var teamUserPasswordPrompt = func(stderr io.Writer, prompt string) (string, error) {
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
-		return "", fmt.Errorf("team user create requires a TTY password prompt or --password-stdin")
+		return "", fmt.Errorf("team user create needs an interactive terminal to ask for the password; or pipe it with --password-stdin")
 	}
 	fmt.Fprint(stderr, prompt)
 	password, err := term.ReadPassword(int(os.Stdin.Fd()))
@@ -33,7 +34,7 @@ func readTeamUserPassword(cmd *cobra.Command, fromStdin bool) (string, error) {
 		}
 		password = strings.TrimSuffix(strings.TrimSuffix(string(data), "\n"), "\r")
 	} else {
-		first, err := teamUserPasswordPrompt(cmd.ErrOrStderr(), "New platform account password: ")
+		first, err := teamUserPasswordPrompt(cmd.ErrOrStderr(), "New platform account password (at least 8 characters): ")
 		if err != nil {
 			return "", fmt.Errorf("read password securely: %w", err)
 		}
@@ -59,13 +60,32 @@ func New(runtime *core.Runtime) *cobra.Command {
 func NewWithManager(mgr *Manager) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "team",
-		Short: "Manage internal platform teams",
-		Long:  "Create and list internal teams through the platform API.",
+		Short: "Manage teams and their members",
+		Long: `Create and list teams, and manage who belongs to them.
+
+A team has a slug (a short team ID, used in commands) and a namespace, which is
+where its MCP servers live.
+
+Sign in first: mcp-runtime auth login --api-url <platform-url>
+Only platform administrators can create teams. Administrators and team owners
+can change a team's members.
+
+In the console: Teams
+
+Next: mcp-runtime team user create <team-slug> --email <email> --role owner`,
+		Example: `  mcp-runtime team list
+  mcp-runtime team create <team-slug> --name "Acme Corp"
+  mcp-runtime team user list <team-slug>`,
 	}
 
 	listCmd := &cobra.Command{
 		Use:   "list",
 		Short: "List teams",
+		Long: `List teams with their slug, name and namespace. Administrators see every team;
+other users see their own teams.
+
+In the console: Teams`,
+		Example: "  mcp-runtime team list",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.ListTeams()
 		},
@@ -73,9 +93,17 @@ func NewWithManager(mgr *Manager) *cobra.Command {
 
 	var name string
 	createCmd := &cobra.Command{
-		Use:   "create [slug]",
-		Short: "Create a team and managed namespace",
-		Args:  cobra.ExactArgs(1),
+		Use:   "create <team-slug>",
+		Short: "Create a team and its namespace",
+		Long: `Create a team and the namespace where its MCP servers live. <team-slug> is the
+short team ID. You must be a platform administrator.
+
+In the console: Teams
+
+Next: mcp-runtime team user create <team-slug> --email <email> --role owner`,
+		Example: `  mcp-runtime team create <team-slug>
+  mcp-runtime team create <team-slug> --name "Acme Corp"`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.CreateTeam(args[0], name)
 		},
@@ -88,16 +116,41 @@ func NewWithManager(mgr *Manager) *cobra.Command {
 	var userRole string
 	userCmd := &cobra.Command{
 		Use:   "user",
-		Short: "Manage password-login users for a team",
+		Short: "Create, add, list and remove team members",
+		Long: `Manage the members of a team. Members have the role member or owner.
+
+Administrators and team owners can create, add and remove members. Any member of
+a team can list it.
+
+In the console: Teams`,
+		Example: `  mcp-runtime team user create <team-slug> --email <email> --role owner
+  mcp-runtime team user list <team-slug>`,
 	}
 	userCreateCmd := &cobra.Command{
-		Use:   "create [team-slug]",
-		Short: "Create a password-login user and add them to a team",
-		Args:  cobra.ExactArgs(1),
+		Use:   "create <team-slug>",
+		Short: "Create a password account and add it to a team",
+		Long: `Create a new account that signs in with email and password, and add it to a
+team. You must be an administrator or an owner of the team.
+
+The password is asked for twice and is not shown; it needs at least 8
+characters. For scripts, send it on stdin with --password-stdin.
+
+If the email already has an account, use mcp-runtime team user add instead.
+
+In the console: Teams
+
+Next: mcp-runtime team user list <team-slug>`,
+		Example: `  mcp-runtime team user create <team-slug> --email <email>
+  mcp-runtime team user create <team-slug> --email <email> --role owner
+  mcp-runtime team user create <team-slug> --email <email> --password-stdin < password.txt`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			email, err := core.ResolveEmailAlias(userEmail, userUsername)
 			if err != nil {
 				return err
+			}
+			if email == "" {
+				return errors.New("email is required (use --email or --username)")
 			}
 			password, err := readTeamUserPassword(cmd, userPasswordStdin)
 			if err != nil {
@@ -113,9 +166,19 @@ func NewWithManager(mgr *Manager) *cobra.Command {
 
 	var existingRole string
 	userAddCmd := &cobra.Command{
-		Use:   "add [team-slug] [user-id]",
-		Short: "Add an existing platform user to a team or update their team role",
-		Args:  cobra.ExactArgs(2),
+		Use:   "add <team-slug> <user-id>",
+		Short: "Add an existing user to a team or change their role",
+		Long: `Add an existing account to a team, or change the role of a current member. The
+password does not change. You must be an administrator or an owner of the team.
+
+Find the user ID with: mcp-runtime team user list <team-slug>
+That list shows current members only. For someone new to the team, list a team
+they already belong to.
+
+In the console: Teams`,
+		Example: `  mcp-runtime team user add <team-slug> <user-id>
+  mcp-runtime team user add <team-slug> <user-id> --role owner`,
+		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.AddTeamUser(args[0], args[1], existingRole)
 		},
@@ -123,18 +186,32 @@ func NewWithManager(mgr *Manager) *cobra.Command {
 	userAddCmd.Flags().StringVar(&existingRole, "role", "member", "Team role for the user: member or owner")
 
 	userListCmd := &cobra.Command{
-		Use:   "list [team-slug]",
-		Short: "List users in a team",
-		Args:  cobra.ExactArgs(1),
+		Use:   "list <team-slug>",
+		Short: "List the members of a team",
+		Long: `List a team's members with their email, user ID and role. You must be an
+administrator or a member of the team.
+
+In the console: Teams`,
+		Example: "  mcp-runtime team user list <team-slug>",
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.ListTeamUsers(args[0])
 		},
 	}
 	var confirmLastOwner bool
 	userRemoveCmd := &cobra.Command{
-		Use:   "remove [team-slug] [user-id]",
-		Short: "Remove a user's membership from a team",
-		Args:  cobra.ExactArgs(2),
+		Use:   "remove <team-slug> <user-id>",
+		Short: "Remove a member from a team",
+		Long: `Remove a user from one team. Their account, API keys and sessions stay; to
+disable the whole account, use mcp-runtime user deactivate. You must be an
+administrator or an owner of the team. Removing the only owner needs
+--confirm-last-owner.
+
+Find the user ID with: mcp-runtime team user list <team-slug>
+
+In the console: Teams`,
+		Example: "  mcp-runtime team user remove <team-slug> <user-id>",
+		Args:    cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.RemoveTeamUser(args[0], args[1], confirmLastOwner)
 		},
@@ -143,10 +220,11 @@ func NewWithManager(mgr *Manager) *cobra.Command {
 	userCmd.AddCommand(userCreateCmd, userAddCmd, userListCmd, userRemoveCmd)
 
 	initCmd := &cobra.Command{
-		Use:   "init [slug]",
-		Short: "Deprecated: use team create instead",
-		Long:  "team init required direct Kubernetes administration. Use `mcp-runtime team create <slug>` for the normal platform-backed flow.",
-		Args:  cobra.ExactArgs(1),
+		Use:    "init [slug]",
+		Short:  "Deprecated: use team create instead",
+		Hidden: true,
+		Long:   "team init required direct Kubernetes administration. Use `mcp-runtime team create <slug>` for the normal platform-backed flow.",
+		Args:   cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.InitTeam(InitOptions{Slug: args[0]})
 		},

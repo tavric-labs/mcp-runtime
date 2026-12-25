@@ -1,12 +1,16 @@
-Manage cert-manager resources required for TLS in the MCP platform
+Check, apply and wait for the cert-manager resources behind registry TLS: the
+CA secret, the certificate issuer and the registry certificate. Needs cluster
+admin access and cert-manager installed.
+
+Order: cert status, cert apply, cert wait.
 
 Usage:
   mcp-runtime cluster cert [command]
 
 Available Commands:
-  apply       Apply cert-manager resources
-  status      Check cert-manager resources
-  wait        Wait for registry certificate readiness
+  apply       Apply the certificate issuer and registry certificate
+  status      Check the registry certificate setup
+  wait        Wait until the registry certificate is ready
 
 Flags:
   -h, --help   help for cert

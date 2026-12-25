@@ -27,3 +27,18 @@ it("includes component management and observability on the overview", async () =
   expect(screen.getByTestId("grafana-link")).toBeInTheDocument();
   expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
 });
+
+it("shows who did each recent action and lists components needing attention first", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    const body = url.includes("/operations") ? { users: [], images: [], audit_logs: [{ action: "team.create", resource: "acme", status: "success", auth_identity: "password:alice@example.com", created_at: "2026-10-28T10:00:00Z" }] } :
+      url.includes("/overview/directory") ? { teams: 0, users: 0, agents: 0, active_sessions: 0 } :
+      url.includes("/overview/servers") ? { servers: 0, failures: [] } :
+      { components: [{ key: "a", display: "Healthy one", status: "Ready" }, { key: "b", display: "Broken one", status: "NotReady" }] };
+    return { ok: true, status: 200, json: async () => body, text: async () => "" } as Response;
+  }));
+  render(<AppProviders><PlatformOverview onSignIn={vi.fn()} /></AppProviders>);
+  expect(await screen.findByText("by alice@example.com")).toHaveAttribute("title", "password:alice@example.com");
+  expect((await screen.findAllByTestId("platform-component"))[0]).toHaveTextContent("Broken one");
+  expect(screen.getByTestId("platform-health-summary")).toHaveTextContent("1 of 2 components needs attention.");
+});
