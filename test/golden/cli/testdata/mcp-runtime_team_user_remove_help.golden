@@ -12,10 +12,12 @@ Usage:
 
 Examples:
   mcp-runtime team user remove <team-slug> <user-id>
+  mcp-runtime team user remove <team-slug> <user-id> --json
 
 Flags:
       --confirm-last-owner   Allow removing the team's only owner
   -h, --help                 help for remove
+      --json                 Print the removal result as JSON
 
 Global Flags:
       --debug   Enable debug mode with structured error logging

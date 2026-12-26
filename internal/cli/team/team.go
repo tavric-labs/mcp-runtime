@@ -94,6 +94,7 @@ In the console: Teams`,
 	listCmd.Flags().StringVarP(&listOutput, "output", "o", "text", "Output format: text or json")
 
 	var name string
+	var createJSON bool
 	createCmd := &cobra.Command{
 		Use:   "create <team-slug>",
 		Short: "Create a team and its namespace",
@@ -104,13 +105,15 @@ In the console: Teams
 
 Next: mcp-runtime team user create <team-slug> --email <email> --role owner`,
 		Example: `  mcp-runtime team create <team-slug>
-  mcp-runtime team create <team-slug> --name "Acme Corp"`,
+  mcp-runtime team create <team-slug> --name "Acme Corp"
+  mcp-runtime team create <team-slug> --json`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return mgr.CreateTeam(args[0], name)
+			return mgr.CreateTeam(args[0], name, createJSON)
 		},
 	}
 	createCmd.Flags().StringVar(&name, "name", "", "Display name for the team (defaults to slug)")
+	createCmd.Flags().BoolVar(&createJSON, "json", false, "Print the created team as JSON")
 
 	var userEmail string
 	var userUsername string
@@ -202,7 +205,7 @@ In the console: Teams`,
 		},
 	}
 	userListCmd.Flags().StringVarP(&userListOutput, "output", "o", "text", "Output format: text or json")
-	var confirmLastOwner bool
+	var confirmLastOwner, removeJSON bool
 	userRemoveCmd := &cobra.Command{
 		Use:   "remove <team-slug> <user-id>",
 		Short: "Remove a member from a team",
@@ -214,13 +217,14 @@ administrator or an owner of the team. Removing the only owner needs
 Find the user ID with: mcp-runtime team user list <team-slug>
 
 In the console: Teams`,
-		Example: "  mcp-runtime team user remove <team-slug> <user-id>",
+		Example: "  mcp-runtime team user remove <team-slug> <user-id>\n  mcp-runtime team user remove <team-slug> <user-id> --json",
 		Args:    cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return mgr.RemoveTeamUser(args[0], args[1], confirmLastOwner)
+			return mgr.RemoveTeamUser(args[0], args[1], confirmLastOwner, removeJSON)
 		},
 	}
 	userRemoveCmd.Flags().BoolVar(&confirmLastOwner, "confirm-last-owner", false, "Allow removing the team's only owner")
+	userRemoveCmd.Flags().BoolVar(&removeJSON, "json", false, "Print the removal result as JSON")
 	userCmd.AddCommand(userCreateCmd, userAddCmd, userListCmd, userRemoveCmd)
 
 	initCmd := &cobra.Command{

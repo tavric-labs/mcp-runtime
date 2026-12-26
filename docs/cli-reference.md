@@ -1002,6 +1002,8 @@ test-identity workflow and gateway sync/registry bearer expiry limits.
 
 Platform admins create teams. A team owner can add users to their own team
 or update their team role.
+`team create --json` prints `{id, slug, name, namespace}` and `team user remove --json`
+prints `{team, user_id, removed}`.
 
 > Full guide: [Multi-team isolation](teams-and-access.md)
 
@@ -2046,6 +2048,7 @@ Manage teams and their members.
 ```text
 # Create a team and its namespace
 mcp-runtime team create <team-slug> [flags]
+      --json          Print the created team as JSON
       --name string   Display name for the team (defaults to slug)
 
 # List teams
@@ -2070,6 +2073,7 @@ mcp-runtime team user list <team-slug> [flags]
 # Remove a member from a team
 mcp-runtime team user remove <team-slug> <user-id> [flags]
       --confirm-last-owner   Allow removing the team's only owner
+      --json                 Print the removal result as JSON
 ```
 
 ### user commands

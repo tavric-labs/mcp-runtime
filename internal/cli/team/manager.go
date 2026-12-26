@@ -35,6 +35,21 @@ type teamRow struct {
 	Namespace string `json:"namespace"`
 }
 
+// teamResultJSON is the "team create --json" result.
+type teamResultJSON struct {
+	ID        string `json:"id"`
+	Slug      string `json:"slug"`
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
+}
+
+// memberRemovedJSON is the "team user remove --json" result.
+type memberRemovedJSON struct {
+	Team    string `json:"team"`
+	UserID  string `json:"user_id"`
+	Removed bool   `json:"removed"`
+}
+
 // memberRow is one member in "team user list --output json"; it carries the table's columns.
 type memberRow struct {
 	Email     string `json:"email"`
@@ -77,7 +92,7 @@ func (m *Manager) ListTeams(output string) error {
 	return nil
 }
 
-func (m *Manager) CreateTeam(slug, name string) error {
+func (m *Manager) CreateTeam(slug, name string, asJSON bool) error {
 	client, err := platformapi.NewPlatformClient()
 	if err != nil {
 		return err
@@ -90,6 +105,9 @@ func (m *Manager) CreateTeam(slug, name string) error {
 	team, err := client.CreateTeam(context.Background(), slug, name)
 	if err != nil {
 		return err
+	}
+	if asJSON {
+		return core.WriteJSON(os.Stdout, teamResultJSON{ID: team.ID, Slug: team.Slug, Name: team.Name, Namespace: team.Namespace})
 	}
 	core.Success(fmt.Sprintf("Created team %s (namespace: %s)", team.Slug, team.Namespace))
 	fmt.Fprintf(os.Stderr, "Next: mcp-runtime team user create %s --email <email> --role owner\n", team.Slug)
@@ -192,7 +210,7 @@ func (m *Manager) AddTeamUser(slug, userID, role string) error {
 	return nil
 }
 
-func (m *Manager) RemoveTeamUser(slug, userID string, confirmLastOwner bool) error {
+func (m *Manager) RemoveTeamUser(slug, userID string, confirmLastOwner, asJSON bool) error {
 	slug = strings.TrimSpace(slug)
 	userID = strings.TrimSpace(userID)
 	if slug == "" || userID == "" {
@@ -211,6 +229,9 @@ func (m *Manager) RemoveTeamUser(slug, userID string, confirmLastOwner bool) err
 	}
 	if err := client.DeleteTeamMember(context.Background(), slug, userID); err != nil {
 		return err
+	}
+	if asJSON {
+		return core.WriteJSON(os.Stdout, memberRemovedJSON{Team: slug, UserID: userID, Removed: true})
 	}
 	core.Success(fmt.Sprintf("Removed user %s from team %s", userID, slug))
 	return nil

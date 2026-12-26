@@ -127,3 +127,42 @@ func TestListOutputJSON(t *testing.T) {
 		t.Fatal("yaml must be rejected")
 	}
 }
+
+func TestCreateAndRemoveJSONResults(t *testing.T) {
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/runtime/teams":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"team":{"id":"t1","slug":"acme","name":"Acme","namespace":"mcp-team-acme"}}`))
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/members"):
+			_, _ = w.Write([]byte(`{"members":[{"user_id":"u1","role":"owner"},{"user_id":"u2","role":"member"}]}`))
+		case r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	t.Cleanup(api.Close)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MCP_PLATFORM_API_TOKEN", "test-key")
+	t.Setenv("MCP_PLATFORM_API_URL", api.URL)
+
+	run := func(args ...string) string {
+		stdout, _ := capture(t, func() error {
+			cmd := NewWithManager(NewManager(zap.NewNop()))
+			cmd.SetArgs(args)
+			return cmd.Execute()
+		})
+		return stdout
+	}
+	var created map[string]string
+	if out := run("create", "acme", "--name", "Acme", "--json"); json.Unmarshal([]byte(out), &created) != nil ||
+		created["id"] != "t1" || created["slug"] != "acme" || created["name"] != "Acme" || created["namespace"] != "mcp-team-acme" {
+		t.Fatalf("create JSON = %q", out)
+	}
+	var removed map[string]any
+	if out := run("user", "remove", "acme", "u2", "--json"); json.Unmarshal([]byte(out), &removed) != nil ||
+		removed["team"] != "acme" || removed["user_id"] != "u2" || removed["removed"] != true {
+		t.Fatalf("remove JSON = %q", out)
+	}
+}
