@@ -1959,6 +1959,11 @@ mcp-runtime server patch <name> [flags]
       --type string         Patch type (merge|json|strategic) (default "merge")
 ```
 
+`server apply`, `create`, `export` and `patch` are admin-only: each requires
+`--use-kube` and cluster access, and the ones that write change the cluster
+directly. To publish a server the normal way, use `server deploy`. See
+[Direct Kubernetes operations](#direct-kubernetes-operations-use-kube-admin).
+
 ### credential commands
 
 Manage credential sources and bindings for servers.
@@ -2369,9 +2374,15 @@ read-only node credential rotation, and recovery after a partial activation.
 
 ## Optional MCP Auth credential gateway
 
-For a server that signs people in with OAuth and calls a provider as them, not
-through the gateway's header form, use `mcp-runtime cluster mcp-auth resource apply`
-instead; see [Give one resource its own provider login and token](mcp-oauth.md#give-one-resource-its-own-provider-login-and-token).
+**Audience:** platform administrators. **Prerequisites:** an installed MCP Auth
+(`setup --with-mcp-auth-server`), an existing TLS Secret covering the auth host,
+and an explicit kubeconfig, context and cluster ID (`kube-system` namespace UID).
+
+This section covers `gateway apply` and `gateway status`, for servers whose
+callers sign in by entering header values. For a server that signs people in
+with OAuth and calls a provider as them, use
+`mcp-runtime cluster mcp-auth resource apply` instead; see
+[Give one resource its own provider login and token](mcp-oauth.md#give-one-resource-its-own-provider-login-and-token).
 The two coexist in the same MCP Auth wiring, and re-applying either keeps the
 other's entries.
 
@@ -2385,13 +2396,14 @@ own workload next to MCP Auth, and wires MCP Auth to it. The workload is one sha
 Deployment of Runtime's existing `mcp-gateway` image run in credential mode
 (`MCP_GATEWAY_MODE=credential`); there is no separate image to build or pull.
 `--gateway-image` defaults to the installed gateway's image, then to the
-operator's `MCP_GATEWAY_PROXY_IMAGE`. It takes `--file` (a
-base gateway JSON: listener, issuer and session key; the services are derived from
-the pushed servers), `--mcp-host` as the only upstream host, repeated `--secret-file KEY=FILE` inputs
-(the session binding key and each service's resource-client key), `--tls-secret`,
-`--gateway-image`, explicit `--kubeconfig`, `--context` and `--expect-cluster-id`.
-Review `--dry-run`, then repeat with `--yes`. All config file references use
-`/etc/mcp-gateway-credential/<key>`.
+operator's `MCP_GATEWAY_PROXY_IMAGE`. `--file` (a base gateway JSON: listener,
+issuer and session key; the services are derived from the pushed servers),
+`--tls-secret`, `--kubeconfig`, `--context` and `--expect-cluster-id` are
+required. `--mcp-host` is the only upstream host, and repeated
+`--secret-file KEY=FILE` inputs supply the session binding key and each service's
+resource-client key. Review `--dry-run`, then repeat with `--yes`. All config
+file references use `/etc/mcp-gateway-credential/<key>`. `gateway status`
+requires `--kubeconfig`, `--context` and `--expect-cluster-id`.
 
 ```bash
 mcp-runtime gateway apply --file gateway.json --secret-file client.pem=client.pem \
@@ -2404,8 +2416,8 @@ It does this, in order, and stops at the first failure:
 
 1. Checks the installed MCP Auth: one container, the same issuer, a single
    connector (`MCP_AUTH_CONNECTOR`), and no foreign external-credentials file. It
-   refuses login methods mode, where the gateway's resource logins belong in the
-   methods file.
+   refuses an MCP Auth installed in login methods mode, where the gateway's
+   resource logins belong in its login methods file.
 2. Creates or updates the gateway's Secret (config and keys), Deployment (non-root,
    read-only root filesystem, no capabilities, probes), Service, NetworkPolicy and
    an Ingress that routes each service path, its `/login/*` sign-in sub-paths and
@@ -2426,8 +2438,7 @@ and never reach MCP Auth. Secret contents are omitted from command output. The O
 image, identity connector, signing key and PVC are untouched, and every other
 resource keeps its login. The operator retains the administrator-owned gateway
 audience/scope registration across MCPServer events. Header values are never stored
-by Runtime: the gateway keeps them in memory, so restarting MCP Auth does not clear
-them and restarting the gateway does. Use
+by Runtime: the gateway keeps them in memory (see below for restart behavior). Use
 [the example](../examples/credential-form-demo/README.md) for a deployable upstream.
 The raw header upstream and gateway OAuth URL remain different endpoints; Runtime does
 not rewrite catalog URLs.
