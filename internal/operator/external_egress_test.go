@@ -13,6 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	mcpv1alpha1 "mcp-runtime/api/v1alpha1"
 )
@@ -312,4 +313,36 @@ func manyHosts(n int) []string {
 		hosts[i] = "host" + string(rune('a'+i/26)) + string(rune('a'+i%26)) + ".example.com"
 	}
 	return hosts
+}
+
+// A policy that is already gone when the operator deletes it (a racing
+// delete) must not fail the reconcile or hide the PendingApproval condition.
+func TestExternalEgressRevokedApprovalToleratesPolicyAlreadyDeleted(t *testing.T) {
+	ctx := context.Background()
+	server := externalEgressServer(true, []string{"www.googleapis.com"}, nil)
+	c := fake.NewClientBuilder().WithScheme(traefikEgressScheme(t)).WithStatusSubresource(server).WithObjects(server).
+		WithInterceptorFuncs(interceptor.Funcs{Delete: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+			if _, ok := obj.(*networkingv1.NetworkPolicy); ok {
+				return apierrors.NewNotFound(networkingv1.Resource("networkpolicies"), obj.GetName())
+			}
+			return cl.Delete(ctx, obj, opts...)
+		}}).Build()
+	r := &MCPServerReconciler{Client: c, Scheme: c.Scheme()}
+	if err := r.reconcileExternalEgress(ctx, server); err != nil {
+		t.Fatal(err)
+	}
+	latest := &mcpv1alpha1.MCPServer{}
+	if err := c.Get(ctx, client.ObjectKeyFromObject(server), latest); err != nil {
+		t.Fatal(err)
+	}
+	delete(latest.Annotations, EgressApprovedAnnotation)
+	if err := c.Update(ctx, latest); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.reconcileExternalEgress(ctx, latest); err != nil {
+		t.Fatalf("NotFound on delete must not fail the reconcile: %v", err)
+	}
+	if cond := externalEgressCondition(t, c, server); cond == nil || cond.Reason != ExternalEgressReasonPendingApproval {
+		t.Fatalf("condition = %+v, want PendingApproval", cond)
+	}
 }
