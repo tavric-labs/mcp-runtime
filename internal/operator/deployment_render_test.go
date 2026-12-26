@@ -114,3 +114,53 @@ func TestDeploymentStrategy(t *testing.T) {
 		})
 	}
 }
+
+func TestRewriteRegistryRules(t *testing.T) {
+	tests := []struct {
+		name     string
+		image    string
+		registry string
+		want     string
+	}{
+		{name: "empty registry passes image through", image: "ghcr.io/org/app:1", registry: "", want: "ghcr.io/org/app:1"},
+		{name: "bare name is prefixed", image: "app", registry: "reg.example.com", want: "reg.example.com/app"},
+		{name: "source host with dot is replaced", image: "ghcr.io/org/app:1", registry: "reg.example.com", want: "reg.example.com/org/app:1"},
+		{name: "source host with port is replaced", image: "registry:5000/app", registry: "reg.example.com", want: "reg.example.com/app"},
+		{name: "localhost with port is replaced", image: "localhost:5000/org/app", registry: "reg.example.com", want: "reg.example.com/org/app"},
+		{name: "bare localhost is replaced", image: "localhost/app", registry: "reg.example.com", want: "reg.example.com/app"},
+		{name: "organisation segment is kept", image: "org/app", registry: "reg.example.com", want: "reg.example.com/org/app"},
+		{name: "digest survives", image: "app@sha256:abc123", registry: "reg.example.com", want: "reg.example.com/app@sha256:abc123"},
+		{name: "registry with port is used verbatim", image: "docker.io/lib/app:2", registry: "10.0.0.1:5000", want: "10.0.0.1:5000/lib/app:2"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := rewriteRegistry(tc.image, tc.registry); got != tc.want {
+				t.Fatalf("rewriteRegistry(%q, %q) = %q, want %q", tc.image, tc.registry, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestImageHasTagOrDigest(t *testing.T) {
+	tests := []struct {
+		name  string
+		image string
+		want  bool
+	}{
+		{name: "bare name", image: "app", want: false},
+		{name: "organisation without tag", image: "org/app", want: false},
+		{name: "tag", image: "app:1.2", want: true},
+		{name: "tag with host and org", image: "ghcr.io/org/app:v3", want: true},
+		{name: "digest", image: "app@sha256:abc123", want: true},
+		{name: "digest with host", image: "ghcr.io/org/app@sha256:abc123", want: true},
+		{name: "registry port is not a tag", image: "host:5000/img", want: false},
+		{name: "registry port with tag", image: "host:5000/img:v1", want: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := imageHasTagOrDigest(tc.image); got != tc.want {
+				t.Fatalf("imageHasTagOrDigest(%q) = %v, want %v", tc.image, got, tc.want)
+			}
+		})
+	}
+}
