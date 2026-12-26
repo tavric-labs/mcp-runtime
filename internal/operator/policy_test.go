@@ -3,6 +3,7 @@ package operator
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -454,5 +455,89 @@ func TestRenderGatewayPolicyCarriesPublicPathsAtSchemaV7(t *testing.T) {
 	}
 	if err := policy.Validate(doc); err != nil {
 		t.Fatalf("rendered policy failed validation: %v", err)
+	}
+}
+
+// Grant rules render explicit decisions and trust levels verbatim, and apply
+// the documented defaults only when a field is empty.
+func TestRenderGatewayPolicyGrantRuleDefaults(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = mcpv1alpha1.AddToScheme(scheme)
+	server := &mcpv1alpha1.MCPServer{
+		ObjectMeta: metav1.ObjectMeta{Name: "docs", Namespace: "servers"},
+		Spec:       mcpv1alpha1.MCPServerSpec{Tools: []mcpv1alpha1.ToolConfig{{Name: "search", SideEffect: mcpv1alpha1.ToolSideEffectRead}}},
+	}
+	grant := func(name string, maxTrust mcpv1alpha1.TrustLevel, tools []mcpv1alpha1.ToolRule, prims []mcpv1alpha1.PrimitiveRule) *mcpv1alpha1.MCPAccessGrant {
+		return &mcpv1alpha1.MCPAccessGrant{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "servers"},
+			Spec: mcpv1alpha1.MCPAccessGrantSpec{
+				ServerRef:      mcpv1alpha1.ServerReference{Name: "docs", Namespace: "servers"},
+				Subject:        mcpv1alpha1.SubjectRef{AgentID: "agent-" + name},
+				MaxTrust:       maxTrust,
+				ToolRules:      tools,
+				PrimitiveRules: prims,
+			},
+		}
+	}
+	tests := []struct {
+		name         string
+		grant        *mcpv1alpha1.MCPAccessGrant
+		wantMaxTrust string
+		wantTools    []policy.ToolAccess
+		wantPrims    []policy.PrimitiveRule
+	}{
+		{
+			name: "empty decision renders allow and empty trust renders low",
+			grant: grant("empty", "", []mcpv1alpha1.ToolRule{
+				{Name: "search", Decision: ""},
+			}, []mcpv1alpha1.PrimitiveRule{
+				{Kind: "prompt", Pattern: "deploy", Decision: ""},
+			}),
+			wantMaxTrust: "low",
+			wantTools:    []policy.ToolAccess{{Name: "search", Decision: "allow", RequiredTrust: "low"}},
+			wantPrims:    []policy.PrimitiveRule{{Kind: "prompt", Pattern: "deploy", Decision: "allow"}},
+		},
+		{
+			name: "explicit deny stays deny and explicit trust is kept",
+			grant: grant("explicit", mcpv1alpha1.TrustLevelHigh, []mcpv1alpha1.ToolRule{
+				{Name: "search", Decision: mcpv1alpha1.PolicyDecisionDeny, RequiredTrust: mcpv1alpha1.TrustLevelMedium},
+			}, []mcpv1alpha1.PrimitiveRule{
+				{Kind: "resource", Pattern: "file:///secret/*", Decision: mcpv1alpha1.PolicyDecisionDeny},
+			}),
+			wantMaxTrust: "high",
+			wantTools:    []policy.ToolAccess{{Name: "search", Decision: "deny", RequiredTrust: "medium"}},
+			wantPrims:    []policy.PrimitiveRule{{Kind: "resource", Pattern: "file:///secret/*", Decision: "deny"}},
+		},
+		{
+			name: "explicit allow stays allow",
+			grant: grant("allow", mcpv1alpha1.TrustLevelMedium, []mcpv1alpha1.ToolRule{
+				{Name: "search", Decision: mcpv1alpha1.PolicyDecisionAllow},
+			}, nil),
+			wantMaxTrust: "medium",
+			wantTools:    []policy.ToolAccess{{Name: "search", Decision: "allow", RequiredTrust: "low"}},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			c := fake.NewClientBuilder().WithScheme(scheme).WithIndex(&mcpv1alpha1.MCPAccessGrant{}, grantTargetServerIndex, grantTargetServerKeys).WithObjects(server, tc.grant).Build()
+			r := MCPServerReconciler{GatewayProxyImage: "example.com/mcp-gateway:test", Client: c, Scheme: scheme}
+			doc, err := r.renderGatewayPolicy(context.Background(), server)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(doc.Grants) != 1 {
+				t.Fatalf("rendered %d grants, want 1", len(doc.Grants))
+			}
+			got := doc.Grants[0]
+			if got.MaxTrust != tc.wantMaxTrust {
+				t.Fatalf("max trust = %q, want %q", got.MaxTrust, tc.wantMaxTrust)
+			}
+			if !slices.Equal(got.ToolRules, tc.wantTools) {
+				t.Fatalf("tool rules = %+v, want %+v", got.ToolRules, tc.wantTools)
+			}
+			if !slices.Equal(got.PrimitiveRules, tc.wantPrims) {
+				t.Fatalf("primitive rules = %+v, want %+v", got.PrimitiveRules, tc.wantPrims)
+			}
+		})
 	}
 }
