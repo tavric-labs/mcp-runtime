@@ -81,7 +81,7 @@ func TestPortChangeRetainsRouteUntilCandidateReadyEnvtest(t *testing.T) {
 		}
 		return &svc, true
 	}
-	eventually(t, 30*time.Second, "service routed to initial port 8081", func() bool {
+	eventuallyTrue(t, 30*time.Second, "service routed to initial port 8081", func() bool {
 		svc, ok := getService()
 		return ok && svc.Spec.Ports[0].TargetPort == intstr.FromInt32(8081)
 	})
@@ -90,7 +90,7 @@ func TestPortChangeRetainsRouteUntilCandidateReadyEnvtest(t *testing.T) {
 	if err := patchServerPort(ctx, reader, c, key, 9090); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, 30*time.Second, "deployment rolled to the new port with a surge-only strategy", func() bool {
+	eventuallyTrue(t, 30*time.Second, "deployment rolled to the new port with a surge-only strategy", func() bool {
 		var d appsv1.Deployment
 		if err := reader.Get(ctx, key, &d); err != nil {
 			return false
@@ -134,7 +134,7 @@ func TestPortChangeRetainsRouteUntilCandidateReadyEnvtest(t *testing.T) {
 	before, _ := getService()
 	setPodStatus(t, ctx, reader, c, key.Namespace, pod.Name, corev1.PodRunning, corev1.ConditionTrue)
 	touchServer(t, ctx, reader, c, key, 20)
-	eventually(t, 30*time.Second, "service promoted to port 9090 after candidate ready", func() bool {
+	eventuallyTrue(t, 30*time.Second, "service promoted to port 9090 after candidate ready", func() bool {
 		svc, ok := getService()
 		return ok && svc.Spec.Ports[0].TargetPort == intstr.FromInt32(9090) && svc.Spec.Selector[servingPortLabel] == "9090"
 	})
@@ -185,7 +185,7 @@ func setPodStatus(t *testing.T, ctx context.Context, reader client.Reader, c cli
 	}
 }
 
-func eventually(t *testing.T, timeout time.Duration, what string, fn func() bool) {
+func eventuallyTrue(t *testing.T, timeout time.Duration, what string, fn func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
 	for !fn() {
