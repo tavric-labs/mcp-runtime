@@ -1,0 +1,96 @@
+name: Image cache warm
+
+# Trusted writer of the shared content-hash GHCR image cache. It runs only for
+# refs/heads/main (push or manual dispatch) and never for pull requests, so the
+# unscoped cache namespace that Staging E2E and releases read can only contain
+# images built from reviewed, merged code. PR QA E2E then gets cache hits for
+# every component its diff did not touch. See docs/internals/testing.md
+# ("Image cache trust policy"); hack/tests/image_cache_workflow_policy_test.py
+# enforces these rules offline.
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch: {}
+
+concurrency:
+  group: image-cache-warm
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  warm:
+    name: Warm platform image cache
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build image cache tool
+        run: go build -o bin/e2e-image-cache ./hack/qa/image-cache
+
+      - name: Warm every platform image
+        env:
+          E2E_IMAGE_CACHE: "1"
+          E2E_GHCR_PUSH: "1"
+          E2E_GHCR_PUSH_REF_GUARD: "1"
+          E2E_IMAGE_CACHE_REGISTRY: ghcr.io/${{ github.repository_owner }}/mcp-runtime
+          GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
+          MCP_IMAGE_PLATFORM: linux/amd64
+          # component|local image ref|dockerfile ("-" builds through the
+          # operator make target, exactly as setup does). The component names
+          # must equal the keys of imagecache.Specs; the policy test checks it.
+          WARM_COMPONENTS: |
+            operator|docker.io/library/mcp-runtime-operator:latest|-
+            gateway-proxy|docker.io/library/mcp-gateway:latest|services/mcp-gateway/Dockerfile
+            platform-api|docker.io/library/mcp-platform-api:latest|services/platform-api/Dockerfile
+            runtime-api|docker.io/library/mcp-runtime-api:latest|services/runtime-api/Dockerfile
+            analytics-api|docker.io/library/mcp-analytics-api:latest|services/analytics-api/Dockerfile
+            ingest|docker.io/library/mcp-ingest:latest|services/ingest/Dockerfile
+            processor|docker.io/library/mcp-processor:latest|services/processor/Dockerfile
+            ui|docker.io/library/mcp-ui:latest|services/ui/Dockerfile
+            doctor-smoke|docker.io/library/mcp-runtime-doctor-smoke:latest|services/doctor-smoke/Dockerfile
+            e2e-registry|docker.io/library/mcp-runtime-registry:latest|test/e2e/registry.Dockerfile
+        run: |
+          set -euo pipefail
+          warm() {
+            local component image dockerfile
+            IFS='|' read -r component image dockerfile <<<"$1"
+            local -a args=(ensure --component "$component" --image "$image" --context .)
+            if [[ "$dockerfile" != "-" ]]; then
+              args+=(--dockerfile "$dockerfile")
+            fi
+            echo "::group::warm ${component}"
+            bin/e2e-image-cache "${args[@]}"
+            echo "::endgroup::"
+          }
+          export -f warm
+          # Two builds at a time keeps runner CPU and disk sane; xargs exits
+          # non-zero when any component fails.
+          printf '%s\n' "$WARM_COMPONENTS" | grep -v '^$' \
+            | xargs -P 2 -I{} bash -c 'warm "$1"' _ {}
+
+      - name: Report runner disk use
+        if: always()
+        run: df -h /

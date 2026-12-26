@@ -330,9 +330,13 @@ assert "run: bash test/e2e/qa-e2e.sh" in qa_job, "PR QA E2E must run Kind on the
 assert "staging-e2e-disposable-vm" not in qa_job, "PR QA E2E must not hold the Staging E2E VM lock"
 assert "E2E_VM_" not in qa_job, "PR QA E2E must not use disposable-VM credentials"
 assert "CLUSTER_NAME=mcp-e2e-${suffix}" in qa_job, "parallel QA runs need unique Kind cluster names"
-assert 'E2E_IMAGE_CACHE: "1"' in qa_job and 'E2E_GHCR_PUSH: "1"' in qa_job, (
-    "QA E2E must use and refresh the content-hash GHCR cache that Staging E2E reads"
+# PR runs only READ the trusted content-hash cache (a PR must not write tags that
+# main, full QA or the release gate later pull); image-cache-warm writes from main.
+assert 'E2E_IMAGE_CACHE: "1"' in qa_job and 'E2E_GHCR_PUSH: "0"' in qa_job, (
+    "QA E2E must read the content-hash GHCR cache and must not push to it from a PR run"
 )
+assert 'E2E_GHCR_PUSH_REF_GUARD: "1"' in qa_job, "QA E2E must keep the push ref guard on"
+assert "packages: write" not in qa_job, "PR QA E2E must not hold packages: write"
 staging_script = pathlib.Path(sys.argv[2]).parent / "staging-vm.sh"
 assert 'E2E_IMAGE_CACHE:-1' in staging_script.read_text(encoding="utf-8"), (
     "staging-vm.sh must enable the content-hash GHCR cache"

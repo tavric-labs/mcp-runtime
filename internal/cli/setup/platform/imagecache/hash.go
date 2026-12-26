@@ -36,12 +36,25 @@ func ContentHashForPlatform(repoRoot, component, platform string) (string, error
 		return "", err
 	}
 	paths := append(append([]string{}, spec.HashPaths...), ".dockerignore")
+	var moduleLines []string
 	if spec.GoPackage != "" {
-		goFiles, err := goDependencyFiles(root, spec.GoPackage, platform)
+		deps, err := goDependencies(root, spec.GoPackage, platform)
 		if err != nil {
 			return "", fmt.Errorf("resolve %s Go dependencies: %w", component, err)
 		}
-		paths = append(paths, goFiles...)
+		for _, f := range deps.files {
+			if !hasAnyPathPrefix(f, spec.ExcludeHashPrefixes) {
+				paths = append(paths, f)
+			}
+		}
+		if spec.NarrowModules {
+			moduleLines = narrowedModuleLines(root, spec, deps)
+		}
+		if moduleLines != nil {
+			// Module identity comes from the build graph, not the whole root
+			// go.mod/go.sum, so unrelated requirement bumps do not rebuild.
+			paths = withoutPaths(paths, "go.mod", "go.sum")
+		}
 	}
 	// Every platform Dockerfile builds from the repository root. A change to
 	// .dockerignore can change the files present in that build context.
@@ -58,6 +71,14 @@ func ContentHashForPlatform(repoRoot, component, platform string) (string, error
 	}
 	defer rootFS.Close()
 	h := sha256.New()
+	if _, err := fmt.Fprintf(h, "schema\x00%s\x00", hashSchemaVersion); err != nil {
+		return "", err
+	}
+	if dockerfileHasFloatingBase(root, spec.Dockerfile) {
+		if _, err := fmt.Fprintf(h, "base-epoch\x00%s\x00", baseEpoch()); err != nil {
+			return "", err
+		}
+	}
 	for _, rel := range files {
 		info, err := rootFS.Stat(filepath.FromSlash(rel))
 		if err != nil {
@@ -82,17 +103,19 @@ func ContentHashForPlatform(repoRoot, component, platform string) (string, error
 			return "", err
 		}
 	}
+	for _, line := range moduleLines {
+		if _, err := fmt.Fprintf(h, "module\x00%s\x00", line); err != nil {
+			return "", err
+		}
+	}
 	sum := fmt.Sprintf("%x", h.Sum(nil))
 	return sum[:hashHexLen], nil
 }
 
-func goDependencyFiles(repoRoot, packageDir, platform string) ([]string, error) {
-	// go list resolves build tags for the same GOOS, GOARCH and CGO setting as
-	// the platform Dockerfiles. A dependency lookup error must never reuse an
-	// image with an incomplete hash.
-	arch := strings.TrimPrefix(platform, "linux/")
+// runGoList runs go list for the linux target in dir; tests replace it.
+var runGoList = func(dir, arch string) ([]byte, error) {
 	cmd := exec.Command("go", "list", "-deps", "-json", "-mod=readonly", ".")
-	cmd.Dir = filepath.Join(repoRoot, filepath.FromSlash(packageDir))
+	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+arch, "CGO_ENABLED=0")
 	out, err := cmd.Output()
 	if err != nil {
@@ -101,11 +124,35 @@ func goDependencyFiles(repoRoot, packageDir, platform string) ([]string, error) 
 		}
 		return nil, fmt.Errorf("go list: %w", err)
 	}
-	var paths []string
+	return out, nil
+}
+
+// goDeps is the resolved Go build graph of a component.
+type goDeps struct {
+	files []string
+	// modules lists the modules of the dependency packages. moduleInfoOK is
+	// false when go list did not report trustworthy module data.
+	modules      []goModuleInfo
+	moduleInfoOK bool
+}
+
+func goDependencies(repoRoot, packageDir, platform string) (goDeps, error) {
+	// go list resolves build tags for the same GOOS, GOARCH and CGO setting as
+	// the platform Dockerfiles. A dependency lookup error must never reuse an
+	// image with an incomplete hash.
+	arch := strings.TrimPrefix(platform, "linux/")
+	out, err := runGoList(filepath.Join(repoRoot, filepath.FromSlash(packageDir)), arch)
+	if err != nil {
+		return goDeps{}, err
+	}
+	deps := goDeps{moduleInfoOK: true}
+	seenModules := map[string]struct{}{}
 	decoder := json.NewDecoder(bytes.NewReader(out))
 	for {
 		var pkg struct {
 			Dir        string
+			Standard   bool
+			Module     *goModuleInfo
 			GoFiles    []string
 			CgoFiles   []string
 			CFiles     []string
@@ -119,10 +166,20 @@ func goDependencyFiles(repoRoot, packageDir, platform string) ([]string, error) 
 			if err == io.EOF {
 				break
 			}
-			return nil, fmt.Errorf("decode go list: %w", err)
+			return goDeps{}, fmt.Errorf("decode go list: %w", err)
 		}
 		if pkg.Dir == "" {
 			continue
+		}
+		switch {
+		case pkg.Module != nil:
+			key := pkg.Module.Path + "@" + pkg.Module.Version
+			if _, dup := seenModules[key]; !dup {
+				seenModules[key] = struct{}{}
+				deps.modules = append(deps.modules, *pkg.Module)
+			}
+		case !pkg.Standard:
+			deps.moduleInfoOK = false // a non-stdlib package without module data
 		}
 		relDir, ok := repoRelativeDir(repoRoot, pkg.Dir)
 		if !ok {
@@ -130,11 +187,11 @@ func goDependencyFiles(repoRoot, packageDir, platform string) ([]string, error) 
 		}
 		for _, group := range [][]string{pkg.GoFiles, pkg.CgoFiles, pkg.CFiles, pkg.CXXFiles, pkg.HFiles, pkg.SFiles, pkg.SysoFiles, pkg.EmbedFiles} {
 			for _, name := range group {
-				paths = append(paths, filepath.ToSlash(filepath.Join(relDir, name)))
+				deps.files = append(deps.files, filepath.ToSlash(filepath.Join(relDir, name)))
 			}
 		}
 	}
-	return paths, nil
+	return deps, nil
 }
 
 // repoRelativeDir reports dir relative to root. On macOS, Go reports module

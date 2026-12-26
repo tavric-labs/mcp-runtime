@@ -289,7 +289,7 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
-      packages: write
+      packages: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -424,7 +424,10 @@ jobs:
           # platform images and build+push only on a miss. Staging E2E reads the
           # same cache, so these pushes also keep its setup from rebuilding.
           E2E_IMAGE_CACHE: "1"
-          E2E_GHCR_PUSH: "1"
+          # Pull-only: PR runs read the trusted cache and build on a miss. Only the
+          # image-cache-warm workflow (push to main) writes trusted tags.
+          E2E_GHCR_PUSH: "0"
+          E2E_GHCR_PUSH_REF_GUARD: "1"
           MCP_SETUP_IMAGE_CACHE: "1"
           E2E_IMAGE_CACHE_REGISTRY: ghcr.io/${{ github.repository_owner }}/mcp-runtime
           GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}

@@ -7,6 +7,10 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ## [Unreleased]
 
+### Security
+
+- CI image cache: pull-request QA E2E runs can no longer push into the trusted GHCR cache namespace. Previously a same-repo PR could publish an image under the content hash of `main`'s sources, which `main`, the full QA run and the release-gate staging suites would then pull. PR runs are now pull-only and build on a miss; only the new `image-cache-warm` workflow (push to `main`, `packages: write` on that job only) writes trusted tags. A cached hit whose pull fails now falls back to a local build, cached images carry a provenance label, and the content hash gains a schema version and base-image freshness so old tags are not reused. Example server images and the server build context are cached by content hash too (`E2E_IMAGE_CACHE_CONTEXTS=1`). A workflow policy test keeps PR-reachable jobs from regaining push rights.
+
 ## [0.24.0] - 2026-12-26
 
 ### Added
