@@ -15,12 +15,6 @@ import (
 // `server init` writes with its flag defaults (policy-mode allow-list,
 // default-decision deny). It replaces the grep-based check that used to run in
 // test/e2e/qa-e2e.sh.
-//
-// The flag values are passed to InitServer directly, not through the binary.
-// The flag defaults themselves (--default-decision deny, --policy-mode
-// allow-list, --scope tenant, --session-required true) are pinned by the
-// server_init_help golden under test/golden/cli/testdata. The "required: true"
-// and "enabled: true" checks are substring matches, as the old grep was.
 func TestInitServerWritesGovernedDefaultsToYAML(t *testing.T) {
 	dir := t.TempDir()
 	mgr := NewServerManager(core.NewTestKubectlClient(&core.MockExecutor{}), zap.NewNop())
