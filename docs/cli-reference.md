@@ -969,7 +969,7 @@ mcp-runtime agent create acme --name "Build assistant"
 mcp-runtime agent list acme --status active --limit 50
 mcp-runtime agent get agt_01arz3ndektsv4rrffq69g5fav
 mcp-runtime agent rename agt_01arz3ndektsv4rrffq69g5fav --name "Release assistant"
-mcp-runtime agent deactivate agt_01arz3ndektsv4rrffq69g5fav
+mcp-runtime agent deactivate agt_01arz3ndektsv4rrffq69g5fav --yes
 mcp-runtime agent reactivate agt_01arz3ndektsv4rrffq69g5fav
 ```
 
@@ -1770,6 +1770,7 @@ mcp-runtime agent create <team-slug> [flags]
 
 # Deactivate an agent
 mcp-runtime agent deactivate <agent-id> [flags]
+      --yes   Confirm deactivation and session revocation
 
 # Show an agent's details
 mcp-runtime agent get <agent-id> [flags]

@@ -188,17 +188,21 @@ In the console: Agents.`,
 }
 
 func newStatusCmd(action string, active bool) *cobra.Command {
-	long := "Stop an agent from being used. Its history is kept and its active sessions are revoked. You must be an administrator or an owner of the agent's team. Undo with: mcp-runtime agent reactivate <agent-id>\n\nFind the agent ID with: mcp-runtime agent list <team-slug>\n\nIn the console: Agents."
+	long := "Stop an agent from being used. Its history is kept and its active sessions are revoked. This revokes active sessions immediately, so --yes is required. You must be an administrator or an owner of the agent's team. Undo with: mcp-runtime agent reactivate <agent-id>\n\nFind the agent ID with: mcp-runtime agent list <team-slug>\n\nIn the console: Agents."
 	if active {
 		long = "Make a deactivated agent usable again. You must be an administrator or an owner of the agent's team.\n\nFind the agent ID with: mcp-runtime agent list <team-slug> --status inactive\n\nIn the console: Agents."
 	}
-	return &cobra.Command{
+	var yes bool
+	cmd := &cobra.Command{
 		Use:     action + " <agent-id>",
 		Short:   strings.ToUpper(action[:1]) + action[1:] + " an agent",
 		Long:    long,
 		Example: "  mcp-runtime agent " + action + " agt_01arz3ndektsv4rrffq69g5fav",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if !active && !yes {
+				return fmt.Errorf("deactivating an agent revokes its active sessions; pass --yes to confirm")
+			}
 			client, err := platformapi.NewPlatformClient()
 			if err != nil {
 				return err
@@ -214,4 +218,9 @@ func newStatusCmd(action string, active bool) *cobra.Command {
 			return nil
 		},
 	}
+	if !active {
+		cmd.Example = "  mcp-runtime agent deactivate <agent-id> --yes"
+		cmd.Flags().BoolVar(&yes, "yes", false, "Confirm deactivation and session revocation")
+	}
+	return cmd
 }

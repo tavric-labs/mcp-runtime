@@ -59,7 +59,7 @@ func TestDeactivatePrintsUndoHintAndCreateHintUsesPlaceholders(t *testing.T) {
 	defer func() { hintWriter = orig }()
 
 	cmd := newStatusCmd("deactivate", false)
-	cmd.SetArgs([]string{"agt_1"})
+	cmd.SetArgs([]string{"agt_1", "--yes"})
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}
@@ -77,5 +77,26 @@ func TestDeactivatePrintsUndoHintAndCreateHintUsesPlaceholders(t *testing.T) {
 		if !strings.Contains(hints.String(), want) {
 			t.Fatalf("create hint %q missing %q", hints.String(), want)
 		}
+	}
+}
+
+func TestDeactivateRequiresYes(t *testing.T) {
+	called := false
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		called = true
+		w.Header().Set("content-type", "application/json")
+		_, _ = w.Write([]byte(`{"agent":{"id":"agt_1","status":"inactive"}}`))
+	}))
+	defer api.Close()
+	t.Setenv("MCP_PLATFORM_API_URL", api.URL)
+
+	cmd := newStatusCmd("deactivate", false)
+	cmd.SetArgs([]string{"agt_1"})
+	err := cmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "pass --yes to confirm") {
+		t.Fatalf("err = %v, want --yes refusal", err)
+	}
+	if called {
+		t.Fatal("API called without confirmation")
 	}
 }
