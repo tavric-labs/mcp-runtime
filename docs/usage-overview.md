@@ -4,10 +4,15 @@ These guides are for server publishers, team administrators, and people
 connecting MCP clients to a running platform. If you still need a platform,
 start with [Getting Started](start-here.md).
 
+Prerequisites: an account on a running platform and the `mcp-runtime` CLI
+installed and logged in. Read the three steps below in order; the later
+sections are for OAuth, verification and troubleshooting.
+
 ## From a server to a tool call
 
-1. [Server Publishing](publish-mcp-server.md): discover tool metadata, validate
-   it, build and push an image, deploy the server, and confirm readiness.
+1. [Server Publishing](publish-mcp-server.md): describe the server with
+   `server init`, validate it, build and push an image, deploy the server, and
+   confirm readiness.
 2. [Teams and Access](teams-and-access.md): understand server ownership,
    namespace isolation, and grants, including cross-team delegation. A server
    owner or authorized administrator must grant the intended caller access.
