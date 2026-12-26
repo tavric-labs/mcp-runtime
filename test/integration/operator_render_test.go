@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"mcp-runtime/test/integration/harness"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -91,7 +92,7 @@ func TestOperatorRenderEnvtest(t *testing.T) {
 	mgr, err := ctrl.NewManager(cfg, ctrl.Options{
 		Scheme:     scheme,
 		Metrics:    server.Options{BindAddress: "0"},
-		Controller: skipControllerNameValidation(),
+		Controller: harness.SkipNameValidation(),
 	})
 	if err != nil {
 		t.Fatalf("create manager: %v", err)

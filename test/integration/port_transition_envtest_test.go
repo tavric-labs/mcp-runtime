@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"mcp-runtime/test/integration/harness"
 	"testing"
 	"time"
 
@@ -34,7 +35,7 @@ func TestPortChangeRetainsRouteUntilCandidateReadyEnvtest(t *testing.T) {
 		Scheme:         scheme,
 		LeaderElection: false,
 		Metrics:        server.Options{BindAddress: "0"},
-		Controller:     skipControllerNameValidation(),
+		Controller:     harness.SkipNameValidation(),
 	})
 	if err != nil {
 		t.Fatal(err)
