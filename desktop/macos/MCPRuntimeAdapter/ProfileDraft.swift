@@ -55,6 +55,36 @@ enum AdapterCommands {
     }
 }
 
+/// Profile-card wording that depends on more than one field.
+enum ProfileCopy {
+    /// nil hides the line. A profile that only needs a sign-in has no session to
+    /// check the platform with, so "did not answer" would blame the network.
+    static func upstreamLine(upstreamReachable: Bool?, authState: String) -> String? {
+        if authState == "sign_in_required" && upstreamReachable != true { return nil }
+        switch upstreamReachable {
+        case true?: return "Platform host answered the last check"
+        case false?: return "Platform host did not answer the last check"
+        default: return "Platform host has not been checked yet"
+        }
+    }
+
+    /// The status poll failed. A refused or missing control socket just means the
+    /// service is not running: say that, or nothing when the page already does.
+    static func statusError(raw: String, installed: Bool) -> String? {
+        let unreachable = raw.contains("could not connect to") || raw.contains("No such file or directory") || raw.contains("Connection refused")
+        guard unreachable else { return raw }
+        return installed ? "The adapter service is installed but not answering. Choose Start, or open Logs." : nil
+    }
+
+    /// The raw error under a card. While the next step already says to sign in,
+    /// repeating "sign-in required; run ..." as a red error adds nothing.
+    static func problemLine(authState: String, problem: String?) -> String? {
+        guard let problem = problem, !problem.isEmpty else { return nil }
+        if authState == "sign_in_required" && problem.lowercased().hasPrefix("sign-in required") { return nil }
+        return problem
+    }
+}
+
 enum AdapterTimestamp {
     static func date(_ raw: String) -> Date? {
         let fractional = ISO8601DateFormatter()
