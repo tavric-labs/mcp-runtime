@@ -7,7 +7,7 @@ how a server, grant, session, gateway, and client fit together.
 
 | Your goal | Start with | What you need |
 |---|---|---|
-| Try user and team workflows on the public platform | [Public platform walkthrough](hosted-quickstart.md) | A user account and team access; follow the guide's example prerequisites |
+| Try user and team workflows on the public platform | [Public platform walkthrough](hosted-quickstart.md) | A user account and team access; Git and Docker running for the example |
 | Try setup and platform administration | [Deployment and Operations](hosting-overview.md) | Your own Kubernetes cluster or infrastructure to provision one |
 | Change or test MCP Runtime itself | [Development and Testing](contributor/README.md) | A source checkout and a disposable development cluster |
 

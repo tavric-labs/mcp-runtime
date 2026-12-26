@@ -31,7 +31,7 @@ your own cloud or on-premises environment to manage it yourself.
 
 | Your goal | Start with | Have ready | Success check |
 |---|---|---|---|
-| Try user and team workflows | [Public platform walkthrough](hosted-quickstart.md) | User account and team access; Git, Go, and Docker for the example | Your sample server becomes ready and your grant appears |
+| Try user and team workflows | [Public platform walkthrough](hosted-quickstart.md) | User account and team access; Git and Docker running for the example | Your sample server becomes ready and your grant appears |
 | Try platform setup and administration | [Platform Installation](self-hosting.md) | Prepared Kubernetes cluster, Docker, and kubectl | Setup passes its smoke gate and authenticated platform access works |
 | Adapt the project's deployment | [Reference deployment](reference-deployment.md) | A chosen Kubernetes distribution and deployment profile | Runtime and identity-provider endpoints work, with separate backups |
 | Develop or test changes locally | [Local Kind and test mode](contributor/local-kind.md) | Source checkout and contributor prerequisites | Local setup and cluster health checks pass |

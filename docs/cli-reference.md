@@ -136,9 +136,10 @@ named profile. Switch with `auth use` or override for a single command with
 mcp-runtime auth login --api-url https://platform.example.com
 
 # Save under a named profile
+# you are asked for the password (hidden input)
 mcp-runtime auth login \
   --api-url https://platform.example.com \
-  --email alice@acme.com --password '...' \
+  --email alice@acme.com \
   --profile alice
 
 # Switch the active profile
@@ -190,7 +191,7 @@ may change between releases.
 **[User]**
 
 ```bash
-# Interactive
+# paste an API key at the prompt (create one on the console API keys page)
 mcp-runtime auth login --api-url https://platform.example.com
 
 # Non-interactive (CI)
@@ -199,9 +200,10 @@ mcp-runtime auth login \
   --token-stdin < token.txt
 
 # Email + password
+# you are asked for the password (hidden input)
 mcp-runtime auth login \
   --api-url https://platform.example.com \
-  --email alice@acme.com --password '...' \
+  --email alice@acme.com \
   --profile alice
 
 mcp-runtime auth use alice
@@ -210,7 +212,11 @@ mcp-runtime auth logout
 ```
 
 `--api-url` takes scheme and host only, with no `/api` path. `--username` is an
-alias for `--email`; prefer `--email`.
+alias for `--email`; prefer `--email`. Passing `--email` switches from API-key
+login to password login with a hidden prompt. `--password` exists only for
+non-interactive use; the value lands in your shell history and process list, so
+prefer the prompt. `--registry-host` is optional; it saves the registry that
+`server build image` uses.
 
 **[Operator]** Check an OIDC provider before enabling the bundled mcp-auth
 authorization server. The command fetches
@@ -474,10 +480,16 @@ mcp-runtime server get workspace-demo --namespace mcp-team-acme
 mcp-runtime server status --namespace mcp-team-acme
 mcp-runtime server status workspace-demo --namespace mcp-team-acme
 mcp-runtime server connect-config workspace-demo --namespace mcp-team-acme --client claude
+mcp-runtime server connect-config workspace-demo --namespace mcp-team-acme --client vscode --output yaml
 mcp-runtime server policy inspect workspace-demo --namespace mcp-team-acme
 mcp-runtime server delete workspace-demo --namespace mcp-team-acme
 mcp-runtime server generate --metadata-dir .mcp --output manifests/
 ```
+
+`--client` picks which MCP client's configuration to print (`claude`, `cursor`,
+`vscode` or `json`; default `json`). `--output` picks how the result is
+formatted (`text`, `json` or `yaml`; default `text`). They are independent:
+`--client vscode` selects the client, `--output yaml` selects the encoding.
 
 ## catalog
 
@@ -700,17 +712,28 @@ traffic. The command exits 0 for an allow decision and 1 for a deny decision.
 Use `--policy-file` to test a local rendered policy document; the file must
 include a valid policy revision.
 
+Servers created with `server init` require agent sessions by default. Pass
+`--agent <agt_...>` and `--session <id>` (list sessions with
+`mcp-runtime access session list`), or the decision is a deny. `--human` takes
+the platform user ID (see `mcp-runtime team user list <team-slug>`) or the
+IdP `sub` claim. `--team`
+takes the team ID, not the slug; `mcp-runtime agent get <agent-id>` shows it.
+
 ```bash
 mcp-runtime access explain \
   --server workspace-demo \
   --namespace mcp-team-acme \
-  --human alice@example.com \
+  --human <user-id> \
+  --agent agt_01arz3ndektsv4rrffq69g5fav \
+  --session <session-name> \
   --tool write-file
 
 mcp-runtime access explain \
   --server workspace-demo \
   --namespace mcp-team-acme \
-  --human alice@example.com \
+  --human <user-id> \
+  --agent agt_01arz3ndektsv4rrffq69g5fav \
+  --session <session-name> \
   --tool write-file \
   --policy-file candidate-policy.json \
   --json
@@ -724,7 +747,7 @@ Team A can grant Team B's agents access to Team A's servers:
 mcp-runtime access grant init workspace-to-globex \
   --server workspace-demo \
   --namespace mcp-team-acme \
-  --team-id <globex-team-uuid> \
+  --team-id <globex-team-id> \
   --agent-id agt_01arz3ndektsv4rrffq69g5fav \
   --expires-in 4h \
   --tool echo \
@@ -736,7 +759,7 @@ MCP_PLATFORM_API_PROFILE=admin \
   mcp-runtime access session init globex-session \
     --server workspace-demo \
     --namespace mcp-team-acme \
-    --team-id <globex-team-uuid> \
+    --team-id <globex-team-id> \
     --agent-id agt_01arz3ndektsv4rrffq69g5fav \
     --trust low \
     --expires-in 4h \
@@ -921,9 +944,10 @@ directory outages deny access rather than relying on stale token claims.
 Team users log in with:
 
 ```bash
+# you are asked for the password (hidden input)
 mcp-runtime auth login \
   --api-url https://platform.example.com \
-  --email alice@acme.com --password '...' \
+  --email alice@acme.com \
   --profile alice
 ```
 

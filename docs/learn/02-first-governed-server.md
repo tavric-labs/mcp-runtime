@@ -11,7 +11,7 @@ install MCP Runtime in your own environment; see
 - Module 1 completed (you understand Grants, Sessions, and the gateway)
 - `mcp-runtime` CLI installed from the [latest GitHub release](https://github.com/mcp-runtime/mcp-runtime/releases/latest)
 - Account and team membership on an existing platform, or a local cluster running
-- Git, Go `1.26+`, and Docker with its daemon running for the example build
+- Git and Docker with its daemon running for the example build
 
 The public platform lets you try deployment, grants, and client connection.
 It denies calls to grant-protected tools because it does not verify the agent's
@@ -156,9 +156,11 @@ denied because the platform cannot verify which agent made it. You will see
 can be enabled so granted tools can run; see
 [Client Connections](../connect-clients.md).
 
-## Step 9: See it in analytics
+<span id="step-9-see-it-in-analytics"></span>
 
-Open [platform.mcpruntime.org](https://platform.mcpruntime.org) → **Analytics → Tools**.
+## Step 9: See it in the console
+
+Open the console. Team users open **Activity**; platform administrators open **Administration → Requests**.
 
 The dashboard shows the recorded tool call and its denied decision. On an
 installation that verifies agent identity, it can also show successful calls
