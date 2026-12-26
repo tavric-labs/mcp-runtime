@@ -333,6 +333,30 @@ describe("server inspector", () => {
     expect(screen.getByTestId("server-detail-copy-config")).toBeInTheDocument();
   });
 
+  it("copies exactly what the active client tab displays", async () => {
+    const user = userEvent.setup();
+    stubCatalog();
+
+    renderWorkspace();
+    await screen.findByTestId("server-list");
+    await user.click(screen.getAllByTestId("server-card-details")[0]);
+    await screen.findByTestId("server-detail-config");
+
+    for (const name of ["Claude Desktop", "Cursor", "VS Code", "Raw JSON"]) {
+      await user.click(screen.getByRole("tab", { name }));
+      const shown = screen.getByTestId("server-detail-config").textContent ?? "";
+      expect(shown).not.toBe("");
+      await user.click(screen.getByTestId("server-detail-copy-config"));
+      expect(await navigator.clipboard.readText(), name).toBe(shown);
+      expect(screen.getByTestId("server-detail-copy-config")).toHaveAccessibleName(
+        name === "Raw JSON" ? /Copy raw JSON/ : new RegExp(`Copy ${name} config`)
+      );
+    }
+    await user.click(screen.getByRole("tab", { name: "VS Code" }));
+    await user.click(screen.getByTestId("server-detail-copy-config"));
+    expect(await navigator.clipboard.readText()).toContain('"servers"');
+  });
+
   it("lists every tool the server publishes in one scrollable region", async () => {
     const user = userEvent.setup();
     stubCatalog();

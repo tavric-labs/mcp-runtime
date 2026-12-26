@@ -325,10 +325,16 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
               {installLinks.length > 0 ? "Option 2: add the config by hand" : "Add the config by hand"}
             </p>
             <span className="inline-actions">
-              <span className="section-note" aria-hidden="true">Copy raw JSON</span>
+              <span className="section-note" aria-hidden="true">
+                {configTab === "raw" ? "Copy raw JSON" : `Copy ${configTabs[configTab].label} config`}
+              </span>
               <CopyButton
-                value={connectConfig}
-                label={`Copy raw JSON for ${server.name}`}
+                value={configTabs[configTab].value}
+                label={
+                  configTab === "raw"
+                    ? `Copy raw JSON for ${server.name}`
+                    : `Copy ${configTabs[configTab].label} config for ${server.name}`
+                }
                 testId="server-detail-copy-config"
               />
             </span>
@@ -348,7 +354,7 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
           <code className="code-block" data-testid="server-detail-config">
             {configTabs[configTab].value}
           </code>
-          <p className="section-note">To use the format shown for this client, select the text above and copy it.</p>
+          <p className="section-note">The Copy button copies the text shown above; you can also select it.</p>
           <p className="section-note">
             Same from the CLI:{" "}
             <code>
