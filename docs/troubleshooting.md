@@ -2,11 +2,19 @@
 
 Common errors in sign-in, deployment, gateway policy, registry, analytics and
 connectivity, with fixes. A "server" here is a Model Context Protocol (MCP)
-server, and `<team-slug>` is your team's short ID.
+server, and `<team-slug>` is your team's short ID. A team's namespace is
+`mcp-team-<team-slug>`.
 
-Use the saved platform login for server and access management. Kubernetes
-commands below are administrator diagnostics against an explicitly selected
-kubeconfig. For production, pass `KUBECONFIG=<production-file>` per command;
+**Audience:** developers and team owners (sign-in, deployment and access
+sections) and platform administrators (registry, analytics and cluster
+sections). **Prerequisites:** the `mcp-runtime` CLI and, for most commands, a
+saved sign-in (`mcp-runtime auth login`). Start with
+[Find your symptom](#find-your-symptom).
+
+Use the saved platform login for server and access management. The `kubectl`
+commands, `--use-kube` flags and `ops` and `cluster` commands below are
+administrator diagnostics that act on the current kube context; select it
+explicitly first. For production, pass `KUBECONFIG=<production-file>` per command;
 keep production out of the default context. Reuse the installation’s saved
 configuration for any setup repair.
 
@@ -24,6 +32,7 @@ configuration for any setup repair.
 | 403 `tool_side_effect_unknown` | The server does not declare the tool or its side effect | [tool_side_effect_unknown](#tool_side_effect_unknown) |
 | 403 `grant_expired` | Every matching grant has expired | [grant_expired](#grant_expired) |
 | 503 from a tool call | The gateway cannot load its policy or sign-in settings | [503 from the gateway](#503-from-the-gateway) |
+| `server deploy` fails or a server stays `Pending` | The operator rejected the spec, or the pod cannot start | [Deploy error](#server-deploy-reports-an-operator-error), [Pending](#server-stuck-in-pending-or-notready) |
 | `server push` returns 401 | The saved sign-in was rejected | [server push returns 401](#server-push-returns-401) |
 | `ImagePullBackOff` | The cluster cannot pull the server image | [Image pull credentials](#no-basic-auth-credentials-on-image-pull) |
 | `x509: certificate signed by unknown authority` | A node or service does not trust a certificate | [x509 errors](#x509-certificate-signed-by-unknown-authority) |
@@ -135,7 +144,7 @@ Common causes:
 
 ```bash
 # A push uses saved platform/registry credentials, not a pod pull secret.
-# Re-login and retry
+# Re-login and retry.
 mcp-runtime auth login --api-url <platform-url>
 mcp-runtime server push --image <image> --scope tenant
 ```
@@ -193,7 +202,9 @@ The response body names the reason:
 - `oauth_config_missing`, `oauth_issuer_missing` or `oauth_audience_missing`: the
   server's OAuth settings are incomplete. An operator must fix them.
 - `oauth_provider_unavailable`: the gateway cannot reach or verify the identity
-  provider. See [OAuth provider unavailable](#authenticated-mcp-calls-return-503-oauth-provider-unavailable).
+  provider. Ask the platform administrator to check the identity provider
+  and its certificate chain (see the
+  [Error reference](mcp-implementation/error-reference.md)).
 
 ### Grant applied but calls still denied
 
@@ -211,7 +222,8 @@ reason does not point to a specific fix.
    mcp-runtime access session list --namespace mcp-team-<team-slug>
    ```
 
-3. Administrator only: check the gateway logs for the denial reason:
+3. Check the server logs for the denial reason (administrator; direct
+   Kubernetes mode):
    ```bash
    mcp-runtime server logs <server-name> --namespace mcp-team-<team-slug> \
      --use-kube 2>&1 | grep -E "deny|allow|session|grant"
@@ -244,6 +256,7 @@ mcp-runtime access session init new-session \
   --agent-id agt_01arz3ndektsv4rrffq69g5fav --trust low --expires-in 4h \
   --output session.yaml
 
+# Administrator only; "admin" is a saved profile name (see auth use)
 MCP_PLATFORM_API_PROFILE=admin \
   mcp-runtime access session apply --file session.yaml
 ```
@@ -296,6 +309,8 @@ failure. Do not copy a platform service key into a hand-written tenant Secret.
 <span id="tool-calls-not-showing-in-the-analytics-dashboard"></span>
 
 ### Tool calls missing from Activity or Requests
+
+These checks need cluster admin access.
 
 1. Check the ingest service is receiving events:
    ```bash
@@ -366,7 +381,7 @@ Before setup, run `mcp-runtime cluster doctor`.
 
 ### Setup pre-flight check blocked by stale Certificate
 
-```
+```text
 ERROR  Stale Certificate "registry-cert" has DNS names [registry.local]
        but the expected registry host is "registry.example.com"
 ```
@@ -439,71 +454,7 @@ orphan workloads and does not repair a discovery failure.
 - Check [GitHub Issues](https://github.com/mcp-runtime/mcp-runtime/issues)
 - [Contributor Troubleshooting](contributor/troubleshooting.md) for development-environment specific issues
 
-<span id="upgrades"></span>
-
-## Older release upgrade notes
-
-### Upgrading from 0.11.0 to 0.11.1
-
-0.11.1 fixes two regressions in 0.11.0: the gateway OAuth client used the
-analytics CA instead of the system trust store, and the operator rejected
-MCPServer specs that older releases stored with an `http://` platform
-`analytics.ingestURL`. Upgrade in this order, using the release's CLI:
-
-1. If `mcp-runtime update` refuses with a migration message, run the
-   [audience setup migration](#update-refuses-token-audience-setup-migration-required) first.
-2. Run `mcp-runtime update` from the 0.11.1 release so the operator, the
-   gateway sidecar image and the platform services move together.
-3. Confirm each MCPServer pod runs the new `mcp-gateway` image and is Ready.
-
-Do not hand-edit Deployments or MCPServer specs to work around either
-regression; the sections below show how to read the failure and recover.
-
-### Authenticated MCP calls return 503 (OAuth provider unavailable)
-
-Every authenticated call to a server with a public HTTPS issuer returns
-`503` with `oauth_provider_unavailable`. The cause in 0.11.0 is that the
-gateway fetched issuer discovery and JWKS with a client trusting only the
-analytics CA, so a public certificate (for example Let's Encrypt) failed
-verification. Read the gateway sidecar log of an affected server pod:
-
-```bash
-kubectl logs -n <server-namespace> deploy/<server-name> -c mcp-gateway --tail=100
-```
-
-A line mentioning `x509: certificate signed by unknown authority` while
-fetching the issuer confirms it. Upgrade the operator and gateway to 0.11.1
-(`mcp-runtime update`), which fetches OAuth metadata with system roots and
-keeps analytics ingest pinned to the internal CA.
-
-Do not set `OAUTH_INTERNAL_ISSUER_URL` on the operator in public or production
-installs. That backchannel is meant for Kind `--test-mode`. In production the
-`mcp-auth-server-ingress` NetworkPolicy admits only the Traefik and
-`kube-system` namespaces, so gateway traffic to the in-cluster Service fails
-with `connection refused`. Production keeps the public issuer by design.
-
-### MCPServer rejected: analytics transport requires an HTTPS ingest URL
-
-Symptoms: an MCPServer never rolls to a new gateway image, the sidecar keeps
-crash-looping on an old image (for example
-`policy: unsupported schema version`), and the operator log (`kubectl logs -n mcp-runtime
-deploy/mcp-runtime-operator-controller-manager`) shows `managed analytics transport requires an HTTPS ingest URL without
-embedded credentials`. Older releases stored the platform ingest URL in
-`spec.analytics.ingestURL` (for example
-`http://mcp-ingest.<namespace>.svc...:8081/events`), which 0.11.0 refuses.
-
-Upgrade the operator to 0.11.1: it derives the platform ingest URL from
-`MCP_ANALYTICS_INGEST_URL` and replaces a stored `http://` platform URL. An
-external `http://` ingest URL is still rejected. Inspect the stored value:
-
-```bash
-kubectl get mcpserver -A -o yaml | grep -n "ingestURL"
-kubectl get mcpserver <server-name> -n <server-namespace> -o yaml
-```
-
-Remove a hard-coded `analytics.ingestURL` from `.mcp/servers.yaml` and
-redeploy with `mcp-runtime server deploy <server-name> --update` so the
-platform keeps owning that value.
+## Update and rollback
 
 ### Update refuses: token audience setup migration required
 

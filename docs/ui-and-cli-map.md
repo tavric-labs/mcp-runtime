@@ -1,7 +1,10 @@
 # Console and CLI map
 
 Find the console screen and the `mcp-runtime` command for a task. Words in
-**bold** are on-screen labels. **>** means "then select".
+**bold** are on-screen labels. **>** means "then select". Read the first
+section of this page for the conventions, then jump to the table for your task;
+each row links to the guide with the full steps. Run
+`mcp-runtime <command> --help` for flags.
 
 - **Console only** or **CLI only** means the other side has no equivalent.
 - *Admin* is a platform administrator. *Owner* is a team owner.
@@ -24,7 +27,7 @@ Find the console screen and the `mcp-runtime` command for a task. Words in
 
 | I want to... | Console | CLI | Guide |
 |---|---|---|---|
-| Publish a server | CLI only | `mcp-runtime server init <server> --tool <tool>`<br>`mcp-runtime server validate`<br>`mcp-runtime server build image <server>`<br>`mcp-runtime server push --image <image>:<tag>`<br>`mcp-runtime server deploy <server> --team <team-slug>` | [Publish a server](publish-mcp-server.md#recommended-workflow-initialize-or-edit-mcp-metadata) |
+| Publish a server | CLI only | `mcp-runtime server init <server> --tool <tool>`<br>`mcp-runtime server validate`<br>`mcp-runtime server build image <server>`<br>`mcp-runtime server push --image <image>:<tag>`<br>`mcp-runtime server deploy <server> --scope tenant --team <team-slug>` | [Publish a server](publish-mcp-server.md#recommended-workflow-initialize-or-edit-mcp-metadata) |
 | List servers | **Servers** | `mcp-runtime server list` | [Verify from the CLI](publish-mcp-server.md#verify-from-the-cli) |
 | Check readiness and details | **Servers > View details** | `mcp-runtime server status <server> --namespace <ns>`<br>`mcp-runtime server get <server> --namespace <ns>` | [Verify from the CLI](publish-mcp-server.md#verify-from-the-cli) |
 | Find tools | **Servers**, **Tools** table | `mcp-runtime catalog tools`<br>`mcp-runtime catalog tool <name>` | [Catalog](cli-reference.md#catalog) |
