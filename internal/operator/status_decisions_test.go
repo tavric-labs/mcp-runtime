@@ -337,3 +337,31 @@ func TestCheckPolicyConfigMapReady(t *testing.T) {
 		})
 	}
 }
+
+func TestSetConditionFlipsStatusAndRefreshesTransitionTime(t *testing.T) {
+	seeded := metav1.NewTime(time.Unix(1_700_000_000, 0).UTC())
+	conditions := []metav1.Condition{
+		{Type: string(IngressReady), Status: metav1.ConditionTrue, Reason: "Ready", Message: "ok", LastTransitionTime: seeded, ObservedGeneration: 1},
+		{Type: string(ServiceReady), Status: metav1.ConditionTrue, Reason: "Ready", Message: "ok", LastTransitionTime: seeded, ObservedGeneration: 1},
+	}
+
+	SetCondition(&conditions, IngressReady, false, "Pending", "waiting for ingress", 4)
+
+	if len(conditions) != 2 {
+		t.Fatalf("conditions = %d; want 2 (updated in place, not appended)", len(conditions))
+	}
+	flipped := conditionByType(t, conditions, IngressReady)
+	if flipped.Status != metav1.ConditionFalse {
+		t.Errorf("status = %s; want False", flipped.Status)
+	}
+	if !flipped.LastTransitionTime.After(seeded.Time) {
+		t.Errorf("LastTransitionTime = %v; want refreshed to a time after the seeded %v", flipped.LastTransitionTime, seeded)
+	}
+	if flipped.Reason != "Pending" || flipped.Message != "waiting for ingress" || flipped.ObservedGeneration != 4 {
+		t.Errorf("reason/message/generation = %q/%q/%d; want Pending/waiting for ingress/4", flipped.Reason, flipped.Message, flipped.ObservedGeneration)
+	}
+	untouched := conditionByType(t, conditions, ServiceReady)
+	if !untouched.LastTransitionTime.Equal(&seeded) || untouched.Reason != "Ready" {
+		t.Errorf("unrelated condition changed: %+v", untouched)
+	}
+}
