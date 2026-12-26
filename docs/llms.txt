@@ -57,6 +57,7 @@
 
 - Overview: https://docs.mcpruntime.org/reference-overview/ — Choose commands, API/resource contracts, endpoint authorization, or Go package documentation.
 
+- Console and CLI map: https://docs.mcpruntime.org/ui-and-cli-map/ — Find the console screen and command for each task, with role limits.
 - CLI: https://docs.mcpruntime.org/cli-reference/ — Commands, flags, defaults, and examples.
 - API and CRDs: https://docs.mcpruntime.org/api-reference/ — Resource fields and HTTP endpoints.
 - API authorization matrix: https://docs.mcpruntime.org/security/authz-matrix/ — Authentication and authorization by endpoint.

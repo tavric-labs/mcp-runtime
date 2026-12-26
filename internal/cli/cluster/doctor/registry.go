@@ -15,7 +15,7 @@ import (
 func checkRegistryService(kubectl core.KubectlRunner) DoctorCheck {
 	cmd, err := kubectl.CommandArgs([]string{"get", "svc", "-n", "registry", "registry", "-o", "jsonpath={.spec.type} {.spec.ports[0].port} {.spec.ports[0].nodePort}"})
 	if err != nil {
-		return DoctorCheck{Name: "registry Service", OK: false, Detail: fmt.Sprintf("kubectl error: %v", err), Remedy: "run `./bin/mcp-runtime setup` to install the registry, or check cluster connectivity"}
+		return DoctorCheck{Name: "registry Service", OK: false, Detail: fmt.Sprintf("kubectl error: %v", err), Remedy: "run `mcp-runtime setup` to install the registry, or check cluster connectivity"}
 	}
 	out, err := runKubectlBytes(cmd)
 	fields := strings.Fields(string(out))
@@ -24,7 +24,7 @@ func checkRegistryService(kubectl core.KubectlRunner) DoctorCheck {
 			Name:   "registry Service",
 			OK:     false,
 			Detail: kubectlResultDetail(err, "Service registry/registry exposes no port"),
-			Remedy: "run `./bin/mcp-runtime setup` to install the registry",
+			Remedy: "run `mcp-runtime setup` to install the registry",
 		}
 	}
 	// HTTP installs expose the registry on a NodePort for node mirrors. HTTPS
@@ -39,7 +39,7 @@ func checkRegistryService(kubectl core.KubectlRunner) DoctorCheck {
 		Name:   "registry Service",
 		OK:     false,
 		Detail: fmt.Sprintf("Service registry/registry is %s with no node port", fields[0]),
-		Remedy: "run `./bin/mcp-runtime setup` to install the registry",
+		Remedy: "run `mcp-runtime setup` to install the registry",
 	}
 }
 
@@ -90,7 +90,7 @@ func checkRegistryReachableFromCluster(kubectl core.KubectlRunner) DoctorCheck {
 			Name:   "registry reachability (in-cluster)",
 			OK:     false,
 			Detail: detail,
-			Remedy: "run `./bin/mcp-runtime setup` if the registry is missing; check `kubectl -n registry get pods`",
+			Remedy: "run `mcp-runtime setup` if the registry is missing; check `kubectl -n registry get pods`",
 		}
 	}
 	if err := waitForDoctorPodSucceeded(kubectl, podName, "registry", 90*time.Second); err != nil {
@@ -112,7 +112,7 @@ func checkRegistryReachableFromCluster(kubectl core.KubectlRunner) DoctorCheck {
 			Name:   "registry reachability (in-cluster)",
 			OK:     false,
 			Detail: detail,
-			Remedy: "run `./bin/mcp-runtime setup` if the registry is missing; check `kubectl -n registry get pods`",
+			Remedy: "run `mcp-runtime setup` if the registry is missing; check `kubectl -n registry get pods`",
 		}
 	}
 	body, logsErr := readKubectlOutput(kubectl, []string{"logs", podName, "-n", "registry"})

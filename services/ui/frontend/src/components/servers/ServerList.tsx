@@ -6,6 +6,7 @@ import { StatusBadge } from "../../ui/Badge";
 import { Icon } from "../../ui/Icon";
 import { EmptyState } from "../../ui/States";
 import { formatAbsolute, formatAge } from "../../lib/format";
+import { docsPath } from "../../api/config";
 import { ServerCardMetrics } from "./ServerCardMetrics";
 import {
   serverAuthInfo,
@@ -74,11 +75,17 @@ export function ServerList({
     return (
       <EmptyState
         icon="server"
-        title={filtered ? "No servers match these filters." : "No MCP servers in this scope."}
+        title={filtered ? "No servers match these filters." : "No MCP servers yet."}
         detail={
-          filtered
-            ? "Widen the namespace, status, or search filters to see more servers."
-            : "Publish a server with `mcp-runtime server deploy`, or switch to a namespace that has one."
+          filtered ? (
+            "Widen the namespace, status, or search filters to see more servers."
+          ) : (
+            <>
+              Publish one from the CLI: <code>mcp-runtime server init &lt;name&gt;</code>, then{" "}
+              <code>server validate</code>, <code>server build image</code>, <code>server push</code> and{" "}
+              <code>server deploy</code>. Or pick a namespace that has a server.
+            </>
+          )
         }
         testId="server-list-empty"
         action={
@@ -86,7 +93,11 @@ export function ServerList({
             <Button variant="secondary" onClick={onClearFilters}>
               Clear filters
             </Button>
-          ) : undefined
+          ) : (
+            <a className="quiet-link" href={docsPath()} target="_blank" rel="noreferrer">
+              Publishing guide <Icon name="external" size={11} />
+            </a>
+          )
         }
       />
     );
@@ -212,7 +223,7 @@ export function ServerList({
 
                 {prompts.length || resources.length || tasks.length ? (
                   <details className="server-card-inventory" data-testid="server-card-inventory">
-                    <summary>Protocol inventory <span>{prompts.length + resources.length + tasks.length} items</span></summary>
+                    <summary>Protocol inventory <span>{prompts.length + resources.length + tasks.length} {prompts.length + resources.length + tasks.length === 1 ? "item" : "items"}</span></summary>
                     <div className="server-card-inventory-groups">
                       {[
                         { label: "Prompts", items: prompts },
@@ -289,7 +300,7 @@ export function ServerList({
                     data-testid="server-card-select"
                     onClick={() => onScope(scoped ? "" : key)}
                   >
-                    {scoped ? "Clear server filter" : "Show tools"}
+                    {scoped ? "Show all tools" : "Show tools"}
                   </Button>
                   {hasConnectConfig ? (
                     <Button
@@ -307,7 +318,7 @@ export function ServerList({
                       variant="ghost"
                       size="sm"
                       icon="trash"
-                      className="card-action-end"
+                      className="card-action-end server-retire"
                       busy={retiringKey === key}
                       data-testid="server-card-retire"
                       onClick={() => onRetire(server)}

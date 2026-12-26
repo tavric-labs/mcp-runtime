@@ -1,11 +1,16 @@
-List MCPServer resources with their Deployment/pod status, image, and pull secrets. Pass a server name to inspect one server.
+Show whether the servers in a namespace are ready. Pass a server name to
+inspect one server. Team servers live in mcp-team-<slug>, so pass --namespace
+for them. Requires mcp-runtime auth login. With --use-kube (admin only), also
+show images and pods.
+
+In the console: Servers.
 
 Usage:
   mcp-runtime server status [name] [flags]
 
 Flags:
   -h, --help               help for status
-      --namespace string   Namespace to inspect (default "mcp-servers-org")
+      --namespace string   Namespace (team servers: mcp-team-<slug>; see server list) (default "mcp-servers-org")
 
 Global Flags:
       --debug      Enable debug mode with structured error logging

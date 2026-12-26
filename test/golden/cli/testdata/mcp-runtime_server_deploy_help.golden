@@ -1,7 +1,18 @@
-Deploy a new MCPServer through the authenticated platform API identity. When .mcp metadata is present, deploy includes its image, tool side-effect metadata, prompts, resources, and tasks. If the server already exists, pass --update to redeploy it.
+Deploy a server and wait until it is ready. When .mcp metadata is present,
+deploy uses its image, tools and side effects, prompts, resources and tasks. If
+the server already exists, pass --update to redeploy it. A team server runs in
+the team namespace, mcp-team-<slug>.
+
+Requires mcp-runtime auth login. Run server push first.
+Next step: server status, then server connect-config.
+In the console: Servers.
 
 Usage:
-  mcp-runtime server deploy [name] [flags]
+  mcp-runtime server deploy <name> [flags]
+
+Examples:
+  mcp-runtime server deploy payments --scope tenant --team acme
+  mcp-runtime server deploy payments --scope tenant --team acme --update
 
 Flags:
   -h, --help                   help for deploy

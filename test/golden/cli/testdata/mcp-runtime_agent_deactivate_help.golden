@@ -1,7 +1,9 @@
-Deactivate an agent
+Stop an agent from being used. Its history is kept and its active sessions are revoked.
+
+In the console: Agents.
 
 Usage:
-  mcp-runtime agent deactivate [agent-id] [flags]
+  mcp-runtime agent deactivate <agent-id> [flags]
 
 Flags:
   -h, --help   help for deactivate

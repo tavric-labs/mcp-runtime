@@ -25,9 +25,16 @@ func New(_ *core.Runtime) *cobra.Command {
 }
 
 func newCommand(deactivate func(context.Context, string) (apikit.UserDeactivationResult, error)) *cobra.Command {
-	cmd := &cobra.Command{Use: "user", Short: "Manage platform accounts as an administrator"}
+	cmd := &cobra.Command{
+		Use:   "user",
+		Short: "Deactivate platform accounts",
+		Long: `Deactivate platform accounts. You must be a platform administrator.
+
+To create, add, list or remove team members, use mcp-runtime team user.`,
+		Example: "  mcp-runtime user deactivate <user-id> --yes",
+	}
 	var yes, jsonOutput bool
-	action := &cobra.Command{Use: "deactivate [user-id]", Short: "Permanently deactivate an account and revoke its access", Long: "Permanently disable a platform account, remove its team memberships, and revoke its API keys, registry credentials, refresh tokens and MCP sessions. Audit history and the identity tombstone remain. Transfer sole team ownership first. This differs from team user remove, which removes only one membership.", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+	action := &cobra.Command{Use: "deactivate <user-id>", Short: "Permanently deactivate an account and revoke its access", Long: "Permanently disable a platform account, remove its team memberships, and revoke its API keys, registry credentials, refresh tokens and MCP sessions. Audit history and the identity tombstone remain. Transfer sole team ownership first. This differs from team user remove, which removes only one membership.\n\nYou must be a platform administrator. This cannot be undone, so --yes is required.\n\nFind the user ID with: mcp-runtime team user list <team-slug>", Example: "  mcp-runtime user deactivate <user-id> --yes\n  mcp-runtime user deactivate <user-id> --yes --json", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		id, err := uuid.Parse(strings.TrimSpace(args[0]))
 		if err != nil {
 			return fmt.Errorf("valid user ID required")

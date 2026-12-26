@@ -1,7 +1,14 @@
-Save a local Docker image and publish it through the authenticated platform registry API. Supports tenant and org scopes.
+Upload a local Docker image to the platform registry. Use --scope tenant for
+your team or --scope org for the whole organization.
+
+Requires mcp-runtime auth login. Run server build image first.
+Next step: server deploy.
 
 Usage:
   mcp-runtime server push [flags]
+
+Examples:
+  mcp-runtime server push --image registry.example.com/acme/payments:v1.0.0 --scope tenant
 
 Flags:
   -h, --help           help for push

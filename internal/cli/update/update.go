@@ -87,7 +87,15 @@ func newCommand(d deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "update",
 		Short: "Update installed platform services to a release",
-		Long: `Update an installed MCP Runtime platform to a release.
+		Long: `Update an installed MCP Runtime platform to a release. Admin only: it changes
+the cluster in your kube context, which the plan shows with its cluster ID.
+It asks you to type 'yes' before applying (pass --yes when not interactive).
+
+Safe order:
+  mcp-runtime update --to <version> --dry-run   # review the plan, changes nothing
+  mcp-runtime update --to <version>             # apply it
+
+Details:
 
 The target comes from a release component manifest (service -> image
 repository, tag, optional digest), selected with --to (fetches the manifest
@@ -144,8 +152,6 @@ commit, even when the tag exists. Other images already present are reused.
 Deployments still on an older tag are patched. Failed builds retry once and
 cancel sibling builds. Without --build, images must already be published.
 
-The plan always shows the kube context and cluster ID. Without --dry-run,
-update asks for confirmation (or requires --yes when not interactive).
 Relative repositories resolve against the registry of the running image.`,
 		Example: `  mcp-runtime update --to v0.5.0 --dry-run
   mcp-runtime update --release-manifest ./platform-manifest.json

@@ -1,32 +1,57 @@
-MCP Runtime CLI provides commands to manage the MCP platform including:
-- Container registry
-- Kubernetes cluster
-- MCP server deployments
-- Platform configuration
+MCP Runtime deploys Model Context Protocol (MCP) servers, controls which
+agents may call which tools, and records tool calls.
+
+Start here:
+  1. Sign in and check the platform
+       mcp-runtime auth login --api-url <platform-url>
+       mcp-runtime status
+  2. Publish a server
+       mcp-runtime server init <server>
+       mcp-runtime server validate
+       mcp-runtime server build image <server>
+       mcp-runtime server push --image <image>:<tag>
+       mcp-runtime server deploy <server> --team <team-slug>
+  3. Let an agent use it
+       mcp-runtime agent create <team-slug> --name <agent-name>
+       mcp-runtime access grant init <grant> --namespace <namespace> --server <server> --agent-id <agent-id> --tool <tool>
+       mcp-runtime access grant apply --file grant.yaml
+  4. Connect an MCP client through the local adapter
+       mcp-runtime adapter proxy --runtime-url <runtime-url> --server <server> --namespace <namespace> --agent <agent-id>
+
+The "Platform administration" commands need admin access to the cluster.
+In the console: Servers, Agents, Access control.
 
 Usage:
   mcp-runtime [command]
 
-Available Commands:
-  access      Manage grants and agent sessions
-  adapter     Run the optional MCP HTTP adapter or enroll a client certificate
-  agent       Manage team-owned governance agents
-  auth        Log in to the platform API and manage saved credentials
-  bootstrap   Bootstrap cluster prerequisites (on-prem focused)
-  catalog     Search MCP Runtime catalogs
-  cluster     Manage Kubernetes cluster
-  completion  Generate the autocompletion script for the specified shell
-  credential  Manage scoped credential sources and bindings
-  gateway     Manage the shared credential gateway
-  help        Help about any command
-  ops         Operate the bundled platform stack (admin only)
-  registry    Manage container registry
-  server      Manage MCP servers
-  setup       Setup the complete MCP platform
-  status      Show platform status
-  team        Manage internal platform teams
+Get started:
+  auth        Sign in to the platform and manage saved profiles
+  status      Check your sign-in and that the platform API is reachable
+
+Publish and govern:
+  access      Control who may use which server and tools
+  adapter     Connect an MCP client through a local proxy
+  agent       Manage agent identities used in grants
+  catalog     Find tools across the servers you can see
+  server      Publish, deploy and inspect MCP servers
+
+Teams and accounts:
+  credential  Manage credential sources and bindings for servers
+  team        Manage teams and their members
+  user        Deactivate platform accounts
+
+Platform administration:
+  bootstrap   Check cluster prerequisites before setup (admin)
+  cluster     Prepare and diagnose the Kubernetes cluster (admin)
+  gateway     Manage the shared credential gateway (admin)
+  ops         Operate the bundled platform services (admin)
+  registry    Manage the container image registry
+  setup       Install MCP Runtime on a Kubernetes cluster (admin)
   update      Update installed platform services to a release
-  user        Manage platform accounts as an administrator
+
+Help and shell completion:
+  completion  Generate the autocompletion script for the specified shell
+  help        Help about any command
 
 Flags:
       --debug     Enable debug mode with structured error logging

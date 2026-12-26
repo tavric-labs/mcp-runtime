@@ -29,7 +29,7 @@ it("links exact recorded grants and labels unlinked sessions explicitly", () => 
   expect(screen.getByRole("link")).toHaveAttribute("href", "#/access?kind=grant&namespace=grant-a&name=same");
   view.rerender(<EventAccessLink event={{ ...event, payload: { matched_grant: "same" } }} kind="grant" />);
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
-  expect(screen.getByText("same (namespace unreported)")).toBeInTheDocument();
+  expect(screen.getByText("same (namespace not recorded)")).toBeInTheDocument();
 });
 
 it("resolves shared deep links within the agent API scope and queries exact activity", async () => {
@@ -58,7 +58,7 @@ it("loads audit links to the same grant and session pages", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ events: [event] }))));
   const user = userEvent.setup();
   render(<AppProviders><GatewayAuditPanel /></AppProviders>);
-  await user.click(screen.getByRole("button", { name: "Load gateway decisions" }));
+  await user.click(screen.getByRole("button", { name: "Load decisions" }));
   await screen.findByTestId("gateway-audit-table");
   expect(screen.getByRole("link", { name: "grant-a/same" })).toHaveAttribute("href", "#/access?kind=grant&namespace=grant-a&name=same");
   expect(screen.getByRole("link", { name: "session-b/sess" })).toHaveAttribute("href", "#/access?kind=session&namespace=session-b&name=sess");

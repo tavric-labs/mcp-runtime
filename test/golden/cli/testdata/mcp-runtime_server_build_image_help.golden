@@ -1,7 +1,14 @@
-Build a Docker image from Dockerfile and update metadata file.
+Build a Docker image from your Dockerfile and write the image name and tag to
+the .mcp metadata. Needs Docker. Tenant servers also need mcp-runtime auth login.
+
+Next step: server push.
 
 Usage:
   mcp-runtime server build image <server-name> [flags]
+
+Examples:
+  mcp-runtime server build image payments
+  mcp-runtime server build image payments --tag v1.0.0
 
 Flags:
       --context string         Build context directory (default ".")

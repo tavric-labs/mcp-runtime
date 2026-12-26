@@ -6,7 +6,7 @@
 public reference deployment. With a user account and team access, you can
 publish and deploy a sample MCP server, create grants, connect a client, and
 explore the user and team views. You do not need your own Kubernetes cluster.
-Allow about 10 minutes.
+Allow about 10 minutes once you have an account.
 
 This platform is for getting a feel for the user and team workflows. To try
 platform setup and administration, install MCP Runtime in your own cloud or
@@ -14,7 +14,7 @@ on-premises environment; see [Platform Installation](self-hosting.md).
 
 One limit: the public platform cannot verify which agent makes the example
 tool calls, so it denies them. You can still try the deployment, grant,
-connection, and dashboard workflows below.
+connection, and console workflows below.
 
 ## 1. Install the CLI
 
@@ -89,11 +89,16 @@ platform administrator account.
 ```bash
 mcp-runtime auth login \
   --api-url https://platform.mcpruntime.org \
-  --email you@example.com --password '...' \
+  --email you@example.com \
   --profile me
 
 mcp-runtime auth status    # confirm the profile is active
 ```
+
+You are prompted for your password.
+
+Your team slug is your team's short ID. Open **My workspace**: the namespace
+under your team name is `mcp-team-<team-slug>`.
 
 ## 3. Deploy an example server
 
@@ -108,19 +113,19 @@ git clone https://github.com/mcp-runtime/mcp-runtime
 cd mcp-runtime/examples/oauth-example-go-2025-11-25
 ```
 
-Run it locally to discover its tool names, then scaffold the metadata:
+Describe the server and its tools. This writes to `.mcp/servers.yaml` and does
+not need the server to be running:
 
 ```bash
-go run . &
-SERVER_PID=$!
-# Wait for the listening log and confirm http://localhost:8088/health.
-
 mcp-runtime server init workspace-demo \
-  --from-server http://localhost:8088
-# Discovered: aaa-ping, add, create_task, draft_release_note, echo, lower, slugify, upper, whoami
-
-kill $SERVER_PID
+  --tool aaa-ping --tool add --tool create_task --tool draft_release_note \
+  --tool echo --tool lower --tool slugify --tool upper --tool whoami
 ```
+
+`--tool` declares each tool as read, low trust; edit `.mcp/servers.yaml` to
+change that. The folder's `.mcp/servers.yaml` already describes this example as
+`oauth-example-go-2025-11-25-gateway`, and this command adds a second entry
+called `workspace-demo`.
 
 Validate the metadata, build the image, push it, and deploy:
 
@@ -128,13 +133,12 @@ Validate the metadata, build the image, push it, and deploy:
 mcp-runtime server validate --metadata-dir .mcp
 
 mcp-runtime server build image workspace-demo --tag v1
-# Prints the exact image ref, e.g.: registry.mcpruntime.org/myteam/workspace-demo:v1
+# Copy the "Push it with: ..." line that this command prints.
 
-mcp-runtime server push \
-  --image registry.mcpruntime.org/myteam/workspace-demo:v1 \
-  --scope tenant
+mcp-runtime server push --image <image-ref-from-build> --scope tenant
 
-mcp-runtime server deploy workspace-demo --scope tenant --metadata-dir .mcp
+mcp-runtime server deploy workspace-demo \
+  --scope tenant --team <team-slug> --metadata-dir .mcp
 ```
 
 `server push` publishes the local image through the authenticated platform API.
@@ -143,21 +147,26 @@ Confirm it is running:
 
 ```bash
 mcp-runtime server list
+mcp-runtime server status workspace-demo --namespace mcp-team-<team-slug>
 ```
 
 ## 4. Grant access and connect
 
-Create a grant that allows an agent to call `echo` and `add`. Replace `myteam`
-with your actual team slug. First choose an active agent ID from your team's
+On the public platform, success looks like this: the server is ready, the grant
+is listed, the client connects, and a tool call appears as **Denied** with the
+reason `missing_identity`. The denial is expected.
+
+Create a grant that allows an agent to call `echo` and `add`. Replace
+`<team-slug>` with your team slug. First choose an active agent ID from your team's
 directory:
 
 ```bash
-mcp-runtime agent list myteam --status active
+mcp-runtime agent list <team-slug> --status active
 # If your team has no suitable agent, ask a team owner to create one.
-AGENT_ID=agt_01arz3ndektsv4rrffq69g5fav # replace with the ID from the list
+AGENT_ID=<agent-id>   # an Agent ID from the list
 ```
 
-Agent display names such as `Cursor` are not IDs. Use the immutable ID returned
+Agent display names such as `Cursor` are not IDs. Use the Agent ID returned
 by `mcp-runtime agent create` or shown by `mcp-runtime agent list`. Members see
 only agents covered by an applicable grant or their own active session; ask a
 team owner for an ID if the list is empty.
@@ -165,7 +174,7 @@ team owner for an ID if the list is empty.
 ```bash
 mcp-runtime access grant init workspace-cursor \
   --server workspace-demo \
-  --namespace mcp-team-myteam \
+  --namespace mcp-team-<team-slug> \
   --agent-id "$AGENT_ID" \
   --tool echo \
   --tool add \
@@ -173,6 +182,7 @@ mcp-runtime access grant init workspace-cursor \
 
 mcp-runtime server validate --metadata-dir .mcp --grant-file grant.yaml
 mcp-runtime access grant apply --file grant.yaml
+mcp-runtime access grant list --namespace mcp-team-<team-slug>
 ```
 
 With the grant applied, start the adapter proxy to connect an MCP client to
@@ -183,49 +193,71 @@ session:
 mcp-runtime adapter proxy \
   --runtime-url https://mcp.mcpruntime.org/workspace-demo/mcp \
   --server workspace-demo \
+  --namespace mcp-team-<team-slug> \
   --agent "$AGENT_ID" \
   --auto-refresh \
   --listen 127.0.0.1:8099
 ```
 
-Point **Claude Desktop**, **Cursor**, or any MCP client at `http://127.0.0.1:8099`.
+Leave this terminal running. It prints
+`mcp-runtime adapter proxy listening on ...` when it is ready.
+
+Point your MCP client at `http://127.0.0.1:8099`. For Cursor, add this to
+`~/.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "workspace-demo": {
+      "url": "http://127.0.0.1:8099"
+    }
+  }
+}
+```
+
 The client can connect on the public platform. If it calls `echo` or `add`,
 the platform denies the call because it cannot verify which agent made it. The
 error is `401 missing_identity`. See [Client Connections](connect-clients.md)
 for the identity setup needed to allow these calls on your own installation.
 
-## 5. See it in the analytics
+<span id="5-see-it-in-the-analytics"></span>
 
-Open [platform.mcpruntime.org](https://platform.mcpruntime.org) and go to
-**Analytics → Tools**. You can inspect recorded calls and their decisions. Calls
-blocked because the platform could not verify the agent appear as denied.
+## 5. See it in the console
 
-In **Server Catalog** or **My Activity**, confirm the deployed server is
-visible to your account. Open its details to review the endpoint and connect
-configuration. The UI uses the same deployment and policy state as the CLI.
-The `Gateway` badge identifies servers configured to run the Runtime gateway;
-readiness and OAuth/header authentication have their own badges.
+Open [platform.mcpruntime.org](https://platform.mcpruntime.org). Team users open
+**Activity** to see recorded tool calls and decisions. Platform administrators
+open **Administration → Requests** (Activity is not shown to administrators).
+The calls denied because the platform could not verify the agent appear as
+**Denied**.
 
-Platform admins can open **Requests** to filter recorded gateway
-requests by time range, org/team scope, team, server, MCP method, tool,
-policy decision/version and HTTP outcome. Choose **Teams**, search a team by
-name or slug, then select it to scope the chart and totals. The **Server
-requests** table combines method and tool activity, with request counts, HTTP
-errors, p95 latency and a link to the latest request trace per group. Its rows
-are the top selected number of groups; summary totals and the chart cover all
-matching recorded requests. The chart shows local time and requests per second.
-HTTP failures, latency, identified users/agents, sessions and response traffic
-come from recorded gateway events; servers without a gateway are not counted.
+Open **Servers**, find `workspace-demo`, and select **View details** to review
+the endpoint and connect config. The console shows the same deployment and policy
+state as the CLI. The `Gateway` badge marks servers that run the Runtime
+gateway; readiness and OAuth/header authentication have their own badges.
 
-The console sidebar groups pages under **Runtime**, **Workspace**, and
-**Platform**, according to your account's access. Use **Filter navigation** to
-find a page and the account control at the bottom to view your account or sign
-out. On compact screens, open the navigation menu in the header. The theme
-button switches between dark and light mode.
+Platform administrators can use **Administration → Requests** to go further:
+
+- **Recent requests** lists tool calls and platform actions, each with its trace.
+- **Summary** shows totals, denials, HTTP errors and speed. Filter by time range,
+  who the server is published to (organization or teams), team, server, policy
+  decision, MCP method, tool, policy version and HTTP outcome. Its **Server
+  requests** table shows the busiest groups, with p95 latency and a link to the
+  latest trace; totals and the chart cover all matching requests.
+- **Gateway decisions** shows which grant and session allowed or denied each call.
+
+These figures come from recorded gateway requests; servers without a gateway are
+not counted.
+
+The console sidebar groups pages under **Runtime**, **Workspace**, and, for
+platform administrators, **Administration**. Use **Filter navigation** to find a
+page and the account control to view your account or sign out. On compact
+screens, open the navigation menu in the header. The theme button switches
+between dark and light mode.
 
 ## What's next
 
-- [Concepts](core-concepts.md): understand Grants, Sessions, Trust levels, and Side effects
+- [Console and CLI](reference-overview.md#console-and-cli): find the command that matches each console page
+- [Concepts](core-concepts.md): understand grants, sessions, trust levels, and side effects
 - [Publish an MCP Server](publish-mcp-server.md): full build, push, deploy guide
 - [Platform Installation](self-hosting.md): install MCP Runtime in your own cloud or on-premises environment
 - [CLI reference](cli-reference.md): every command with flags and examples

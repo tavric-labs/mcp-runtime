@@ -1,7 +1,19 @@
-Port-forward a common platform service
+Forwards a local port to one platform service until you press Ctrl+C. It changes nothing in the cluster.
+
+Targets (default local port):
+  analytics-api  8085
+  grafana        3000
+  platform-api   8080
+  prometheus     9090
+  runtime-api    8084
+  ui             8082
 
 Usage:
-  mcp-runtime ops port-forward [target] [flags]
+  mcp-runtime ops port-forward <target> [flags]
+
+Examples:
+  mcp-runtime ops port-forward grafana
+  mcp-runtime ops port-forward ui --port 9000
 
 Flags:
       --address string   Addresses to listen on (default "127.0.0.1")

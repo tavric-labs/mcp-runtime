@@ -29,6 +29,13 @@ const (
 	SessionResource = "mcpagentsession"
 )
 
+// hintWriter receives next-step hints so that stdout stays machine readable.
+var hintWriter io.Writer = os.Stderr
+
+func hint(format string, args ...any) {
+	_, _ = fmt.Fprintf(hintWriter, format+"\n", args...)
+}
+
 // AccessManager handles access grant and session operations.
 type AccessManager struct {
 	kubectl *core.KubectlClient
@@ -49,7 +56,7 @@ func DefaultAccessManager(runtime *core.Runtime) *AccessManager {
 
 // BindUseKubeFlag wires the shared --use-kube flag onto the command.
 func (m *AccessManager) BindUseKubeFlag(cmd *cobra.Command) {
-	cmd.PersistentFlags().BoolVar(&m.useKube, "use-kube", false, "Use direct Kubernetes mode with kubectl; requires admin/operator cluster access (admin/dev/test only)")
+	cmd.PersistentFlags().BoolVar(&m.useKube, "use-kube", false, "Admin only: change Kubernetes directly with kubectl instead of the platform API (admin/dev/test)")
 }
 
 func (m *AccessManager) accessListQueryNamespace(namespace string, allNamespaces bool) string {
@@ -107,6 +114,7 @@ func (m *AccessManager) InitGrantManifest(opts accessManifestInitOptions) error 
 		return err
 	}
 	core.Success(fmt.Sprintf("Wrote access grant manifest to %s", opts.Output))
+	hint("Next: mcp-runtime access grant apply --file %s", opts.Output)
 	return nil
 }
 
@@ -126,6 +134,7 @@ func (m *AccessManager) InitSessionManifest(opts accessManifestInitOptions) erro
 		return err
 	}
 	core.Success(fmt.Sprintf("Wrote access session manifest to %s", opts.Output))
+	hint("Next: mcp-runtime access session apply --file %s", opts.Output)
 	return nil
 }
 
@@ -142,7 +151,11 @@ func (m *AccessManager) RevokeGrantSessions(name, namespace string) error {
 	if err != nil {
 		return err
 	}
-	core.Success(fmt.Sprintf("Revoked %d session(s) linked to grant %s/%s", count, strings.TrimSpace(namespace), strings.TrimSpace(name)))
+	noun := "sessions"
+	if count == 1 {
+		noun = "session"
+	}
+	core.Success(fmt.Sprintf("Revoked %d %s linked to grant %s/%s", count, noun, strings.TrimSpace(namespace), strings.TrimSpace(name)))
 	return nil
 }
 
@@ -449,6 +462,13 @@ func (m *AccessManager) listAccessPlatform(ctx context.Context, plat *platformap
 			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%v\n", g.Name, g.Namespace, g.ServerRef.Name, mode, g.Disabled)
 		}
 		_ = tw.Flush()
+		if len(grants) == 0 {
+			prefix := "No grants yet."
+			if nsFilter != "" {
+				prefix = fmt.Sprintf("No grants in namespace %s.", nsFilter)
+			}
+			hint("%s Create a grant to let an agent use a server: mcp-runtime access grant init --help", prefix)
+		}
 		return nil
 	case SessionResource:
 		sessions, err := plat.ListSessions(ctx, nsFilter)
@@ -461,6 +481,13 @@ func (m *AccessManager) listAccessPlatform(ctx context.Context, plat *platformap
 			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%v\n", s.Name, s.Namespace, s.ServerRef.Name, s.Revoked)
 		}
 		_ = tw.Flush()
+		if len(sessions) == 0 {
+			prefix := "No sessions yet."
+			if nsFilter != "" {
+				prefix = fmt.Sprintf("No sessions in namespace %s.", nsFilter)
+			}
+			hint("%s A session is created when an agent connects through mcp-runtime adapter proxy.", prefix)
+		}
 		return nil
 	default:
 		return core.NewWithBase(nil, fmt.Sprintf("unsupported access resource %q", resource))
@@ -559,6 +586,8 @@ func (m *AccessManager) ApplyAccessResource(file string) error {
 				"component": "access",
 			})
 		}
+		core.Success(fmt.Sprintf("Applied access manifest %s", file))
+		hint("Next: %s", applyNextCommand(file))
 		return nil
 	}
 	if err := kubeapply.ApplyManifestFromFile(m.kubectl.CommandArgs, file, os.Stdout, os.Stderr); err != nil {
@@ -568,6 +597,39 @@ func (m *AccessManager) ApplyAccessResource(file string) error {
 		})
 	}
 	return nil
+}
+
+// applyNextCommand picks the list command that shows what was just applied.
+func applyNextCommand(file string) string {
+	const grantList = "mcp-runtime access grant list"
+	path, err := kubeapply.ResolveRegularFilePath(file)
+	if err != nil {
+		return grantList
+	}
+	data, err := kubeapply.ReadFileAtPath(path)
+	if err != nil {
+		return grantList
+	}
+	decoder := k8syaml.NewYAMLOrJSONDecoder(bytes.NewReader(data), 4096)
+	sessions := false
+	for {
+		var document struct {
+			Kind string `json:"kind"`
+		}
+		if err := decoder.Decode(&document); err != nil {
+			break
+		}
+		switch strings.TrimSpace(document.Kind) {
+		case "MCPAccessGrant":
+			return grantList
+		case "MCPAgentSession":
+			sessions = true
+		}
+	}
+	if sessions {
+		return "mcp-runtime access session list"
+	}
+	return grantList
 }
 
 func (m *AccessManager) warnAccessManifest(file string) {
@@ -613,7 +675,7 @@ func (m *AccessManager) DeleteAccessResource(resource, name, namespace string) e
 				"component": "access",
 			})
 		}
-		_, _ = fmt.Fprintf(os.Stdout, "%s %q deleted\n", resource, name)
+		core.Success(fmt.Sprintf("Deleted %s %s/%s", resourceNoun(resource), namespace, name))
 		return nil
 	}
 
@@ -627,6 +689,30 @@ func (m *AccessManager) DeleteAccessResource(resource, name, namespace string) e
 		})
 	}
 	return nil
+}
+
+func resourceNoun(resource string) string {
+	if resource == SessionResource {
+		return "session"
+	}
+	return "grant"
+}
+
+// reportToggle names what changed; value is the new disabled (grant) or revoked
+// (session) state.
+func reportToggle(resource, name, namespace string, value bool) {
+	verb, next := "Enabled", "disable"
+	switch {
+	case resource == SessionResource && value:
+		verb, next = "Revoked", "unrevoke"
+	case resource == SessionResource:
+		verb, next = "Restored", "revoke"
+	case value:
+		verb, next = "Disabled", "enable"
+	}
+	noun := resourceNoun(resource)
+	core.Success(fmt.Sprintf("%s %s %s/%s", verb, noun, namespace, name))
+	hint("Next: mcp-runtime access %s %s %s --namespace %s (to undo)", noun, next, name, namespace)
 }
 
 // ToggleAccessResource enables/disables grants or revokes/unrevokes sessions.
@@ -669,7 +755,7 @@ func (m *AccessManager) ToggleAccessResource(resource, name, namespace string, v
 				"component": "access",
 			})
 		}
-		_, _ = fmt.Fprintf(os.Stdout, "updated %s %q\n", resource, name)
+		reportToggle(resource, name, namespace, value)
 		return nil
 	}
 

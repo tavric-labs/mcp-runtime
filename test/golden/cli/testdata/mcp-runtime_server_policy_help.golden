@@ -1,10 +1,10 @@
-Inspect rendered gateway policy for an MCP server
+Inspect the access policy of a server
 
 Usage:
   mcp-runtime server policy [command]
 
 Available Commands:
-  inspect     Show the rendered gateway policy document for a server
+  inspect     Show the access policy the gateway enforces for a server
 
 Flags:
   -h, --help   help for policy

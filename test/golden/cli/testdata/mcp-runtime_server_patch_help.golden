@@ -1,7 +1,7 @@
-Patch an MCP server manifest
+Change fields of a server in the cluster. Admin only: requires --use-kube and cluster access, and changes the cluster.
 
 Usage:
-  mcp-runtime server patch [name] [flags]
+  mcp-runtime server patch <name> [flags]
 
 Flags:
   -h, --help                help for patch

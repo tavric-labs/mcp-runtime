@@ -208,6 +208,15 @@ describe("ApiKeysWorkspace", () => {
     expect(headers.get("x-csrf-token")).toBe("csrf-token-1");
     expect(headers.get("authorization")).toBeNull();
 
+    // The notice says how to use the key, without putting it in the command.
+    expect(notice).toHaveTextContent(`mcp-runtime auth login --api-url ${window.location.origin}`);
+    expect(notice).toHaveTextContent("--token-stdin");
+    for (const code of notice.querySelectorAll("code")) {
+      expect(code).not.toHaveTextContent("mcpu_supersecret");
+    }
+    expect(within(notice).getByTestId("one-time-key-copy")).toHaveClass("btn-primary");
+    expect(within(notice).getByTestId("one-time-key-dismiss")).not.toHaveClass("btn-primary");
+
     // Dismissing destroys the only copy.
     await user.click(screen.getByTestId("one-time-key-dismiss"));
     expect(screen.queryByTestId("one-time-key")).not.toBeInTheDocument();
@@ -314,6 +323,15 @@ describe("ApiKeysWorkspace", () => {
     expect(await screen.findByTestId("create-key-error")).toHaveTextContent(
       "You do not have permission to do that."
     );
+  });
+
+  it("never shows a raw response body as the error message", async () => {
+    stub(() => ({ status: 500, body: { error: "boom" } }));
+
+    renderKeys();
+
+    const error = await screen.findByTestId("keys-error", {}, { timeout: 5000 });
+    expect(error).not.toHaveTextContent("{");
   });
 
   it("requires an explicit confirmation before revoking", async () => {

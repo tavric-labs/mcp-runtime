@@ -11,9 +11,9 @@ import { SelectField, TextField } from "../../ui/Field";
 import { Icon } from "../../ui/Icon";
 import { PageHeader } from "../../ui/PageHeader";
 import { MetricGrid } from "../../ui/MetricCard";
-import { formatTimestamp } from "../../lib/format";
+import { formatTimestamp, readableError } from "../../lib/format";
 import { EmptyState, ErrorState, LoadingState } from "../../ui/States";
-import { useAdminReload, useTeamMembers, useTeams } from "../../hooks/useAdminData";
+import { adminErrorMessage, useAdminReload, useTeamMembers, useTeams } from "../../hooks/useAdminData";
 import { createTeam, createTeamUser, removeTeamMember, setTeamMemberRole } from "../../api/admin";
 import { APIRequestError } from "../../api/client";
 import type { TeamMembership, TeamRecord } from "../../api/types";
@@ -70,7 +70,7 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
       setNotice(successMessage);
       reload();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The change could not be applied.");
+      setError(readableError(cause, "The change could not be applied. Try again."));
       setUserConflict(key === "create-user" && cause instanceof APIRequestError && cause.status === 409);
     } finally {
       setBusyKey("");
@@ -95,7 +95,7 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
       return;
     }
     const slug = teamForm.slug.trim();
-    void runAction("create-team", `Team "${teamForm.name.trim()}" created.`, async () => {
+    void runAction("create-team", `Team "${teamForm.name.trim()}" created. Next: add members below.`, async () => {
       await createTeam(slug, teamForm.name.trim());
       setTeamForm(null);
       setSelectedSlug(slug);
@@ -163,13 +163,13 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
         },
         {
           id: "id",
-          header: "ID",
+          header: "Team ID",
           cell: (team) => (
             <span className="copy-row">
               <span className="copy-value" title={team.id}>
                 {team.id}
               </span>
-              <CopyButton value={team.id} label={`Copy the identifier for ${team.name || team.slug}`} />
+              <CopyButton value={team.id} label={`Copy the team ID for ${team.name || team.slug}`} />
             </span>
           ),
         },
@@ -289,10 +289,10 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
       <PageHeader
         title="Teams"
         breadcrumb={[{ label: managedTeams ? "My workspace" : "Administration" }, { label: "Teams" }]}
-        description="Team ownership, members, namespaces, and associated agents."
+        description="Teams, their members and agents. Each team's servers live in its namespace."
         actions={
           <>
-            <Button variant="secondary" icon="refresh" onClick={reload} data-testid="teams-refresh">
+            <Button variant="secondary" icon="refresh" onClick={reload} busy={teamsQuery.isFetching || membersQuery.isFetching} data-testid="teams-refresh">
               Refresh
             </Button>
             {!managedTeams ? <Button
@@ -333,7 +333,7 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
               required
               error={formErrors.slug}
               announceError
-              hint="Used for the team namespace and API paths."
+              hint="Short team ID, for example acme. Lowercase letters, digits and hyphens. Used for the team namespace and in CLI commands."
               data-testid="team-slug"
               onChange={(event) => setTeamForm({ ...teamForm, slug: event.target.value })}
             />
@@ -347,6 +347,9 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
               onChange={(event) => setTeamForm({ ...teamForm, name: event.target.value })}
             />
           </div>
+          <p className="section-note">
+            Same from the CLI: <code className="wrap-anywhere">mcp-runtime team create {SLUG_PATTERN.test(teamForm.slug.trim()) ? teamForm.slug.trim() : "<slug>"} --name &lt;name&gt;</code>
+          </p>
           <div className="form-footer">
             <Button variant="ghost" onClick={() => setTeamForm(null)} disabled={busyKey !== ""}>
               Cancel
@@ -377,11 +380,11 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
             columns={teamColumns}
             rows={teams}
             rowKey={(team) => team.id || team.slug}
-            caption="Tenant teams with slug, namespace, and identifier."
+            caption="Teams with short ID (slug), namespace and team ID."
             regionLabel="Team directory"
             testId="teams-table"
             selectedKey={selectedTeam ? selectedTeam.id || selectedTeam.slug : undefined}
-            emptyMessage="No teams found."
+            emptyMessage={managedTeams ? "No teams yet. Ask a platform administrator." : "No teams yet. Choose New team to create one."}
           />
         </AsyncSection>
       </section>
@@ -389,10 +392,10 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
       {selectedTeam ? <section className="section" aria-label="Selected team overview" data-testid="team-overview">
         <h2 className="section-title">{selectedTeam.name || selectedTeam.slug}</h2>
         <dl className="detail-grid">
-          <div><dt>Team ID</dt><dd className="copy-row"><span className="copy-value">{selectedTeam.id}</span><CopyButton value={selectedTeam.id} label="Copy selected team ID" /></dd></div>
-          <div><dt>Slug</dt><dd>{selectedTeam.slug}</dd></div>
           <div><dt>Namespace</dt><dd>{selectedTeam.namespace || "Not recorded"}</dd></div>
+          <div><dt>Slug</dt><dd>{selectedTeam.slug}</dd></div>
           <div><dt>Created</dt><dd>{selectedTeam.created_at ? formatTimestamp(selectedTeam.created_at) : "Not recorded"}</dd></div>
+          <div><dt>Team ID</dt><dd className="copy-row"><span className="copy-value">{selectedTeam.id}</span><CopyButton value={selectedTeam.id} label="Copy selected team ID" /></dd></div>
         </dl>
         <MetricGrid label="Selected team membership" metrics={[
           { label: "Members", value: membersQuery.isSuccess ? members.length : undefined, hint: "Includes owners" },
@@ -454,8 +457,13 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
           <form className="form-panel" onSubmit={submitUser} data-testid="team-user-form" noValidate>
             <h3 className="form-panel-title">{userForm.existing ? "Add an existing user to" : "Create an account in"} {selectedTeam.name || selectedTeam.slug}</h3>
             <p className="section-note" style={{ marginBottom: "var(--space-4)" }}>
-              {userForm.existing ? "Use the existing account's user ID from a team's member list. Their password stays unchanged." : "This creates a new platform account with the temporary password you set. For an account that already exists, choose Add existing user."}
+              {userForm.existing ? (managedTeams ? "Copy the user ID from a team's member list, or ask a platform administrator. Their password does not change." : "Copy the user ID from Operations > Users or from a team's member list. Their password does not change.") : "This creates a new platform account with the temporary password you set. For an account that already exists, choose Add existing user."}
             </p>
+            {userForm.existing ? (
+              <p className="section-note" style={{ marginBottom: "var(--space-4)" }}>
+                Same from the CLI: <code className="wrap-anywhere">mcp-runtime team user add {selectedTeam.slug} &lt;user-id&gt; --role {userForm.role}</code>
+              </p>
+            ) : null}
             {error ? (
               <p role="alert" className="notice notice-danger" data-testid="team-user-error">{error}</p>
             ) : null}
@@ -541,7 +549,7 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
         ) : membersQuery.error ? (
           <ErrorState
             title="Team members could not be loaded."
-            detail={membersQuery.error instanceof Error ? membersQuery.error.message : ""}
+            detail={adminErrorMessage(membersQuery.error)}
             onRetry={() => void membersQuery.refetch()}
             testId="team-members-error"
           />
@@ -553,9 +561,14 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
             caption="Members of the selected team, with role and user identifier."
             regionLabel="Team members"
             testId="team-members-table"
-            emptyMessage="No members in this team."
+            emptyMessage="No members yet. Use Create account in this team or Add existing user above."
           />
         )}
+        {selectedTeam ? (
+          <p className="section-note">
+            Same from the CLI: <code className="wrap-anywhere">mcp-runtime team user list {selectedTeam.slug}</code>
+          </p>
+        ) : null}
       </section>
 
       {selectedTeam ? <TeamAgentsPanel key={selectedTeam.id} team={selectedTeam} members={membersQuery.isSuccess ? members : undefined} /> : null}

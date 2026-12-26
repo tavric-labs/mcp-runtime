@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"os/signal"
 	"syscall"
@@ -20,10 +21,12 @@ func newProxyCmd(_ *core.Runtime) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "proxy",
-		Short: "Run a local Streamable HTTP MCP proxy that forwards to the runtime",
-		Long: `Start a local HTTP listener that accepts Streamable HTTP MCP traffic from an
-agent SDK and forwards each request to the configured platform runtime route.
-The default certificate mode presents an enrolled session's client certificate.
+		Short: "Run a local proxy that connects an MCP client to a server",
+		Long: `Start a local proxy and point your MCP client at it. It accepts Streamable HTTP
+MCP traffic and forwards each request to the server URL in --runtime-url:
+https://<mcp-host>/<server>/mcp, shown in the server details in the console.
+By default it presents a session's client certificate. It runs until you stop it.
+Sign in first, unless you pass certificate files or use header mode.
 
 Use certificate files or provide --server and --agent to enroll a certificate at startup.
 When the target server enables OAuth, the local MCP client must send Authorization
@@ -35,6 +38,9 @@ This mode requires verified HTTPS and does not enroll a certificate or create a
 platform session. The client can send application credentials directly, or use
 --credential-header-env Header-Name=ENV_NAME (repeatable) or --config to inject
 local credential sources. Header values are never configured in server metadata.`,
+		Example: `  mcp-runtime adapter proxy --runtime-url https://mcp.example.com/workspace-demo/mcp \
+    --server workspace-demo --namespace mcp-team-acme \
+    --agent agt_01arz3ndektsv4rrffq69g5fav --auto-refresh --listen 127.0.0.1:8099`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			resolvedFlags, sources, err := resolveHeaderConfig(cmd, flags, headerFlags)
 			if err != nil {
@@ -52,7 +58,7 @@ local credential sources. Header values are never configured in server metadata.
 				if cfg.AuthMode == agentadapter.AuthModeHeader {
 					return fmt.Errorf("header mode requires an https --runtime-url (or $%s)", agentadapter.EnvRuntimeURL)
 				}
-				return fmt.Errorf("certificate identity requires an https --runtime-url (or $%s)", agentadapter.EnvRuntimeURL)
+				return fmt.Errorf("certificate identity requires an https --runtime-url (or $%s). Use the server URL https://<mcp-host>/<server>/mcp, shown in the server details in the console", agentadapter.EnvRuntimeURL)
 			}
 
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
@@ -77,6 +83,7 @@ local credential sources. Header values are never configured in server metadata.
 
 			fmt.Fprintf(cmd.ErrOrStderr(), "mcp-runtime adapter proxy listening on %s -> %s\n",
 				cfg.ListenAddr, cfg.RuntimeURL.String())
+			fmt.Fprintf(cmd.ErrOrStderr(), "Point your MCP client at %s. Press Ctrl+C to stop.\n", clientURL(cfg.ListenAddr))
 			return agentadapter.RunHTTPProxy(ctx, cfg)
 		},
 	}
@@ -88,4 +95,17 @@ local credential sources. Header values are never configured in server metadata.
 	cmd.Flags().StringVar(&listenAddr, "listen", os.Getenv(agentadapter.EnvListenAddr),
 		"Local listen address (default: $"+agentadapter.EnvListenAddr+" or "+agentadapter.DefaultListenAddr+")")
 	return cmd
+}
+
+// clientURL is the address a local MCP client connects to. The proxy forwards
+// every MCP path to the server URL; a wildcard listen host is reached on loopback.
+func clientURL(listen string) string {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		return "http://" + listen + "/mcp"
+	}
+	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port) + "/mcp"
 }

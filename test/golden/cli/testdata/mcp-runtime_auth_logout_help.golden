@@ -1,7 +1,13 @@
-Delete saved platform credentials on this machine
+Delete every saved platform profile on this machine, not only the current one.
+To switch to another profile instead, run: mcp-runtime auth use <profile>
+
+This does not revoke API keys on the platform, and it does not unset MCP_PLATFORM_API_TOKEN.
 
 Usage:
   mcp-runtime auth logout [flags]
+
+Examples:
+  mcp-runtime auth logout
 
 Flags:
   -h, --help   help for logout

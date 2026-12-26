@@ -247,7 +247,7 @@ func (m *ClusterManager) CheckClusterStatus() error {
 	// #nosec G204 -- fixed kubectl command.
 	output, err := m.kubectl.CombinedOutput([]string{"cluster-info"})
 	if err != nil {
-		wrappedErr := core.WrapWithBase(core.ErrClusterNotAccessible, err, fmt.Sprintf("cluster not accessible: %v", err))
+		wrappedErr := core.WrapWithBase(core.ErrClusterNotAccessible, err, fmt.Sprintf("cluster not accessible: %s\nCheck the current kube context and kubeconfig, or run mcp-runtime cluster doctor. Platform users can use mcp-runtime status.", kubeerr.CommandDetail(string(output), err)))
 		core.Error("Cluster not accessible")
 		core.LogStructuredError(m.logger, wrappedErr, "Cluster not accessible")
 		return wrappedErr

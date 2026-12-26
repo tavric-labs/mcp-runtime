@@ -18,14 +18,14 @@ export function TeamMembershipPanel({ teams }: TeamMembershipPanelProps) {
         <h2 className="section-title" id="team-membership-title">
           Team membership
         </h2>
-        <p className="section-note">Each team owns one namespace.</p>
+        <p className="section-note">A team’s servers live in its namespace.</p>
       </div>
 
       {teams.length === 0 ? (
         <EmptyState
           icon="users"
           title="You are not a member of any team."
-          detail="Team namespaces appear here once an administrator adds you."
+          detail="Ask a team owner or administrator to add you."
           testId="teams-empty"
         />
       ) : (
@@ -42,8 +42,8 @@ export function TeamMembershipPanel({ teams }: TeamMembershipPanelProps) {
                       <p className="server-card-namespace">{namespace || "No namespace"}</p>
                     </div>
                     {team.role ? (
-                      <StatusBadge tone={roleTone(team.role)} label={`Your role: ${team.role}`}>
-                        {team.role}
+                      <StatusBadge tone={roleTone(team.role)}>
+                        {`Your role: ${team.role}`}
                       </StatusBadge>
                     ) : null}
                   </div>

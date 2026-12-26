@@ -1,13 +1,28 @@
-Create and list internal teams through the platform API.
+Create and list teams, and manage who belongs to them.
+
+A team has a slug (a short team ID, used in commands) and a namespace, which is
+where its MCP servers live.
+
+Sign in first: mcp-runtime auth login --api-url <platform-url>
+Only platform administrators can create teams. Administrators and team owners
+can change a team's members.
+
+In the console: Teams
+
+Next: mcp-runtime team user create <team-slug> --email <email> --role owner
 
 Usage:
   mcp-runtime team [command]
 
+Examples:
+  mcp-runtime team list
+  mcp-runtime team create <team-slug> --name "Acme Corp"
+  mcp-runtime team user list <team-slug>
+
 Available Commands:
-  create      Create a team and managed namespace
-  init        Deprecated: use team create instead
+  create      Create a team and its namespace
   list        List teams
-  user        Manage password-login users for a team
+  user        Create, add, list and remove team members
 
 Flags:
   -h, --help   help for team

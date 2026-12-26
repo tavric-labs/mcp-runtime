@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { readAgentUsage } from "../../api/userWorkflows";
 import type { RecentActivity, RequestUsage } from "../../api/types";
-import { formatTimestamp } from "../../lib/format";
+import { formatTimestamp, readableError } from "../../lib/format";
 import { MetricGrid } from "../../ui/MetricCard";
 import { DataTable, buildColumns } from "../../ui/DataTable";
 import { Button } from "../../ui/Button";
@@ -42,13 +42,14 @@ export function AgentActivityPanel({ agentID, platformAdmin }: { agentID: string
       <SelectField label="Activity time range" value={hours} options={[{ value: "1", label: "Last hour" }, { value: "24", label: "Last 24 hours" }, { value: "168", label: "Last 7 days" }]} onChange={event => setHours(event.target.value)} />
       <Button variant="secondary" onClick={() => void query.refetch()}>Refresh activity</Button>
     </div>
-    {query.isPending ? <LoadingState label="Loading agent activity…" /> : query.error ? <ErrorState title="Agent activity is unavailable." detail={query.error instanceof Error ? query.error.message : ""} onRetry={() => void query.refetch()} testId="agent-activity-error" /> : <>
+    {query.isPending ? <LoadingState label="Loading agent activity…" /> : query.error ? <ErrorState title="Agent activity is unavailable." detail={readableError(query.error, "Could not load activity. This does not mean there was none. Try again.")} onRetry={() => void query.refetch()} testId="agent-activity-error" /> : <>
       <MetricGrid label="Agent tool call totals" metrics={[
         { label: "Tool calls", value: query.data?.totals.events },
         { label: "Gateway allowed", value: query.data?.totals.allowed },
         { label: "Gateway denied", value: query.data?.totals.denied },
         { label: "HTTP failures", value: query.data?.totals.http_failures },
       ]} />
+      {query.data?.totals.events === 0 ? <p className="notice notice-info">No calls yet. Connect this agent (Connect tab), run a tool from your MCP client, then refresh.</p> : null}
       <p>Last observed tool call: {lastSeen ? formatTimestamp(lastSeen) : "None recorded in this window"}.</p>
       <p className="section-note">Allowed is a gateway policy decision, not proof the tool succeeded. MCP errors can use HTTP 200. Totals cover the selected window; each table shows at most 50 rows.</p>
       <DataTable columns={columns} rows={query.data?.requests ?? []} rowKey={row => JSON.stringify([row.namespace, row.server, row.rpc_method, row.tool_name, row.decision, row.policy_version])} caption="Tool calls grouped by server, tool and gateway decision." regionLabel="Agent tool call groups" testId="agent-tool-calls" emptyMessage="No tool calls recorded in this window." />

@@ -71,3 +71,36 @@ export function formatAge(value: string | undefined, now = Date.now()): string {
   if (days < 60) return `${days}d`;
   return `${Math.round(days / 30)}mo`;
 }
+
+// Turns a failed request into a sentence a person can act on. Raw response
+// bodies, HTML error pages and bare machine codes never reach the screen.
+export function readableError(error: unknown, fallback: string): string {
+  if (!(error instanceof Error)) return fallback;
+  if (error.name === "ForbiddenError") {
+    // A specific reason from the server is kept; codes and generic text are not.
+    const reason = sentence(error.message, "");
+    return reason.includes(" ") && reason !== "insufficient permissions"
+      ? reason
+      : "You do not have permission to view or change this. Ask a team owner or administrator.";
+  }
+  if (error.name === "UnauthorizedError") return "Your session ended. Sign in again.";
+  if (error.name === "CSRFError") return "Your session expired. Reload the page and try again.";
+
+  return sentence(error.message, fallback);
+}
+
+function sentence(raw: string, fallback: string): string {
+  const message = raw.trim();
+  if (!message || message.startsWith("<")) return fallback;
+  try {
+    const body: unknown = JSON.parse(message);
+    if (body && typeof body === "object") {
+      const { message: text, error: code } = body as { message?: unknown; error?: unknown };
+      if (typeof text === "string" && text) return text;
+      return typeof code === "string" && code.includes(" ") ? code : fallback;
+    }
+  } catch {
+    // Not JSON: fall through to the plain-text checks.
+  }
+  return /^[a-z0-9_]+$/.test(message) ? fallback : message;
+}

@@ -1,7 +1,12 @@
-Show one tool from the catalog
+Show one tool by name. Use -o json for its description, endpoint and connect
+config. Requires mcp-runtime auth login. List names with: mcp-runtime catalog tools
 
 Usage:
-  mcp-runtime catalog tool [name] [flags]
+  mcp-runtime catalog tool <name> [flags]
+
+Examples:
+  mcp-runtime catalog tool list_invoices
+  mcp-runtime catalog tool list_invoices --server payments -o json
 
 Flags:
       --drift string         Drift filter: declared, ungoverned, missing
@@ -9,10 +14,10 @@ Flags:
       --namespace string     Namespace filter
   -o, --output string        Output format: table, json, yaml (default "table")
   -q, --query string         Search text
-      --risk string          Risk filter: low, medium, high
+      --risk string          Informational risk level filter: low, medium, high
       --server string        Server name filter
       --side-effect string   Side effect filter: read, write, destructive
-      --team string          Team ID filter
+      --team string          Team ID filter, not the slug (see team_id in -o json output)
       --trust string         Required trust filter: low, medium, high
 
 Global Flags:

@@ -57,6 +57,9 @@ func newMCPAuthResourceCmd() *cobra.Command {
 	apply := &cobra.Command{
 		Use:   "apply",
 		Short: "Add or update one resource's login, client and connector",
+		Long: "Changes the cluster: writes one resource's wiring into the installed MCP Auth. " +
+			"Run with --dry-run first, then with --yes.",
+		Example: "  mcp-runtime cluster mcp-auth resource apply --file resource.yaml --kubeconfig <path> --context <context> --dry-run",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if file == "" || kubeconfig == "" || kubeContext == "" {
 				return errors.New("--file, --kubeconfig, and --context are required")
@@ -112,6 +115,7 @@ func newMCPAuthCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "mcp-auth",
 		Short: "Manage the installed MCP Auth server's connectors and resources",
+		Long:  "Manage sign-in wiring for the installed MCP Auth server: its main identity connector and the MCP servers that sign people in on their own. Needs cluster admin access.",
 	}
 	cmd.AddCommand(newMCPAuthConnectorCmd())
 	cmd.AddCommand(newMCPAuthResourceCmd())

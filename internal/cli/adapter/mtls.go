@@ -212,7 +212,7 @@ func resolveAuth(
 		return nil, noop, fmt.Errorf("--server (or $%s) is required to enroll a certificate", EnvAdapterServer)
 	}
 	if strings.TrimSpace(sessionFlags.agent) == "" {
-		return nil, noop, fmt.Errorf("--agent (or $%s) is required to enroll a certificate", EnvAdapterAgent)
+		return nil, noop, fmt.Errorf("--agent (or $%s) is required to enroll a certificate; list agent IDs with mcp-runtime agent list <team-slug>", EnvAdapterAgent)
 	}
 	trustDomain := strings.TrimSpace(idFlags.trustDomain)
 

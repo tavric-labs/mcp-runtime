@@ -1,7 +1,13 @@
-List agents in a team
+List a team's agents and their agent IDs.
+
+In the console: Agents.
 
 Usage:
-  mcp-runtime agent list [team-slug] [flags]
+  mcp-runtime agent list <team-slug> [flags]
+
+Examples:
+  mcp-runtime agent list acme
+  mcp-runtime agent list acme --status active --limit 50
 
 Flags:
       --cursor string   Continue a paginated result

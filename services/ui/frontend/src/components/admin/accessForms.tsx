@@ -34,10 +34,12 @@ export type SessionDraft = {
 
 // The three values api/v1alpha1 accepts for a trust level and a side effect.
 const TRUST_OPTIONS = [
-  { value: "low", label: "low" },
-  { value: "medium", label: "medium" },
-  { value: "high", label: "high" },
+  { value: "low", label: "Low" },
+  { value: "medium", label: "Medium" },
+  { value: "high", label: "High" },
 ];
+const TRUST_HINT = "A tool requires a trust level. The grant sets the maximum and the session records consented trust; the lower one applies.";
+const SIDE_EFFECT_LABELS: Record<string, string> = { read: "Read", write: "Write", destructive: "Destructive" };
 export const SIDE_EFFECTS = ["read", "write", "destructive"];
 
 type SubjectMode = "team" | "human" | "agent" | "human_agent";
@@ -108,7 +110,7 @@ function SubjectFields({
           { value: "agent", label: "Agent" },
           { value: "human_agent", label: "Human and agent" },
         ]}
-        hint="Agent choices come from the selected team's active agent directory."
+        hint={needsAgent ? "Agent choices come from the selected team's active agents." : undefined}
         onChange={(event) => selectMode(event.target.value as SubjectMode)}
       />
 
@@ -194,7 +196,7 @@ function SubjectFields({
         ) : !teamSlug ? (
           <div className="field">
             <span className="field-label">Member</span>
-            <EmptyState title="Select a team to load its members." testId={`${testPrefix}-members-unselected`} />
+            <span className="field-hint" data-testid={`${testPrefix}-members-unselected`}>Select a team to load its members.</span>
             <button type="button" className="link-button" onClick={() => setCustomHuman(true)}>
               Enter a custom human ID
             </button>
@@ -238,7 +240,7 @@ function SubjectFields({
                   label: `${member.email || member.user_id} (${member.user_id})`,
                 })),
               ]}
-              hint="The selected member’s stable user ID is submitted."
+              hint="The member’s user ID is saved."
               onChange={(event) => onChange({ ...subject, humanID: event.target.value })}
             />
             <button type="button" className="link-button" onClick={() => setCustomHuman(true)}>
@@ -252,14 +254,14 @@ function SubjectFields({
         !teamSlug ? (
           <div className="field">
             <span className="field-label">Agent</span>
-            <EmptyState title="Select a listed team to load active agents." testId={`${testPrefix}-agents-unselected`} />
+            <span className="field-hint" data-testid={`${testPrefix}-agents-unselected`}>Select a listed team to load active agents.</span>
           </div>
         ) : agentsQuery.error ? (
           <div className="field">
             <span className="field-label">Agent</span>
             <ErrorState
               title="Team agents could not be loaded."
-              detail="Retry the directory request before selecting an agent."
+              detail="Try again before selecting an agent."
               onRetry={() => void agentsQuery.refetch()}
               testId={`${testPrefix}-agents-error`}
             />
@@ -272,7 +274,7 @@ function SubjectFields({
         ) : activeAgents.length === 0 ? (
           <div className="field">
             <span className="field-label">Agent</span>
-            <EmptyState title="This team has no active agents." detail="Create or reactivate an agent in the directory first." testId={`${testPrefix}-agents-empty`} />
+            <EmptyState title="This team has no active agents." detail="Create or reactivate an agent on the Agents page first." testId={`${testPrefix}-agents-empty`} />
           </div>
         ) : (
           <>
@@ -369,7 +371,7 @@ function ServerChoice({ servers, value, namespace, error, onChange }: ServerChoi
         required
         error={error}
         announceError
-        hint="No servers were returned for this namespace; enter the MCPServer name."
+        hint="No servers are listed for this namespace. Enter the server name."
         onChange={(event) => onChange(event.target.value)}
       />
     );
@@ -382,7 +384,7 @@ function ServerChoice({ servers, value, namespace, error, onChange }: ServerChoi
       required
       error={error}
       announceError
-      hint="MCPServer objects visible in this namespace."
+      hint="Servers you can see in this namespace."
       options={[
         { value: "", label: "Select a server" },
         ...inScope.map((server) => ({ value: server.name, label: server.name })),
@@ -494,6 +496,7 @@ export function GrantForm({
 
       <fieldset className="form-fieldset">
         <legend>Subject</legend>
+        <p className="field-hint">Who gets this access.</p>
         {!fixedAgent ? <label className="inline-actions"><input type="checkbox" checked={delegating} onChange={(event) => { setDelegating(event.target.checked); updateDraft({ ...draft, teamID: "", humanID: "", agentID: "" }); }} />Delegate to another team</label> : null}
         <div className="form-grid">
           {fixedAgent ? <dl className="detail-grid" data-testid="grant-fixed-agent">
@@ -527,7 +530,7 @@ export function GrantForm({
             label="Maximum trust"
             value={draft.maxTrust}
             options={TRUST_OPTIONS}
-            hint="A call is denied when the tool needs more trust than this."
+            hint={TRUST_HINT}
             data-testid="grant-trust"
             onChange={(event) => updateDraft({ ...draft, maxTrust: event.target.value })}
           />
@@ -564,7 +567,7 @@ export function GrantForm({
                         })
                       }
                     />
-                    {effect}
+                    {SIDE_EFFECT_LABELS[effect]}
                   </label>
                 );
               })}
@@ -574,7 +577,7 @@ export function GrantForm({
                 {errors.effects}
               </span>
             ) : (
-              <span className="field-hint">Submitted as written here; nothing is added silently.</span>
+              <span className="field-hint">Read only looks up data, write changes it, destructive deletes or cannot be undone.</span>
             )}
           </div>
         </div>
@@ -588,7 +591,7 @@ export function GrantForm({
 
       <div className="form-footer">
         <span className="form-footer-note">
-          Policy version and tool rules are left at their server-side defaults.
+          Per-tool rules are not set from this form.
         </span>
         <Button variant="ghost" onClick={onCancel} disabled={busy}>
           Cancel
@@ -651,6 +654,7 @@ export function SessionForm({
   return (
     <form className="form-panel" onSubmit={handleSubmit} data-testid="session-create-form" noValidate>
       <h3 className="form-panel-title">Create an agent session</h3>
+      <p className="section-note" style={{ marginBottom: "var(--space-5)" }}>Agents usually get a session automatically through <code>mcp-runtime adapter proxy</code>. Create one by hand only when you need to. It works only if an active grant covers the same server and identity.</p>
 
       <fieldset className="form-fieldset">
         <legend>Identity</legend>
@@ -689,6 +693,7 @@ export function SessionForm({
 
       <fieldset className="form-fieldset">
         <legend>Subject</legend>
+        <p className="field-hint">Who gets this access.</p>
         <div className="form-grid">
           <SubjectFields
             testPrefix="session"
@@ -716,7 +721,7 @@ export function SessionForm({
             label="Consented trust"
             value={draft.consentedTrust}
             options={TRUST_OPTIONS}
-            hint="The ceiling this session consented to, capped again by the grant."
+            hint={TRUST_HINT}
             data-testid="session-trust"
             onChange={(event) => updateDraft({ ...draft, consentedTrust: event.target.value })}
           />
@@ -741,7 +746,7 @@ export function SessionForm({
       ) : null}
 
       <div className="form-footer">
-        <span className="form-footer-note">Policy version is left at its server-side default.</span>
+        <span className="form-footer-note">You can revoke this session at any time.</span>
         <Button variant="ghost" onClick={onCancel} disabled={busy}>
           Cancel
         </Button>

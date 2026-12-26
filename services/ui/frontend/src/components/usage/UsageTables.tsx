@@ -1,9 +1,13 @@
 import { useMemo } from "react";
 
+import { StatusBadge, decisionTone } from "../../ui/Badge";
 import { DataTable, buildColumns } from "../../ui/DataTable";
+import { decisionLabel } from "./labels";
 import { ProportionList } from "../../ui/ProportionBar";
 import { formatAbsolute, formatTimestamp } from "../../lib/format";
 import type { RecentActivity, ServerUsage, ToolUsage } from "../../api/types";
+
+const NO_CALLS = "No calls yet. Calls appear here after an agent uses a tool through the gateway.";
 
 export function ServerUsageTable({ rows }: { rows: ServerUsage[] }) {
   const columns = useMemo(
@@ -39,12 +43,12 @@ export function ServerUsageTable({ rows }: { rows: ServerUsage[] }) {
       columns={columns}
       rows={rows}
       rowKey={(row) => `${row.namespace}/${row.server}`}
-      caption="MCP servers in scope, with request, allow, and deny counts."
+      caption="Servers you can see, with total, allowed and denied requests."
       regionLabel="Server usage"
       testId="server-usage-table"
       rowTestId="server-usage-row"
       emptyTestId="server-usage-empty"
-      emptyMessage="No server activity in this window."
+      emptyMessage={NO_CALLS}
     />
   );
 }
@@ -72,12 +76,12 @@ export function ToolUsageTable({ rows }: { rows: ToolUsage[] }) {
       columns={columns}
       rows={rows}
       rowKey={(row) => `${row.server}/${row.tool_name}/${row.agent_id || ""}/${row.human_id || ""}`}
-      caption="Tools invoked in scope, with request and deny counts per server."
+      caption="Tools that were called, with total and denied requests per server."
       regionLabel="Tool usage"
       testId="tool-usage-table"
       rowTestId="tool-usage-row"
       emptyTestId="tool-usage-empty"
-      emptyMessage="No tool activity in this window."
+      emptyMessage={NO_CALLS}
     />
   );
 }
@@ -86,15 +90,15 @@ export function RecentActivityTable({ rows }: { rows: RecentActivity[] }) {
   return (
     <div className="table-region" data-testid="recent-activity-scroll" tabIndex={0} role="region" aria-label="Recent gateway activity">
       <table className="data-table" data-testid="recent-activity-table">
-        <caption className="visually-hidden">Recent gateway activity in your accessible namespaces.</caption>
-        <thead><tr><th scope="col">Time</th><th scope="col">Server</th><th scope="col">Tool</th><th scope="col">Decision</th></tr></thead>
+        <caption className="visually-hidden">Recent gateway activity you have access to.</caption>
+        <thead><tr>{["Time", "Server", "Tool", "Decision"].map((label) => <th key={label} scope="col"><span className="th-static">{label}</span></th>)}</tr></thead>
         <tbody>
-          {rows.length === 0 ? <tr><td colSpan={4} className="table-empty">No recent activity in this window.</td></tr> : rows.map((row, index) => (
+          {rows.length === 0 ? <tr><td colSpan={4} className="table-empty">{NO_CALLS}</td></tr> : rows.map((row, index) => (
             <tr key={`${row.timestamp}-${row.server || ""}-${row.tool_name || ""}-${index}`}>
               <th scope="row"><time dateTime={row.timestamp}>{formatTimestamp(row.timestamp)}</time></th>
               <td>{row.server || "—"}<span className="cell-detail">{row.namespace || ""}</span></td>
               <td>{row.tool_name || row.event_type || "—"}</td>
-              <td>{row.decision || "unknown"}</td>
+              <td><StatusBadge tone={decisionTone(row.decision)}>{decisionLabel(row.decision)}</StatusBadge></td>
             </tr>
           ))}
         </tbody>

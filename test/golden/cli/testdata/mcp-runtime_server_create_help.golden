@@ -1,7 +1,9 @@
-Create a new MCP server deployment
+Create a server in the cluster from flags or a YAML file. Admin only: requires
+--use-kube and cluster access, and changes the cluster. To publish a server the
+normal way, use server deploy.
 
 Usage:
-  mcp-runtime server create [name] [flags]
+  mcp-runtime server create <name> [flags]
 
 Flags:
       --file string        YAML file with server spec

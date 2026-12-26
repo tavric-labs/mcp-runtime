@@ -75,10 +75,12 @@ func (o *gatewayOptions) validate() error {
 // NewGateway is "mcp-runtime gateway": it manages the shared credential gateway
 // that signs people in for header-authenticated MCP servers.
 func NewGateway() *cobra.Command {
-	root := &cobra.Command{Use: "gateway", Short: "Manage the shared credential gateway", Long: `Manage the shared credential gateway: one workload of the mcp-gateway image, run in
+	root := &cobra.Command{Use: "gateway", Short: "Manage the shared credential gateway (admin)", Long: `Manage the shared credential gateway: one workload of the mcp-gateway image, run in
 credential mode, that collects each person's upstream headers at sign-in and
 injects them on later requests. It is separate from the per-server gateway
-sidecars the operator manages.`}
+sidecars the operator manages.
+
+Needs cluster admin access. Use 'gateway status' to see what is installed.`}
 	root.AddCommand(newGatewayApplyCmd(), newGatewayStatusCmd())
 	return root
 }
@@ -98,16 +100,20 @@ pushing the server's .mcp/servers.yaml and running apply configures the gateway
 and MCP Auth. Each derived service reads its resource-client key from client.pem,
 supplied with --secret-file client.pem=<file>. Header values people submit live
 only in the gateway's memory, so restarting MCP Auth does not clear them;
-restarting the gateway does.`, RunE: func(cmd *cobra.Command, _ []string) error {
-		if err := opts.validate(); err != nil {
-			return err
-		}
-		base, err := os.ReadFile(opts.file) // #nosec G304 -- explicit operator-supplied configuration.
-		if err != nil {
-			return errors.New("gateway configuration file is unreadable")
-		}
-		return runAuthGateway(cmd, &opts, base)
-	}}
+restarting the gateway does.
+
+Changes the cluster. --file, --tls-secret, --kubeconfig, --context and
+--expect-cluster-id are required. Run with --dry-run first, then with --yes.`,
+		Example: `  mcp-runtime gateway apply --file gateway.json --secret-file client.pem=client.pem --tls-secret <secret> --kubeconfig <path> --context <context> --expect-cluster-id <id> --dry-run`, RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := opts.validate(); err != nil {
+				return err
+			}
+			base, err := os.ReadFile(opts.file) // #nosec G304 -- explicit operator-supplied configuration.
+			if err != nil {
+				return errors.New("gateway configuration file is unreadable")
+			}
+			return runAuthGateway(cmd, &opts, base)
+		}}
 	opts.bind(cmd)
 	return cmd
 }
@@ -923,16 +929,18 @@ func mode0444() *int32                        { v := int32(0444); return &v }
 
 func newGatewayStatusCmd() *cobra.Command {
 	var o gatewayOptions
-	cmd := &cobra.Command{Use: "status", Short: "Show the credential gateway workload and the services it serves", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		if o.kubeconfig == "" || o.kubeContext == "" || o.clusterID == "" {
-			return errors.New("--kubeconfig, --context and --expect-cluster-id are required")
-		}
-		client, _, err := o.connect(cmd.Context())
-		if err != nil {
-			return err
-		}
-		return writeGatewayStatus(cmd.Context(), cmd.OutOrStdout(), client)
-	}}
+	cmd := &cobra.Command{Use: "status", Short: "Show the credential gateway workload and the services it serves", Args: cobra.NoArgs,
+		Long:    "Shows whether the shared credential gateway is ready and which services it serves. It changes nothing and prints no keys. --kubeconfig, --context and --expect-cluster-id are required.",
+		Example: "  mcp-runtime gateway status --kubeconfig <path> --context <context> --expect-cluster-id <id>", RunE: func(cmd *cobra.Command, _ []string) error {
+			if o.kubeconfig == "" || o.kubeContext == "" || o.clusterID == "" {
+				return errors.New("--kubeconfig, --context and --expect-cluster-id are required")
+			}
+			client, _, err := o.connect(cmd.Context())
+			if err != nil {
+				return err
+			}
+			return writeGatewayStatus(cmd.Context(), cmd.OutOrStdout(), client)
+		}}
 	cmd.Flags().StringVar(&o.kubeconfig, "kubeconfig", "", "Explicit kubeconfig path")
 	cmd.Flags().StringVar(&o.kubeContext, "context", "", "Explicit Kubernetes context")
 	cmd.Flags().StringVar(&o.clusterID, "expect-cluster-id", "", "Expected kube-system namespace UID")

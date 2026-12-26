@@ -2,6 +2,8 @@
 package access
 
 import (
+	"strings"
+
 	"github.com/spf13/cobra"
 
 	"mcp-runtime/internal/cli/core"
@@ -17,15 +19,27 @@ func New(runtime *core.Runtime) *cobra.Command {
 func NewWithManager(mgr *AccessManager) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "access",
-		Short: "Manage grants and agent sessions",
-		Long: `Commands for managing MCPAccessGrant Kubernetes resources and platform-stored agent sessions.
+		Short: "Control who may use which server and tools",
+		Long: `Control who may use which MCP server and which of its tools.
 
-With mcp-runtime auth login, commands use the platform API by default for normal
-user and admin workflows. Use --use-kube only for admin/dev/test direct
-Kubernetes grant operations; sessions always require the platform API. Direct
-grant operations require kubectl plus admin/operator kubeconfig and RBAC access.
-For platform workflows, run mcp-runtime auth login --api-url
-<platform-url> and stay on the platform API path.`,
+A grant says who may use a server, up to what trust level and side effects.
+A session is a time-limited or revocable consent to use a grant.
+
+Typical flow:
+  mcp-runtime agent create <team-slug> --name <name>
+  mcp-runtime access grant init <name> --server <server> --namespace <namespace> \
+    --agent-id <agent-id> --tool <tool>
+  mcp-runtime access grant apply --file grant.yaml
+  mcp-runtime adapter proxy --runtime-url <server-url> --server <server> \
+    --namespace <namespace> --agent <agent-id>
+
+A team's namespace is mcp-team-<team-slug>.
+
+Sign in first: mcp-runtime auth login --api-url <platform-url>
+In the console: Access control.
+
+Admin only: --use-kube changes grants directly in Kubernetes with kubectl and an
+admin kubeconfig. Sessions always require the platform API.`,
 	}
 
 	mgr.BindUseKubeFlag(cmd)
@@ -37,7 +51,12 @@ For platform workflows, run mcp-runtime auth login --api-url
 func newGrantCmd(mgr *AccessManager) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "grant",
-		Short: "Manage MCPAccessGrant resources",
+		Short: "Create and manage access grants",
+		Long: `A grant says who may use a server, up to what trust level and side effects.
+
+Next step: mcp-runtime access grant init --help
+
+In the console: Access control.`,
 	}
 	cmd.AddCommand(newGrantInitCmd(mgr))
 	cmd.AddCommand(newListCmd(mgr, GrantResource, "grants"))
@@ -53,7 +72,7 @@ func newGrantCmd(mgr *AccessManager) *cobra.Command {
 func newRevokeGrantSessionsCmd(mgr *AccessManager) *cobra.Command {
 	var namespace string
 	cmd := &cobra.Command{
-		Use:   "revoke-sessions [grant-name]",
+		Use:   "revoke-sessions <grant-name>",
 		Short: "Revoke every session issued from a grant",
 		Long:  "Revoke active agent sessions linked to this grant while leaving the grant itself enabled. This action uses the platform API and records audit events.",
 		Args:  cobra.ExactArgs(1),
@@ -68,7 +87,11 @@ func newRevokeGrantSessionsCmd(mgr *AccessManager) *cobra.Command {
 func newSessionCmd(mgr *AccessManager) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "session",
-		Short: "Manage platform-stored agent sessions",
+		Short: "Manage agent sessions",
+		Long: `A session is a time-limited or revocable consent to use a grant. The adapter
+creates one when an agent connects, so you rarely create sessions by hand.
+
+In the console: Access control.`,
 	}
 	cmd.AddCommand(newSessionInitCmd(mgr))
 	cmd.AddCommand(newListCmd(mgr, SessionResource, "sessions"))
@@ -76,17 +99,25 @@ func newSessionCmd(mgr *AccessManager) *cobra.Command {
 	cmd.AddCommand(newApplyCmd(mgr, "session"))
 	cmd.AddCommand(newDeleteCmd(mgr, SessionResource, "session"))
 	cmd.AddCommand(newToggleCmd(mgr, SessionResource, "revoke", "Revoke an agent session", true))
-	cmd.AddCommand(newToggleCmd(mgr, SessionResource, "unrevoke", "Clear the revoked flag on an agent session", false))
+	cmd.AddCommand(newToggleCmd(mgr, SessionResource, "unrevoke", "Restore a revoked session", false))
 	return cmd
 }
 
 func newGrantInitCmd(mgr *AccessManager) *cobra.Command {
 	opts := accessManifestInitOptions{}
 	cmd := &cobra.Command{
-		Use:   "init [name]",
-		Short: "Initialize an MCPAccessGrant manifest",
-		Long:  "Initialize an MCPAccessGrant YAML manifest for review or apply. Use --tool to seed allow rules and --side-effect to set the permitted side-effect classes.",
-		Args:  cobra.ExactArgs(1),
+		Use:   "init <name>",
+		Short: "Write a grant file to review and apply",
+		Long: `Write an access grant (MCPAccessGrant) to a YAML file. Nothing changes on the
+platform until you apply it. Use --tool to allow named tools and --side-effect
+to set what they may do: read, write or destructive.
+
+Name at least one of --agent-id, --human-id, --team-id or --subject-from-token-file.
+
+Next step: mcp-runtime access grant apply --file grant.yaml`,
+		Example: `  mcp-runtime access grant init workspace-ops --server workspace-demo --namespace mcp-team-acme \
+    --agent-id agt_01arz3ndektsv4rrffq69g5fav --tool echo --tool add --output grant.yaml`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.Name = args[0]
 			return mgr.InitGrantManifest(opts)
@@ -94,6 +125,7 @@ func newGrantInitCmd(mgr *AccessManager) *cobra.Command {
 	}
 	bindAccessInitCommonFlags(cmd, &opts)
 	cmd.Flags().StringVar(&opts.SubjectFromTokenFile, "subject-from-token-file", "", "File containing a JWT; its sub claim becomes the human subject (grant to the identity a client will present; cannot be combined with --human-id)")
+	cmd.Flags().Lookup("trust").Usage = "Maximum trust level: low, medium, or high"
 	cmd.Flags().StringVar(&opts.Mode, "mode", "enforce", "Grant policy mode: enforce or monitor")
 	cmd.Flags().StringArrayVar(&opts.SideEffects, "side-effect", []string{"read"}, "Allowed side effect class: read, write, or destructive; repeat for multiple")
 	cmd.Flags().StringArrayVar(&opts.Tools, "tool", nil, "Tool name to allow; repeat for multiple tools")
@@ -107,10 +139,13 @@ func newGrantInitCmd(mgr *AccessManager) *cobra.Command {
 func newSessionInitCmd(mgr *AccessManager) *cobra.Command {
 	opts := accessManifestInitOptions{}
 	cmd := &cobra.Command{
-		Use:   "init [name]",
-		Short: "Initialize an MCPAgentSession manifest",
-		Long:  "Initialize an MCPAgentSession YAML input for admin platform apply. Sessions are stored in Postgres, not Kubernetes. Adapter auto-refresh usually creates sessions automatically.",
-		Args:  cobra.ExactArgs(1),
+		Use:   "init <name>",
+		Short: "Write a session file for an administrator to apply",
+		Long: `Write an agent session (MCPAgentSession) to a YAML file for an administrator to
+apply. You rarely need this: the adapter creates sessions when an agent connects.
+
+Next step: mcp-runtime access session apply --file session.yaml`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.Name = args[0]
 			return mgr.InitSessionManifest(opts)
@@ -121,6 +156,7 @@ func newSessionInitCmd(mgr *AccessManager) *cobra.Command {
 	cmd.Flags().StringVar(&opts.UpstreamSecretKey, "upstream-token-key", "token", "Secret key for --upstream-token-secret")
 	cmd.Flags().StringVar(&opts.ExpiresAt, "expires-at", "", "Optional RFC3339 expiry timestamp")
 	cmd.Flags().StringVar(&opts.ExpiresIn, "expires-in", "", "Optional relative expiry duration, for example 1h or 30m")
+	cmd.Flags().Lookup("trust").Usage = "Consented trust level: low, medium, or high"
 	cmd.Flags().BoolVar(&opts.Revoked, "revoked", false, "Initialize the session as revoked")
 	cmd.Flags().StringVar(&opts.Output, "output", "session.yaml", "Output manifest path")
 	return cmd
@@ -128,11 +164,11 @@ func newSessionInitCmd(mgr *AccessManager) *cobra.Command {
 
 func bindAccessInitCommonFlags(cmd *cobra.Command, opts *accessManifestInitOptions) {
 	cmd.Flags().StringVar(&opts.Namespace, "namespace", core.DefaultServerNamespace, "Manifest namespace")
-	cmd.Flags().StringVar(&opts.Server, "server", "", "Target MCPServer name")
-	cmd.Flags().StringVar(&opts.ServerNamespace, "server-namespace", "", "Target MCPServer namespace (default: --namespace)")
-	cmd.Flags().StringVar(&opts.HumanID, "human-id", "", "Human subject ID")
-	cmd.Flags().StringVar(&opts.AgentID, "agent-id", "", "Agent subject ID")
-	cmd.Flags().StringVar(&opts.TeamID, "team-id", "", "Team subject ID")
+	cmd.Flags().StringVar(&opts.Server, "server", "", "Server name (required)")
+	cmd.Flags().StringVar(&opts.ServerNamespace, "server-namespace", "", "Namespace of the server (default: --namespace)")
+	cmd.Flags().StringVar(&opts.HumanID, "human-id", "", "Human ID: platform user ID (see mcp-runtime team user list <team-slug>) or the sub claim from your identity provider")
+	cmd.Flags().StringVar(&opts.AgentID, "agent-id", "", "Agent ID (agt_...; see mcp-runtime agent list <team-slug>)")
+	cmd.Flags().StringVar(&opts.TeamID, "team-id", "", "Team ID, not the slug (see mcp-runtime agent get <agent-id>)")
 	cmd.Flags().StringVar(&opts.Trust, "trust", "low", "Trust level: low, medium, or high")
 	cmd.Flags().StringVar(&opts.PolicyVersion, "policy-version", policypkg.DefaultVersion, "Policy version")
 	cmd.Flags().BoolVar(&opts.Force, "force", false, "Replace output file if it already exists")
@@ -143,8 +179,9 @@ func newListCmd(mgr *AccessManager, resource, label string) *cobra.Command {
 	var namespace string
 	var allNamespaces bool
 	cmd := &cobra.Command{
-		Use:   "list",
-		Short: "List access " + label,
+		Use:     "list",
+		Short:   "List access " + label,
+		Example: "  mcp-runtime access " + strings.TrimSuffix(label, "s") + " list\n  mcp-runtime access " + strings.TrimSuffix(label, "s") + " list --namespace mcp-team-acme",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.ListAccessResources(resource, namespace, allNamespaces)
 		},
@@ -157,7 +194,7 @@ func newListCmd(mgr *AccessManager, resource, label string) *cobra.Command {
 func newGetCmd(mgr *AccessManager, resource, label string) *cobra.Command {
 	var namespace string
 	cmd := &cobra.Command{
-		Use:   "get [name]",
+		Use:   "get <name>",
 		Short: "Get an access " + label,
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -171,13 +208,15 @@ func newGetCmd(mgr *AccessManager, resource, label string) *cobra.Command {
 func newApplyCmd(mgr *AccessManager, label string) *cobra.Command {
 	var file string
 	cmd := &cobra.Command{
-		Use:   "apply",
-		Short: "Apply a " + label + " manifest",
+		Use:     "apply",
+		Short:   "Apply a " + label + " file",
+		Long:    "Create or update the " + label + " described in a YAML file. Sign in first.\n\nNext step: mcp-runtime access " + label + " list\n\nIn the console: Access control.",
+		Example: "  mcp-runtime access " + label + " apply --file " + label + ".yaml",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.ApplyAccessResource(file)
 		},
 	}
-	cmd.Flags().StringVar(&file, "file", "", "Manifest file to apply")
+	cmd.Flags().StringVar(&file, "file", "", "YAML file to apply (required)")
 	_ = cmd.MarkFlagRequired("file")
 	return cmd
 }
@@ -185,7 +224,7 @@ func newApplyCmd(mgr *AccessManager, label string) *cobra.Command {
 func newDeleteCmd(mgr *AccessManager, resource, label string) *cobra.Command {
 	var namespace string
 	cmd := &cobra.Command{
-		Use:   "delete [name]",
+		Use:   "delete <name>",
 		Short: "Delete an access " + label,
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -199,7 +238,7 @@ func newDeleteCmd(mgr *AccessManager, resource, label string) *cobra.Command {
 func newToggleCmd(mgr *AccessManager, resource, use, short string, value bool) *cobra.Command {
 	var namespace string
 	cmd := &cobra.Command{
-		Use:   use + " [name]",
+		Use:   use + " <name>",
 		Short: short,
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

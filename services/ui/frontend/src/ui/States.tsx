@@ -4,7 +4,7 @@ import { Icon, type IconName } from "./Icon";
 
 type EmptyStateProps = {
   title: string;
-  detail?: string;
+  detail?: ReactNode;
   icon?: IconName;
   action?: ReactNode;
   testId?: string;
@@ -25,7 +25,7 @@ export function EmptyState({ title, detail, icon = "inbox", action, testId = "em
 
 type ErrorStateProps = {
   title: string;
-  detail?: string;
+  detail?: ReactNode;
   onRetry?: () => void;
   retryLabel?: string;
   testId?: string;

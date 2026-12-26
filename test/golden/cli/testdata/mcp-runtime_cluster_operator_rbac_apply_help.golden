@@ -1,7 +1,10 @@
-Apply the shipped operator ClusterRole and optional MCP Auth binding
+Changes the cluster: applies the operator permissions shipped with this release. Run it from inside the repository checkout. Preview with --dry-run, then pass --yes.
 
 Usage:
   mcp-runtime cluster operator-rbac apply [flags]
+
+Examples:
+  mcp-runtime cluster operator-rbac apply --kubeconfig <path> --context <context> --dry-run
 
 Flags:
       --context string      Explicit Kubernetes context

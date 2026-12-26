@@ -26,12 +26,16 @@ const (
 )
 
 func newMCPAuthConnectorCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "connector", Short: "Manage the bundled MCP Auth identity connector"}
+	cmd := &cobra.Command{Use: "connector", Short: "Manage the bundled MCP Auth identity connector",
+		Long: "Manage the identity provider connector of the installed MCP Auth server. Needs cluster admin access."}
 	var file, connector, kubeconfig, kubeContext string
 	var yes, dryRun bool
 	apply := &cobra.Command{
 		Use:   "apply",
 		Short: "Update the existing MCP Auth connector configuration",
+		Long: "Changes the cluster: updates the connector configuration of the installed MCP Auth server. " +
+			"Run with --dry-run first, then with --yes.",
+		Example: "  mcp-runtime cluster mcp-auth connector apply --file connectors.json --connector <name> --kubeconfig <path> --context <context> --dry-run",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if file == "" || connector == "" || kubeconfig == "" || kubeContext == "" {
 				return errors.New("--file, --connector, --kubeconfig, and --context are required")

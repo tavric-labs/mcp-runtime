@@ -190,7 +190,7 @@ for key in ("total_events", "active_servers", "active_grants", "active_sessions"
     )
 expect_status(f"{gateway_base}/ping", 200, contains="OK")
 gateway_index = expect_status(
-    f"{gateway_base}/", 200, contains="MCP Runtime Control Plane"
+    f"{gateway_base}/", 200, contains="MCP Runtime Console"
 )
 gateway_config = expect_status(
     f"{gateway_base}/config.js", 200, contains="window.MCP_API_BASE"
@@ -210,7 +210,7 @@ expect_status(f"{gateway_base}/prometheus/-/healthy", 404, headers=auth_headers)
 
 # Direct UI service.
 expect_status(f"{ui_base}/health", 200, contains='"ok":true')
-ui_index = expect_status(f"{ui_base}/", 200, contains="MCP Runtime Control Plane")
+ui_index = expect_status(f"{ui_base}/", 200, contains="MCP Runtime Console")
 ui_config = expect_status(f"{ui_base}/config.js", 200, contains="window.MCP_API_BASE")
 check(
     f'window.MCP_PLATFORM_MODE = "{platform_mode}"' in ui_config,

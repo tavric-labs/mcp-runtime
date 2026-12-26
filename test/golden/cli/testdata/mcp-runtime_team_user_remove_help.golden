@@ -1,7 +1,17 @@
-Remove a user's membership from a team
+Remove a user from one team. Their account, API keys and sessions stay; to
+disable the whole account, use mcp-runtime user deactivate. You must be an
+administrator or an owner of the team. Removing the only owner needs
+--confirm-last-owner.
+
+Find the user ID with: mcp-runtime team user list <team-slug>
+
+In the console: Teams
 
 Usage:
-  mcp-runtime team user remove [team-slug] [user-id] [flags]
+  mcp-runtime team user remove <team-slug> <user-id> [flags]
+
+Examples:
+  mcp-runtime team user remove <team-slug> <user-id>
 
 Flags:
       --confirm-last-owner   Allow removing the team's only owner

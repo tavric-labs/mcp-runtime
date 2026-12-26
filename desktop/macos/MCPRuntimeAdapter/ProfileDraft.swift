@@ -43,6 +43,18 @@ struct ProfileDraft {
     }
 }
 
+/// Commands the app shows or copies. `mcp-runtime auth login` requires
+/// `--api-url`, so a bare `auth login` fails the moment it is pasted.
+enum AdapterCommands {
+    static let hostedPlatformURL = "https://platform.mcpruntime.org"
+    static let signInHint = "mcp-runtime auth login --api-url <platform-url>"
+
+    static func signIn(platformURL: String? = nil) -> String {
+        let trimmed = (platformURL ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return "mcp-runtime auth login --api-url " + (trimmed.isEmpty ? hostedPlatformURL : trimmed)
+    }
+}
+
 enum AdapterTimestamp {
     static func date(_ raw: String) -> Date? {
         let fractional = ISO8601DateFormatter()

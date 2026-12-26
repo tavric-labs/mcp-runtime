@@ -8,6 +8,7 @@ import { Button } from "../../ui/Button";
 import { ErrorState, LoadingState } from "../../ui/States";
 import { AccessLink, revocationLabel } from "../access/accessLinks";
 import { sessionState } from "./AccessControlPanel";
+import { readableError } from "../../lib/format";
 
 export function AgentLifecycleDialog({ agent, onClose, onChanged }: { agent: AgentRecord; onClose: () => void; onChanged: () => void }) {
   const snapshot = useQuery({ queryKey: [ADMIN_QUERY_KEY, "agent-lifecycle", agent.id], queryFn: () => getAgent(agent.id), staleTime: 0, retry: false });
@@ -21,7 +22,7 @@ export function AgentLifecycleDialog({ agent, onClose, onChanged }: { agent: Age
     setBusy(true);
     let error = "";
     try { await setAgentActive(agent.id, !deactivating); }
-    catch (cause) { error = cause instanceof Error ? cause.message : "Agent update failed."; }
+    catch (cause) { error = readableError(cause, "Agent update failed. Try again."); }
     // A failed response can follow a committed change: re-read final state.
     try {
       const after = await getAgent(agent.id);
@@ -36,18 +37,19 @@ export function AgentLifecycleDialog({ agent, onClose, onChanged }: { agent: Age
     const changed = result.sessions.filter((session) => session.revoked && session.revocationCause === "agent_deactivated" && result.before.some((prior) => prior.namespace === session.namespace && prior.name === session.name && !prior.revoked));
     return <ConfirmDialog title="Agent lifecycle result" body={<>
       {result.error ? <><p className="notice notice-danger" role="alert">{result.error}</p>{deactivating ? <Button variant="secondary" disabled={busy} onClick={() => void apply()}>Retry deactivation</Button> : null}</> : null}
-      {result.verified ? <><p>Final agent status: {result.status}. {deactivating ? `${changed.length} visible sessions newly recorded as revoked by agent deactivation.` : "Previously revoked sessions remain revoked."}</p>
+      {result.verified ? <><p>Final agent status: {result.status}. {deactivating ? `${changed.length} visible ${changed.length === 1 ? "session" : "sessions"} newly recorded as revoked by agent deactivation.` : "Previously revoked sessions remain revoked."}</p>
         <p>Results cover sessions visible to you. Concurrent changes may also appear.</p>
         <ul>{result.sessions.map((session) => <li key={`${session.namespace}/${session.name}`}><AccessLink kind="session" namespace={session.namespace} name={session.name} agent={agent.id} />: {sessionState(session).label}{session.revoked ? ` — ${revocationLabel(session)}` : ""}</li>)}</ul>
       </> : null}
     </>} confirmLabel="Done" busy={busy} onConfirm={onClose} onCancel={onClose} testId="agent-lifecycle-result" />;
   }
   const active = sessions.filter((session) => sessionState(session).label === "Active");
+  const revocable = sessions.filter((session) => !session.revoked);
   return <ConfirmDialog title={`${deactivating ? "Deactivate" : "Reactivate"} agent “${agent.name}”?`} body={<>
     {snapshot.isPending ? <LoadingState label="Loading visible session impact…" /> : snapshot.error ? <ErrorState title="Session impact could not be loaded." onRetry={() => void snapshot.refetch()} /> : <>
-      <p>{deactivating ? `${active.length} visible active sessions will lose access. Deactivation revokes all sessions for this agent, including sessions outside this view.` : "The existing ID can be used for new sessions. Previously revoked sessions stay revoked."}</p>
-      {deactivating ? <ul>{sessions.filter((session) => !session.revoked).map((session) => <li key={`${session.namespace}/${session.name}`}>{session.namespace}/{session.name} — {sessionState(session).label}</li>)}</ul> : null}
-      <p>The immutable ID and session history remain.</p>
+      <p>{deactivating ? `${active.length} visible active ${active.length === 1 ? "session" : "sessions"} will lose access. Deactivation revokes all sessions for this agent, including sessions outside this view.` : "The existing ID can be used for new sessions. Previously revoked sessions stay revoked."}</p>
+      {deactivating && revocable.length ? <><p>Sessions that will be revoked:</p><ul>{revocable.map((session) => <li key={`${session.namespace}/${session.name}`}>{session.namespace}/{session.name} — {sessionState(session).label}</li>)}</ul></> : null}
+      <p>The agent ID and session history are kept.</p>
     </>}
   </>} confirmLabel={deactivating ? "Deactivate agent" : "Reactivate agent"} destructive={deactivating} busy={busy} confirmDisabled={!snapshot.data?.can_manage || snapshot.isFetching || Boolean(snapshot.error)} onConfirm={apply} onCancel={onClose} testId="agent-confirm" confirmTestId="agent-confirm-yes" cancelTestId="agent-confirm-cancel" />;
 }

@@ -5,6 +5,29 @@ denied tool call. Use an existing demo server, active agent, grant and enrolled
 adapter. See [Client Connections](connect-clients.md) for enrollment and
 [Teams and Access](teams-and-access.md) for policy setup.
 
+## Quickest path: explain a denied call
+
+Platform administrators can do this in the console:
+
+1. Open **Administration → Requests**.
+2. Find the call under **Recent requests**. A tool call shows its outcome, such
+   as denied.
+3. Open the **Gateway decisions** section and select **Load decisions**. The
+   **Decision** column shows why the call was denied, with its reason code.
+4. Select the link under **Matched grant** or **Matched session** to see its
+   trust level, side effects, expiry and status. Some denials, such as
+   `no_matching_grant`, match neither.
+5. Go back to **Requests**. Under **Recent requests**, select **Open trace** on the call's row to see
+   it in Grafana. See
+   [Finding a request by trace id in the console](#finding-a-request-by-trace-id-in-the-console).
+
+Team users see their own tool calls and decisions under **Activity**, in
+**Recent activity**. That table has no reason codes, so ask a platform
+administrator for the reason. To look up a reason code, use the
+[Error reference](mcp-implementation/error-reference.md).
+
+The rest of this page is deeper diagnosis for operators.
+
 ## What each view answers
 
 | View | Question it answers |

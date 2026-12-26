@@ -1,7 +1,19 @@
-Initialize and configure the Kubernetes cluster for MCP platform
+Changes the cluster: installs the MCPServer custom resource definition (CRD)
+and creates the mcp-runtime namespace. 'mcp-runtime setup' already does this, so
+run it on its own only to prepare these two things.
+
+Needs cluster admin access. Run it from the repository root, because it reads
+config/crd/bases/mcpruntime.org_mcpservers.yaml. --context also switches the
+current context in your kubeconfig.
+
+Next: 'mcp-runtime cluster status'.
 
 Usage:
   mcp-runtime cluster init [flags]
+
+Examples:
+  mcp-runtime cluster init
+  mcp-runtime cluster init --context <context>
 
 Flags:
       --context string      Kubernetes context to use

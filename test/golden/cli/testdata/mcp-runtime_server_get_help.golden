@@ -1,11 +1,14 @@
-Get detailed information about an MCP server
+Show the details of one server as JSON. Team servers live in mcp-team-<slug>,
+so pass --namespace for them. Requires mcp-runtime auth login.
+
+In the console: Servers.
 
 Usage:
-  mcp-runtime server get [name] [flags]
+  mcp-runtime server get <name> [flags]
 
 Flags:
   -h, --help               help for get
-      --namespace string   Namespace (default "mcp-servers-org")
+      --namespace string   Namespace (team servers: mcp-team-<slug>; see server list) (default "mcp-servers-org")
 
 Global Flags:
       --debug      Enable debug mode with structured error logging

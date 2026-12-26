@@ -1,12 +1,20 @@
-Print client connection config for an MCP server
+Print the settings that connect an MCP client (Claude, Cursor or VS Code) to a
+server. Team servers live in mcp-team-<slug>, so pass --namespace for them.
+Requires mcp-runtime auth login.
+
+In the console: Servers.
 
 Usage:
-  mcp-runtime server connect-config [name] [flags]
+  mcp-runtime server connect-config <name> [flags]
+
+Examples:
+  mcp-runtime server connect-config payments --namespace mcp-team-acme --client claude
+  mcp-runtime server connect-config payments --namespace mcp-team-acme --client vscode
 
 Flags:
       --client string      Client config: claude, cursor, vscode, or json (default "json")
   -h, --help               help for connect-config
-      --namespace string   Namespace (default "mcp-servers-org")
+      --namespace string   Namespace (team servers: mcp-team-<slug>; see server list) (default "mcp-servers-org")
   -o, --output string      Output format: text, json, or yaml (default "text")
 
 Global Flags:

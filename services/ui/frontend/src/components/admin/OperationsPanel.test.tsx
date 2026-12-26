@@ -35,3 +35,20 @@ describe("OperationsPanel audit trail", () => {
     expect(within(detail).getByText("req-1")).toBeInTheDocument();
   });
 });
+
+describe("OperationsPanel empty and copy states", () => {
+  it("names what is missing, mentions filters only when filtering, and offers the user ID", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({
+      ok: true, status: 200, text: async () => "",
+      json: async () => ({ users: [{ id: "u-1", email: "alice@example.com" }], images: [], audit_logs: [] }),
+    })));
+    render(<AppProviders><OperationsPanel onSignIn={() => {}} /></AppProviders>);
+    expect(await screen.findByRole("button", { name: "Copy the user ID for alice@example.com" })).toBeInTheDocument();
+    expect(screen.getByTestId("operations-summary")).toHaveTextContent("1 user · 0 audit entries · 0 image events");
+    await userEvent.click(screen.getByRole("tab", { name: /Audit trail/ }));
+    expect(screen.getByTestId("operations-audit-table")).toHaveTextContent("No audit entries yet.");
+    await userEvent.type(screen.getByTestId("operations-user-filter"), "bob@example.com");
+    await userEvent.click(screen.getByTestId("operations-apply"));
+    expect(await screen.findByText("No audit entries match these filters. Clear filters to see all.")).toBeInTheDocument();
+  });
+});

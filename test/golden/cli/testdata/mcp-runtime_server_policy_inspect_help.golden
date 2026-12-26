@@ -1,11 +1,11 @@
-Show the rendered gateway policy document for a server
+Show the policy the gateway enforces for a server: its tools, grants and sessions. Team servers live in mcp-team-<slug>, so pass --namespace for them.
 
 Usage:
-  mcp-runtime server policy inspect [name] [flags]
+  mcp-runtime server policy inspect <name> [flags]
 
 Flags:
   -h, --help               help for inspect
-      --namespace string   Namespace (default "mcp-servers-org")
+      --namespace string   Namespace (team servers: mcp-team-<slug>; see server list) (default "mcp-servers-org")
 
 Global Flags:
       --debug      Enable debug mode with structured error logging

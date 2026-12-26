@@ -32,6 +32,11 @@ enum ProfileDraftTests {
         expect(AdapterTimestamp.date("2026-10-21T06:24:26.359055Z") != nil, "display fractional daemon timestamps")
         expect(AdapterTimestamp.date("2026-10-21T06:24:26Z") != nil, "display whole-second timestamps")
         expect(AdapterTimestamp.date("unavailable") == nil, "invalid timestamp fallback")
+        // The CLI requires --api-url, so a copied sign-in command must carry it.
+        expect(AdapterCommands.signIn().contains("--api-url https://"), "copied sign-in command includes the platform URL")
+        expect(AdapterCommands.signIn(platformURL: " http://localhost:18080 ").hasSuffix("--api-url http://localhost:18080"), "custom platform URL is trimmed")
+        expect(AdapterCommands.signIn(platformURL: "").contains("https://platform.mcpruntime.org"), "blank URL falls back to the hosted platform")
+        expect(AdapterCommands.signInHint.contains("--api-url <platform-url>"), "on-screen hint shows the placeholder")
         print("Profile form and timestamp checks passed")
     }
 

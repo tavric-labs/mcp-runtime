@@ -33,7 +33,7 @@ describe("RequestsPanel", () => {
     expect(screen.getByTestId("requests-section-summary")).toHaveAttribute("open");
     expect(screen.getByTestId("requests-section-recent")).toHaveAttribute("open");
     expect(screen.getByTestId("requests-section-decisions")).not.toHaveAttribute("open");
-    expect(screen.getByRole("button", { name: "Load gateway decisions" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Load decisions" })).toBeInTheDocument();
   });
 
   it("collapses a section on its summary without unmounting the others", async () => {

@@ -1,7 +1,14 @@
-Check the status of the Kubernetes cluster
+Shows connectivity, nodes, the MCPServer resource definition and the operator
+pods for the current kube context. It changes nothing and needs kubectl access.
+
+For a full health check of an installed platform, use
+'mcp-runtime cluster diagnostics'.
 
 Usage:
   mcp-runtime cluster status [flags]
+
+Examples:
+  mcp-runtime cluster status
 
 Flags:
   -h, --help   help for status

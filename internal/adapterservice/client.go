@@ -22,7 +22,7 @@ func (s Store) Request(ctx context.Context, method, path string) (Status, error)
 	}
 	st, err := os.Lstat(s.Socket())
 	if err != nil {
-		return Status{}, errors.New("adapter daemon is stopped; run adapter service start")
+		return Status{}, errors.New("adapter daemon is stopped; run mcp-runtime adapter service start")
 	}
 	if st.Mode()&os.ModeSocket == 0 || st.Mode().Perm()&0077 != 0 {
 		return Status{}, errors.New("unsafe adapter control socket")

@@ -7,11 +7,17 @@ mcp-team-acme). Use --namespace to select a catalog or personal namespace
 directly; the platform API still checks read access. --team and --namespace
 are mutually exclusive.
 
-With --use-kube, --namespace selects a Kubernetes namespace (default:
+With --use-kube (admin only), --namespace selects a Kubernetes namespace (default:
 mcp-servers-org); --team is unavailable.
+
+Requires mcp-runtime auth login. In the console: Servers.
 
 Usage:
   mcp-runtime server list [flags]
+
+Examples:
+  mcp-runtime server list
+  mcp-runtime server list --team acme
 
 Flags:
   -h, --help               help for list

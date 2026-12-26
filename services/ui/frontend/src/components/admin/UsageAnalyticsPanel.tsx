@@ -11,6 +11,7 @@ import { EmptyState } from "../../ui/States";
 import { Icon } from "../../ui/Icon";
 import { UsageSeries } from "../usage/UsageSeries";
 import { GatewayAuditPanel } from "./GatewayAuditPanel";
+import { actorLabel, decisionLabel } from "../usage/labels";
 import { formatAbsolute, formatTimestamp } from "../../lib/format";
 import { USAGE_REFRESH_MS, useAdminReload, useTeams, useUsage } from "../../hooks/useAdminData";
 import type {
@@ -46,6 +47,8 @@ const bytes = (value?: number) =>
       : value < 1048576
         ? `${(value / 1024).toFixed(1)} KiB`
         : `${(value / 1048576).toFixed(1)} MiB`;
+
+const NO_CALLS = "No calls yet. Calls appear here after an agent uses a tool through the gateway.";
 
 export function traceExploreURL(traceID: string): string | undefined {
   if (!/^[0-9a-f]{32}$/i.test(traceID)) return undefined;
@@ -97,10 +100,10 @@ export function UsageAnalyticsPanel({ onSignIn, embedded = false }: Props & { em
       buildColumns<Actor>([
         {
           id: "human",
-          header: "Human",
+          header: "User",
           rowHeader: true,
           sortValue: (r) => r.human_id || "",
-          cell: (r) => r.human_id || "Anonymous / unreported",
+          cell: (r) => r.human_id ? <span title={r.human_id}>{actorLabel(r.human_id)}</span> : "Not recorded",
         },
         {
           id: "agent",
@@ -136,7 +139,7 @@ export function UsageAnalyticsPanel({ onSignIn, embedded = false }: Props & { em
     { id: "server", header: "Server", rowHeader: true, sortValue: r => `${r.namespace}/${r.server}`, cell: r => <><strong title={teamNames.get(r.team_id || "")}>{r.server}</strong><span className="cell-detail">{r.namespace}</span></> },
     { id: "method", header: "Method / tool", sortValue: r => `${r.rpc_method}/${r.tool_name || ""}`, cell: r => <><code>{r.rpc_method || "HTTP transport"}</code>{r.tool_name ? <span className="cell-detail">{r.tool_name}</span> : null}</> },
     { id: "events", header: "Requests", numeric: true, sortValue: r => r.events, cell: r => r.events.toLocaleString() },
-    { id: "decision", header: "Decision", sortValue: r => r.decision, cell: r => <><StatusBadge tone={decisionTone(r.decision)}>{r.decision || "unknown"}</StatusBadge><span className="cell-detail">{r.policy_version || "Policy unreported"}</span></> },
+    { id: "decision", header: "Decision", sortValue: r => r.decision, cell: r => <><StatusBadge tone={decisionTone(r.decision)}>{decisionLabel(r.decision)}</StatusBadge><span className="cell-detail">{r.policy_version ? `Policy ${r.policy_version}` : "Policy version not recorded"}</span></> },
     { id: "errors", header: "HTTP errors", numeric: true, sortValue: r => r.http_failures, cell: r => r.http_failures.toLocaleString() },
     { id: "latency", header: "p95 latency", numeric: true, sortValue: r => r.p95_latency_ms, cell: r => ms(r.p95_latency_ms) },
     { id: "last", header: "Latest request", sortValue: r => Date.parse(r.last_seen), cell: r => { const url = traceExploreURL(r.trace_id || ""); return <><time dateTime={r.last_seen} title={formatAbsolute(r.last_seen)}>{formatTimestamp(r.last_seen)}</time>{url ? <a className="cell-detail analytics-trace-link" href={url} target="_blank" rel="noreferrer" title={r.trace_id}>Open trace <Icon name="external" size={12} /></a> : null}</>; } },
@@ -154,14 +157,14 @@ export function UsageAnalyticsPanel({ onSignIn, embedded = false }: Props & { em
   ] : [];
   const timeLabel = WINDOW_OPTIONS.find(option => option.value === filters.window_hours)?.label || "Selected time range";
   return <div className="analytics-page">
-    {embedded ? null : <PageHeader title="Usage analytics" breadcrumb={[{ label: "Administration" }, { label: "Usage analytics" }]}
+    {embedded ? null : <PageHeader title="Usage" breadcrumb={[{ label: "Administration" }, { label: "Usage" }]}
       description="Understand gateway traffic, policy decisions, and request reliability."
-      actions={<><ButtonLink variant="secondary" href={`${grafanaPath()}/explore`} target="_blank" rel="noreferrer" trailingIcon="external" data-testid="analytics-detailed-activity">Detailed activity</ButtonLink><Button variant="secondary" icon="refresh" onClick={reload} busy={query.isFetching && !query.isPending} data-testid="analytics-refresh">Refresh</Button></>} />}
-    <section className="analytics-filter-panel" aria-label="Filter analytics">
-      <FilterBar label="Analytics filters">
+      actions={<><ButtonLink variant="secondary" href={`${grafanaPath()}/explore`} target="_blank" rel="noreferrer" trailingIcon="external" data-testid="analytics-detailed-activity">Explore in Grafana</ButtonLink><Button variant="secondary" icon="refresh" onClick={reload} busy={query.isFetching && !query.isPending} data-testid="analytics-refresh">Refresh</Button></>} />}
+    <section className="analytics-filter-panel" aria-label="Filter usage">
+      <FilterBar label="Usage filters">
         <div className="analytics-primary-filters">
           <SelectField label="Time range" value={filters.window_hours || "24"} options={WINDOW_OPTIONS} onChange={e => change("window_hours", e.target.value)} data-testid="analytics-window" />
-          <SelectField label="Scope" value={filters.scope || ""} options={[{ value: "", label: "All scopes" }, { value: "org", label: "Organization" }, { value: "tenant", label: "Teams" }]} onChange={e => { setFilters(current => ({ ...current, scope: e.target.value, team_id: "", server: "", rpc_method: "", tool_name: "" })); setTeamSearch(""); }} data-testid="analytics-scope" />
+          <SelectField label="Published to" value={filters.scope || ""} options={[{ value: "", label: "Organization and teams" }, { value: "org", label: "Organization" }, { value: "tenant", label: "Teams" }]} onChange={e => { setFilters(current => ({ ...current, scope: e.target.value, team_id: "", server: "", rpc_method: "", tool_name: "" })); setTeamSearch(""); }} data-testid="analytics-scope" />
           <SelectField label="Server" value={filters.server || ""} options={options(facets?.servers || [], "All servers", filters.server)} onChange={e => change("server", e.target.value)} data-testid="analytics-server" />
           <SelectField label="Policy decision" value={filters.decision || ""} options={[{ value: "", label: "All decisions" }, { value: "allow", label: "Allowed" }, { value: "deny", label: "Denied" }]} onChange={e => change("decision", e.target.value)} data-testid="analytics-decision" />
         </div>
@@ -177,10 +180,10 @@ export function UsageAnalyticsPanel({ onSignIn, embedded = false }: Props & { em
           <SelectField label="HTTP outcome" value={filters.http_status || ""} options={[{ value: "", label: "All outcomes" }, { value: "2xx", label: "2xx success" }, { value: "4xx", label: "4xx client errors" }, { value: "5xx", label: "5xx server errors" }]} onChange={e => change("http_status", e.target.value)} data-testid="analytics-http-status" />
         </div> : null}
       </FilterBar>
-      {filters.scope === "tenant" && teamsQuery.error ? <p role="alert">Teams could not be loaded. Retry with Refresh.</p> : null}
+      {filters.scope === "tenant" && teamsQuery.error ? <p role="alert">Could not load teams. Select Refresh to try again.</p> : null}
     </section>
-    <div className="analytics-context"><span>{timeLabel}{activeFilters ? ` with ${activeFilters} active ${activeFilters === 1 ? "filter" : "filters"}` : " across all scopes"}</span><span>Recorded gateway requests</span></div>
-    <AsyncSection query={query} loadingLabel="Loading usage analytics…" errorTitle="Analytics is unavailable." onRetry={reload} onSignIn={onSignIn} testId="analytics">
+    <div className="analytics-context"><span>{timeLabel}{activeFilters ? ` with ${activeFilters} active ${activeFilters === 1 ? "filter" : "filters"}` : " with no other filters"}</span><span>Recorded gateway requests</span></div>
+    <AsyncSection query={query} loadingLabel="Loading usage…" errorTitle="Could not load usage. This does not mean there were no calls." onRetry={reload} onSignIn={onSignIn} testId="analytics">
       {usage ? <>
         <section aria-label="Gateway request summary"><dl className="analytics-kpis" data-testid="analytics-stats">
           {[
@@ -191,7 +194,7 @@ export function UsageAnalyticsPanel({ onSignIn, embedded = false }: Props & { em
           ].map(metric => <div key={metric.label} className={`analytics-kpi analytics-kpi-${metric.tone}`}><dt><Icon name={metric.icon} />{metric.label}</dt><dd><strong>{metric.value ?? "—"}</strong><span>{metric.detail}</span></dd></div>)}
         </dl></section>
         <div className="analytics-insights">
-          <div className="analytics-chart-panel">{usage.series?.length ? <UsageSeries points={usage.series} bucketSeconds={usage.bucket_seconds} /> : <><h2>Requests over time</h2><EmptyState icon="chart" title={events === 0 ? "No gateway requests in this range" : "Request trend is unavailable"} detail={events === 0 ? "Choose a larger time range or clear filters to look for activity." : "Totals are available, but the analytics service returned no time buckets."} /></>}</div>
+          <div className="analytics-chart-panel">{usage.series?.length ? <UsageSeries points={usage.series} bucketSeconds={usage.bucket_seconds} /> : <><h2>Requests over time</h2><EmptyState icon="chart" title={events === 0 ? "No gateway requests in this range" : "Request trend is unavailable"} detail={events === 0 ? "Choose a larger time range or clear filters to look for activity." : "Totals are available, but there is no data over time to chart."} /></>}</div>
           <section className="analytics-policy-panel" aria-labelledby="analytics-policy-title"><h2 id="analytics-policy-title">Policy outcomes</h2><p>Gateway decisions for the selected filters.</p>
             <div className="analytics-deny-rate"><strong>{deniedRate === undefined ? "—" : `${deniedRate}%`}</strong><span>deny rate</span></div>
             <div className="analytics-decision-track" role="img" aria-label={decisionRows.map(row => `${row.label}: ${row.value ?? "unknown"}`).join(", ")}>{events ? decisionRows.map(row => <span className={`decision-segment-${row.tone}`} key={row.label} style={{ width: `${Math.max(0, Math.min(100, (row.value ?? 0) / events * 100))}%` }} />) : null}</div>
@@ -204,10 +207,10 @@ export function UsageAnalyticsPanel({ onSignIn, embedded = false }: Props & { em
           { label: "Active users", value: totals?.unique_humans?.toLocaleString() }, { label: "Active agents", value: totals?.unique_agents?.toLocaleString() }, { label: "Sessions", value: totals?.unique_sessions?.toLocaleString() }, { label: "Servers in window", value: totals?.unique_servers?.toLocaleString() },
         ].map(metric => <div key={metric.label}><dt>{metric.label}</dt><dd>{metric.value ?? "—"}</dd></div>)}</dl>
         <section className="analytics-requests-panel" aria-labelledby="analytics-requests-title">
-          <div className="analytics-section-head"><div><h2 id="analytics-requests-title">Server requests</h2><p>Request groups ranked by volume. Open a trace to inspect the latest request.</p></div><SelectField label="Request groups" value={limit} options={[{ value: "10", label: "Top 10" }, { value: "25", label: "Top 25" }, { value: "50", label: "Top 50" }]} onChange={e => setLimit(e.target.value)} data-testid="analytics-limit" /></div>
-          <DataTable columns={requestColumns} rows={usage.requests || []} rowKey={r => JSON.stringify([r.namespace, r.server, r.team_id, r.rpc_method, r.tool_name, r.decision, r.policy_version])} caption="Server requests by MCP method, tool and policy decision for the selected filters." regionLabel="Server request groups" testId="analytics-requests-table" rowTestId="analytics-request-row" minWidth={920} emptyMessage="No server requests match these filters." pageNote={`Top ${limit} request groups in this time range; totals and chart include all matching requests.`} />
+          <div className="analytics-section-head"><div><h2 id="analytics-requests-title">Server requests</h2><p>Busiest first, grouped by server, tool and decision. Open a trace to inspect the latest request.</p></div><SelectField label="Request groups" value={limit} options={[{ value: "10", label: "Top 10" }, { value: "25", label: "Top 25" }, { value: "50", label: "Top 50" }]} onChange={e => setLimit(e.target.value)} data-testid="analytics-limit" /></div>
+          <DataTable columns={requestColumns} rows={usage.requests || []} rowKey={r => JSON.stringify([r.namespace, r.server, r.team_id, r.rpc_method, r.tool_name, r.decision, r.policy_version])} caption="Server requests by MCP method, tool and policy decision for the selected filters." regionLabel="Server request groups" testId="analytics-requests-table" rowTestId="analytics-request-row" minWidth={920} emptyMessage={activeFilters ? "No calls match these filters. Reset filters to see all." : NO_CALLS} pageNote={`Top ${limit} request groups in this time range; totals and chart include all matching requests.`} />
         </section>
-        <details className="analytics-callers-panel"><summary>Active callers <span>{usage.actors?.length ? `${usage.actors.length} loaded` : "No identified callers"}</span></summary><DataTable columns={actorColumns} rows={usage.actors || []} rowKey={r => `${r.human_id}/${r.agent_id}`} caption="Identified callers ranked by request volume in the selected filters." regionLabel="Actor usage" testId="analytics-actors-table" emptyMessage="No identified callers in this window." /></details>
+        <details className="analytics-callers-panel"><summary>Active callers <span>{usage.actors?.length ? `${usage.actors.length} loaded` : "No identified callers"}</span></summary><DataTable columns={actorColumns} rows={usage.actors || []} rowKey={r => `${r.human_id}/${r.agent_id}`} caption="Identified callers ranked by request volume in the selected filters." regionLabel="Actor usage" testId="analytics-actors-table" emptyMessage={activeFilters ? "No identified callers match these filters. Reset filters to see all." : NO_CALLS} /></details>
         <details className="analytics-data-note"><summary>About this data</summary><p>Recorded gateway requests only. Servers without a gateway and requests whose analytics were not delivered are not included. HTTP errors include responses with status 400 or higher, including denials; server errors are HTTP 5xx. Active users count identified callers, not anonymous requests.</p></details>
       </> : null}
     </AsyncSection>

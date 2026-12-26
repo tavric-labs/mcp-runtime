@@ -1,13 +1,22 @@
-Manage password-login users for a team
+Manage the members of a team. Members have the role member or owner.
+
+Administrators and team owners can create, add and remove members. Any member of
+a team can list it.
+
+In the console: Teams
 
 Usage:
   mcp-runtime team user [command]
 
+Examples:
+  mcp-runtime team user create <team-slug> --email <email> --role owner
+  mcp-runtime team user list <team-slug>
+
 Available Commands:
-  add         Add an existing platform user to a team or update their team role
-  create      Create a password-login user and add them to a team
-  list        List users in a team
-  remove      Remove a user's membership from a team
+  add         Add an existing user to a team or change their role
+  create      Create a password account and add it to a team
+  list        List the members of a team
+  remove      Remove a member from a team
 
 Flags:
   -h, --help   help for user

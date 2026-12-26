@@ -23,7 +23,15 @@ func newEnrollCmd(_ *core.Runtime) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "enroll",
-		Short: "Issue platform-managed mTLS files for an external adapter",
+		Short: "Create and save a client certificate for your own adapter",
+		Long: `Create a session and save its client certificate, key and CA bundle on this
+machine, for use with the --tls flags of adapter proxy or your own client.
+You do not need this if adapter proxy is given --server and --agent.
+
+Sign in first: mcp-runtime auth login --api-url <platform-url>
+Next step: the output prints the --tls flags to pass to adapter proxy.`,
+		Example: `  mcp-runtime adapter enroll --server workspace-demo --namespace mcp-team-acme \
+    --agent agt_01arz3ndektsv4rrffq69g5fav`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if !flags.enabled() || strings.TrimSpace(flags.agent) == "" {
 				return fmt.Errorf("--server and --agent are required")

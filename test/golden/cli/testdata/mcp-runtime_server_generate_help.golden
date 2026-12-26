@@ -1,4 +1,4 @@
-Generate MCPServer YAML manifests from .mcp metadata. Normal user deploys should use server deploy directly; this command is for review, GitOps, and admin workflows that need YAML output.
+Write MCPServer YAML files from .mcp metadata, for review, GitOps and admin workflows. Runs on your machine. To publish a server, use server deploy; you do not need this step.
 
 Usage:
   mcp-runtime server generate [flags]

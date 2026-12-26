@@ -1,11 +1,18 @@
-Search MCP tools exposed by servers visible to the logged-in platform user.
+Find the tools offered by the MCP servers you can see. A tool is an action a
+server offers. Description, endpoint and connect config appear with -o json.
+
+Requires mcp-runtime auth login. In the console: Servers.
 
 Usage:
   mcp-runtime catalog [command]
 
+Examples:
+  mcp-runtime catalog tools
+  mcp-runtime catalog tool list_invoices --server payments
+
 Available Commands:
-  tool        Show one tool from the catalog
-  tools       List tools across visible MCP servers
+  tool        Show one tool by name
+  tools       List tools across the servers you can see
 
 Flags:
   -h, --help   help for catalog

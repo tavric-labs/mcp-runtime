@@ -79,14 +79,14 @@ func (m *CertManager) Status() error {
 	}
 	core.Info("Checking ClusterIssuer")
 	if err := checkClusterIssuerWithKubectl(m.kubectl); err != nil {
-		err := core.NewWithBase(core.ErrClusterIssuerNotFound, fmt.Sprintf("ClusterIssuer %q not found. Apply it first:\n  kubectl apply -f %s", certClusterIssuerName, clusterIssuerManifestPath))
+		err := core.NewWithBase(core.ErrClusterIssuerNotFound, fmt.Sprintf("ClusterIssuer %q not found. Apply it first:\n  mcp-runtime cluster cert apply\nor apply the manifest directly:\n  kubectl apply -f %s", certClusterIssuerName, clusterIssuerManifestPath))
 		core.Error("ClusterIssuer not found")
 		core.LogStructuredError(m.logger, err, "ClusterIssuer not found")
 		return err
 	}
 	core.Info("Checking registry Certificate")
 	if err := checkCertificateWithKubectl(m.kubectl, registryCertificateName, core.NamespaceRegistry); err != nil {
-		err := core.NewWithBase(core.ErrRegistryCertificateNotFound, fmt.Sprintf("registry Certificate not found. Apply it first:\n  kubectl apply -f %s", registryCertificateManifestPath))
+		err := core.NewWithBase(core.ErrRegistryCertificateNotFound, fmt.Sprintf("registry Certificate not found. Apply it first:\n  mcp-runtime cluster cert apply\nor apply the manifest directly:\n  kubectl apply -f %s", registryCertificateManifestPath))
 		core.Error("Registry Certificate not found")
 		core.LogStructuredError(m.logger, err, "Registry Certificate not found")
 		return err

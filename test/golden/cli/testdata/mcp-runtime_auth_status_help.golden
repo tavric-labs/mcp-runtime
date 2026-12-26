@@ -1,7 +1,12 @@
-Show whether platform API credentials are configured
+Show which API key and profile the CLI will use, with the key masked.
+This reads local settings only and does not check that the key still works.
+To check it, run: mcp-runtime status
 
 Usage:
   mcp-runtime auth status [flags]
+
+Examples:
+  mcp-runtime auth status
 
 Flags:
   -h, --help   help for status

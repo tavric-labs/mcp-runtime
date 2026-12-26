@@ -21,11 +21,72 @@ with `mcp-runtime agent create <team-slug> --name <name>`.
 | Create a team and assign users | `team create` → `team user create` or `team user add` |
 | Check platform health | `status` |
 | Inspect a running server | `server list` · `server get` · `server policy inspect` |
-| View analytics logs | `ops status` · `ops logs api` |
+| View platform logs | `ops status` · `ops logs platform-api` |
 | Check setup readiness | `cluster doctor` |
 | Inspect workload adapter certificate health | `cluster identity status --server <namespace>/<name>` |
 | Diagnose an installed cluster | `cluster diagnostics` |
 | Check an OIDC provider before mcp-auth | `auth provider-check` |
+| Check whether a tool call would be allowed | `access explain` |
+
+## End-to-end example
+
+One pass from sign-in to an allowed and a denied tool call. Replace
+`platform.example.com`, `mcp.example.com`, `acme`, the email, the image ref and
+the agent ID with your values. Run the server steps in your server's source
+directory, next to its Dockerfile.
+
+```bash
+# 1. Administrator: sign in, then create the team and its owner
+mcp-runtime auth login --api-url https://platform.example.com --email admin@example.com
+mcp-runtime status
+mcp-runtime team create acme --name "Acme Corp"
+mcp-runtime team user create acme --email alice@acme.com --role owner
+
+# 2. Team owner: publish and deploy the server
+mcp-runtime auth login --api-url https://platform.example.com --email alice@acme.com
+mcp-runtime server init workspace-demo --scope tenant --tool echo --tool add --tool upper
+mcp-runtime server validate
+mcp-runtime server build image workspace-demo --tag v1
+# use the image ref that the build printed
+mcp-runtime server push --image registry.example.com/acme/workspace-demo:v1 --scope tenant
+mcp-runtime server deploy workspace-demo --scope tenant --team acme
+mcp-runtime server status workspace-demo --namespace mcp-team-acme
+
+# 3. Create an agent (prints the agent ID) and grant it two of the three tools
+mcp-runtime agent create acme --name "Build assistant"
+mcp-runtime access grant init workspace-ops \
+  --server workspace-demo --namespace mcp-team-acme \
+  --agent-id agt_01arz3ndektsv4rrffq69g5fav \
+  --tool echo --tool add --output grant.yaml
+mcp-runtime access grant apply --file grant.yaml
+
+# 4. Run the local adapter and point the MCP client at http://127.0.0.1:8099
+mcp-runtime adapter proxy \
+  --runtime-url https://mcp.example.com/workspace-demo/mcp \
+  --server workspace-demo --namespace mcp-team-acme \
+  --agent agt_01arz3ndektsv4rrffq69g5fav \
+  --auto-refresh --log-level info
+```
+
+Call `echo` (granted) and `upper` (not granted) from the MCP client. With
+`--log-level info` the adapter logs runtime denials. In another terminal, check
+the decisions and the traffic:
+
+```bash
+# Find the adapter's session. Pass its name as --session and its human (and
+# team, if set) as --human and --team; the session's subject must match
+mcp-runtime access session list --namespace mcp-team-acme
+mcp-runtime access explain --server workspace-demo --namespace mcp-team-acme \
+  --human <user-id> --agent agt_01arz3ndektsv4rrffq69g5fav \
+  --session <session-name> --tool echo
+# a denied decision exits with status 1
+mcp-runtime access explain --server workspace-demo --namespace mcp-team-acme \
+  --human <user-id> --agent agt_01arz3ndektsv4rrffq69g5fav \
+  --session <session-name> --tool upper
+mcp-runtime server policy inspect workspace-demo --namespace mcp-team-acme
+mcp-runtime server logs workspace-demo --namespace mcp-team-acme --since 30m
+mcp-runtime server metrics workspace-demo --namespace mcp-team-acme
+```
 
 **Example servers in this repo:**
 
@@ -89,7 +150,7 @@ MCP_PLATFORM_API_PROFILE=admin mcp-runtime team list
 # Check which profile is active
 mcp-runtime auth status
 
-# Remove saved credentials
+# Delete all saved profiles on this machine
 mcp-runtime auth logout
 ```
 
@@ -97,20 +158,25 @@ mcp-runtime auth logout
 
 | Command | Role | What it does | Guide |
 |---|---|---|---|
-| `auth` | User | Save and switch platform credentials | [auth](#auth) |
-| `auth provider-check` | Operator | Inspect an OIDC provider before `setup --with-mcp-auth-server` | [MCP authorization](mcp-oauth.md) |
-| `status` | User | Platform health at a glance | [status](#status) |
-| `catalog` | User | Search tools across visible servers | [catalog](#catalog) |
-| `server` | User / Admin | Scaffold, validate, build, push, deploy, manage | [Publish a server](publish-mcp-server.md) |
-| `registry` | Operator | Inspect or configure a registry | [registry](#registry) |
-| `access` | User / Admin | Grants and sessions for gateway policy | [API reference](api-reference.md) |
-| `adapter` | User | Certificate-authenticated HTTP proxy and enrollment for agents | [Agent adapter](connect-clients.md) |
-| `team` | Admin | Create teams and add password users | [Multi-team](teams-and-access.md) |
-| `ops` | Operator | Inspect and operate the bundled platform stack | [Platform services](platform-services.md) |
-| `bootstrap` | Operator | Pre-install cluster checks | [Cluster Requirements](cluster-readiness.md) |
-| `setup` | Operator | Install the full platform stack | [setup](#setup) |
+| `auth` | User | Sign in to the platform and manage saved profiles | [auth](#auth) |
+| `auth provider-check` | Operator | Check an OIDC provider before mcp-auth setup | [MCP authorization](mcp-oauth.md) |
+| `status` | User | Check your sign-in and that the platform API is reachable | [status](#status) |
+| `catalog` | User | Find tools across the servers you can see | [catalog](#catalog) |
+| `server` | User / Admin | Publish, deploy and inspect MCP servers | [Publish a server](publish-mcp-server.md) |
+| `registry` | Operator | Manage the container image registry | [registry](#registry) |
+| `access` | User / Admin | Control who may use which server and tools | [API reference](api-reference.md) |
+| `adapter` | User | Connect an MCP client through a local proxy | [Agent adapter](connect-clients.md) |
+| `team` | Admin | Manage teams and their members | [Multi-team](teams-and-access.md) |
+| `ops` | Operator | Operate the bundled platform services | [Platform services](platform-services.md) |
+| `bootstrap` | Operator | Check cluster prerequisites before setup | [Cluster Requirements](cluster-readiness.md) |
+| `setup` | Operator | Install MCP Runtime on a Kubernetes cluster | [setup](#setup) |
 | `update` | Operator | Update installed platform services to a release | [update](#update) |
-| `cluster` | Operator | Initialize clusters, run readiness and post-install checks, manage cert-manager | [Deployment targets](deployment-targets.md) |
+| `cluster` | Operator | Prepare and diagnose the Kubernetes cluster | [Deployment targets](deployment-targets.md) |
+| `agent` | User / Admin | Manage agent identities used in grants | [agent](#agent) |
+| `credential` | User / Admin / Operator | Manage credential sources and bindings for servers | [Credential broker](credential-broker.md) |
+| `user` | Admin | Deactivate platform accounts | [team](#team) |
+| `gateway` | Operator | Manage the shared credential gateway | [Credential gateway](#optional-mcp-auth-credential-gateway) |
+| `completion` | Any | Generate the autocompletion script for the specified shell | [completion](#completion-commands) |
 
 `server push` publishes an image through the authenticated platform API.
 Registry administration is under `registry`. Use `admin registry push` only for
@@ -280,7 +346,9 @@ Without `--registry`, the registry host comes from the active `auth login`
 profile (the registry host saved at login), then `MCP_REGISTRY_INGRESS_HOST`,
 `MCP_REGISTRY_HOST`, or `MCP_PLATFORM_DOMAIN`, then cluster discovery.
 
-Use `--platform linux/amd64` when building on Apple Silicon for k3s or EKS nodes.
+Builds target `linux/amd64` by default, including on Apple Silicon. Use
+`--platform` (or `MCP_DOCKER_PLATFORM`) for another architecture. Without
+`--tag`, the tag is the git SHA or `latest`.
 For a user in multiple teams, select the team repository when initializing
 the server:
 
@@ -301,17 +369,17 @@ mcp-runtime server push \
   --image registry.example.com/acme/workspace-demo:v1 \
   --scope tenant
 
-# Other scopes
-mcp-runtime server push --image ... --scope org      # org-wide catalog
+# Organization-wide catalog instead of your team
+mcp-runtime server push --image registry.example.com/acme/workspace-demo:v1 --scope org
 ```
 
 `server push` requires platform credentials. Use an `https://` API base URL.
 Uploads reject redirects that change method, scheme, or origin and report
 the final HTTPS origin to configure with `auth login --api-url`. The proxy in front of
 `/api/v1/runtime/registry/push` must also allow a large request body. A
-server image archive can be hundreds of mebibytes. Tenant mode accepts
-`--scope tenant` only. The caller must belong to a team. An admin API key
-with no membership can create the team and still cannot push. Add a user to
+server image archive can be hundreds of mebibytes. Publish scopes are `tenant`
+(a team) and `org`. For a `tenant` push the caller must belong to a team. An
+admin API key with no membership can create the team and still cannot push. Add a user to
 the team and push with that user's token.
 
 ### server deploy
@@ -319,14 +387,19 @@ the team and push with that user's token.
 ```bash
 mcp-runtime server deploy workspace-demo \
   --scope tenant \
+  --team acme \
   --metadata-dir .mcp
 
 # Re-deploy after a code or image change
 mcp-runtime server deploy workspace-demo \
   --scope tenant \
+  --team acme \
   --metadata-dir .mcp \
   --update
 ```
+
+`--team` takes the team slug and selects `mcp-team-<slug>`. It is required when
+you belong to more than one team.
 
 `server deploy` waits up to five minutes for a pending server. If the operator
 sets the server to `Error`, the command stops on its next poll and prints the
@@ -354,7 +427,7 @@ mcp-runtime server push \
   --image registry.example.com/acme/workspace-demo:v1 \
   --scope tenant
 
-mcp-runtime server deploy workspace-demo --scope tenant --metadata-dir .mcp
+mcp-runtime server deploy workspace-demo --scope tenant --team acme --metadata-dir .mcp
 
 mcp-runtime server list
 mcp-runtime server get workspace-demo --namespace mcp-team-acme
@@ -402,7 +475,7 @@ mcp-runtime server status --namespace mcp-team-acme
 mcp-runtime server status workspace-demo --namespace mcp-team-acme
 mcp-runtime server connect-config workspace-demo --namespace mcp-team-acme --client claude
 mcp-runtime server policy inspect workspace-demo --namespace mcp-team-acme
-mcp-runtime server delete workspace-demo
+mcp-runtime server delete workspace-demo --namespace mcp-team-acme
 mcp-runtime server generate --metadata-dir .mcp --output manifests/
 ```
 
@@ -595,7 +668,7 @@ direct `--use-kube` operation.
 
 ### Sessions
 
-Agents normally get sessions from `adapter --auto-refresh`. Use
+Agents normally get sessions from `adapter proxy`. Use
 `session init` + `session apply` only for manual sessions.
 
 Sessions are stored in Postgres, not Kubernetes. `session init` creates YAML
@@ -763,6 +836,11 @@ The local MCP client normally sends OAuth `Authorization` through the proxy.
 `Bearer <token>` for clients that cannot attach one. It does not set adapter
 identity. Certificate identity requires an `https` runtime URL.
 
+`adapter proxy --auth-mode header` is for upstream servers that own credential
+authentication. It requires verified HTTPS and does not enroll a certificate or
+create a platform session. Inject local credentials with
+`--credential-header-env Header-Name=ENV_NAME` (repeatable) or `--config`.
+
 See [Agent adapters](connect-clients.md#enterprise-mtls-and-spiffe) for gateway and Traefik certificate setup.
 
 On macOS, `adapter service` manages the per-user background adapter daemon,
@@ -864,7 +942,7 @@ KUBECONFIG=~/.kube/config mcp-runtime ops status
 KUBECONFIG=~/.kube/config mcp-runtime ops events
 
 # Logs support --follow, --tail, --since, and --previous
-KUBECONFIG=~/.kube/config mcp-runtime ops logs api --since 15m --follow
+KUBECONFIG=~/.kube/config mcp-runtime ops logs platform-api --since 15m --follow
 KUBECONFIG=~/.kube/config mcp-runtime ops logs ingest --tail 200
 
 # Restart
@@ -883,9 +961,16 @@ KUBECONFIG=~/.kube/config mcp-runtime ops port-forward grafana
 `ops events` lists operator, platform, observability, and log collector
 events by namespace so failures in the telemetry stack remain visible.
 
-Component names for `logs` and `restart`:
-`clickhouse`, `kafka`, `ingest`, `processor`, `api`, `ui`,
-`gateway`, `prometheus`, `grafana`, `otel-collector`, `tempo`, `loki`, `promtail`
+Component names for `logs` and `restart`: `analytics-api`, `clickhouse`,
+`gateway`, `grafana`, `ingest`, `kafka`, `loki`, `otel-collector`,
+`platform-api`, `processor`, `prometheus`, `promtail`, `runtime-api`, `tempo`,
+`ui`.
+
+`ops restart` acts immediately, without a confirmation prompt. Check
+`kubectl config current-context` first.
+
+`ops port-forward <target>` takes `analytics-api`, `grafana`, `platform-api`,
+`prometheus`, `runtime-api` or `ui`, and `--port` and `--address`.
 
 ## bootstrap
 
@@ -902,6 +987,10 @@ mcp-runtime bootstrap --apply --provider k3s    # automated fix on k3s
 ## setup
 
 **[Operator]** Runs pre-flight checks before installing anything.
+
+`setup` changes the cluster in your current kube context and does not ask for
+confirmation. Check `kubectl config current-context` first. Run it from the
+repository root.
 
 ```bash
 # Recommended: drive all flags from an env file
@@ -1219,6 +1308,7 @@ Relative repositories resolve against the registry of the running image.
 | `--build-parallelism` | `1` | Max concurrent image builds with `--build` |
 | `--platform-mode` | unchanged | `org` or `public`; prepares catalogs and restarts mode-dependent services; incompatible with `--only` |
 | `--kubeconfig`, `--context` | current kubeconfig context | Target cluster |
+| `--expect-cluster-id` | none | Refuse to run unless the target cluster ID (`kube-system` namespace UID) matches |
 
 Components: `operator`, `gateway-proxy`, `platform-api`, `runtime-api`,
 `analytics-api`, `ingest`, `processor`, `ui`, `doctor-smoke` (image only, no
@@ -1261,6 +1351,7 @@ plus API discovery.
 > Full guide: [Deployment targets](deployment-targets.md)
 
 ```bash
+mcp-runtime cluster status
 mcp-runtime cluster init
 mcp-runtime cluster config --ingress traefik
 mcp-runtime cluster provision --provider kind --nodes 3
@@ -1297,6 +1388,852 @@ TLSOption, including explicit overrides, and rejects plaintext routes or options
 that do not verify client certificates. Adapter certificates disabled in the operator are reported
 as off by choice. The command reads only the public `ca.crt`/`tls.ca` fields and
 never reads or prints Secret private keys or credentials.
+
+## Command and flag reference
+
+Taken from `--help`. Every command also accepts `-h, --help` and `--debug`
+(enable debug mode with structured error logging). The root command accepts
+`-v, --version`. Run `mcp-runtime <command> --help` for the full text and
+examples.
+
+### auth commands
+
+Sign in to the platform and manage saved profiles.
+
+```text
+# Sign in to the platform and save a profile
+mcp-runtime auth login [flags]
+      --api-url string         Platform URL, required (scheme and host, no /api path)
+      --email string           Platform account email for password login
+      --password string        Platform account password (omit with --email to be asked with hidden input)
+      --profile string         Profile name to save as (defaults to admin, the email local part, or default)
+      --registry-host string   Image registry host:port to use with docker (optional)
+      --skip-verify            Save the API key without checking it with the platform
+      --token string           API key (or use --token-stdin, or the prompt)
+      --token-stdin            Read the API key from stdin (non-interactive)
+      --username string        Alias for --email
+
+# Delete all saved platform profiles on this machine
+mcp-runtime auth logout [flags]
+
+# Check an OIDC provider before mcp-auth setup
+mcp-runtime auth provider-check [flags]
+      --issuer-url string   OIDC issuer URL (HTTPS; discovery is fetched from /.well-known/openid-configuration)
+
+# Show saved sign-in details without contacting the platform
+mcp-runtime auth status [flags]
+
+# Switch to another saved platform profile
+mcp-runtime auth use <profile> [flags]
+```
+
+### status commands
+
+Check your sign-in and that the platform API is reachable.
+
+```text
+# Check your sign-in and that the platform API is reachable
+mcp-runtime status [flags]
+```
+
+### access commands
+
+Control who may use which server and tools.
+
+All `access` commands accept:
+
+```text
+      --use-kube   Admin only: change Kubernetes directly with kubectl instead of the platform API (admin/dev/test)
+```
+
+```text
+# Check whether a tool call would be allowed
+mcp-runtime access explain [flags]
+      --agent string         Agent ID (agt_...; see mcp-runtime agent list <team-slug>)
+      --human string         Human ID: platform user ID or the sub claim from your identity provider
+      --json                 Print a JSON decision for scripting
+      --namespace string     Namespace of the server (default "mcp-servers-org")
+      --policy-file string   Local rendered policy JSON file (skips live policy lookup)
+      --rpc-method string    MCP JSON-RPC method to evaluate (default "tools/call")
+      --server string        Server name (required)
+      --session string       Agent session ID to evaluate
+      --team string          Team ID, not the slug (see mcp-runtime agent get <agent-id>)
+      --token-env string     Environment variable containing a JWT; its sub claim is used as the human identity
+      --token-file string    File containing a JWT; its sub claim is used as the human identity
+      --tool string          Tool name to evaluate
+
+# Apply a grant file
+mcp-runtime access grant apply [flags]
+      --file string   YAML file to apply (required)
+
+# Delete an access grant
+mcp-runtime access grant delete <name> [flags]
+      --namespace string   Namespace (default "mcp-servers-org")
+
+# Disable a grant
+mcp-runtime access grant disable <name> [flags]
+      --namespace string   Namespace (default "mcp-servers-org")
+
+# Enable a grant
+mcp-runtime access grant enable <name> [flags]
+      --namespace string   Namespace (default "mcp-servers-org")
+
+# Get an access grant
+mcp-runtime access grant get <name> [flags]
+      --namespace string   Namespace (default "mcp-servers-org")
+
+# Write a grant file to review and apply
+mcp-runtime access grant init <name> [flags]
+      --agent-id string                  Agent ID (agt_...; see mcp-runtime agent list <team-slug>)
+      --expires-at string                Optional RFC3339 expiry timestamp
+      --expires-in string                Optional relative expiry duration, for example 1h or 30m
+      --force                            Replace output file if it already exists
+      --human-id string                  Human ID: platform user ID (see mcp-runtime team user list <team-slug>) or the sub claim from your identity provider
+      --mode string                      Grant policy mode: enforce or monitor (default "enforce")
+      --namespace string                 Manifest namespace (default "mcp-servers-org")
+      --output string                    Output manifest path (default "grant.yaml")
+      --policy-version string            Policy version (default "v1")
+      --server string                    Server name (required)
+      --server-namespace string          Namespace of the server (default: --namespace)
+      --side-effect stringArray          Allowed side effect class: read, write, or destructive; repeat for multiple (default [read])
+      --subject-from-token-file string   File containing a JWT; its sub claim becomes the human subject (grant to the identity a client will present; cannot be combined with --human-id)
+      --team-id string                   Team ID, not the slug (see mcp-runtime agent get <agent-id>)
+      --tool stringArray                 Tool name to allow; repeat for multiple tools
+      --tool-rule stringArray            Tool rule as name:allow|deny:low|medium|high; repeat for mixed trust or deny rules
+      --trust string                     Maximum trust level: low, medium, or high (default "low")
+
+# List access grants
+mcp-runtime access grant list [flags]
+      --all-namespaces     List resources across all namespaces when no namespace is specified (default true)
+      --namespace string   Namespace to inspect
+
+# Revoke every session issued from a grant
+mcp-runtime access grant revoke-sessions <grant-name> [flags]
+      --namespace string   Grant namespace (default "mcp-servers-org")
+
+# Apply a session file
+mcp-runtime access session apply [flags]
+      --file string   YAML file to apply (required)
+
+# Delete an access session
+mcp-runtime access session delete <name> [flags]
+      --namespace string   Namespace (default "mcp-servers-org")
+
+# Get an access session
+mcp-runtime access session get <name> [flags]
+      --namespace string   Namespace (default "mcp-servers-org")
+
+# Write a session file for an administrator to apply
+mcp-runtime access session init <name> [flags]
+      --agent-id string                Agent ID (agt_...; see mcp-runtime agent list <team-slug>)
+      --expires-at string              Optional RFC3339 expiry timestamp
+      --expires-in string              Optional relative expiry duration, for example 1h or 30m
+      --force                          Replace output file if it already exists
+      --human-id string                Human ID: platform user ID (see mcp-runtime team user list <team-slug>) or the sub claim from your identity provider
+      --namespace string               Manifest namespace (default "mcp-servers-org")
+      --output string                  Output manifest path (default "session.yaml")
+      --policy-version string          Policy version (default "v1")
+      --revoked                        Initialize the session as revoked
+      --server string                  Server name (required)
+      --server-namespace string        Namespace of the server (default: --namespace)
+      --team-id string                 Team ID, not the slug (see mcp-runtime agent get <agent-id>)
+      --trust string                   Consented trust level: low, medium, or high (default "low")
+      --upstream-token-key string      Secret key for --upstream-token-secret (default "token")
+      --upstream-token-secret string   Optional Secret name containing an upstream token
+
+# List access sessions
+mcp-runtime access session list [flags]
+      --all-namespaces     List resources across all namespaces when no namespace is specified (default true)
+      --namespace string   Namespace to inspect
+
+# Revoke an agent session
+mcp-runtime access session revoke <name> [flags]
+      --namespace string   Namespace (default "mcp-servers-org")
+
+# Restore a revoked session
+mcp-runtime access session unrevoke <name> [flags]
+      --namespace string   Namespace (default "mcp-servers-org")
+```
+
+### adapter commands
+
+Connect an MCP client through a local proxy.
+
+```text
+# Create and save a client certificate for your own adapter
+mcp-runtime adapter enroll [flags]
+      --agent string             Agent ID (agt_...; see mcp-runtime agent list <team-slug>) (default: $MCP_RUNTIME_ADAPTER_AGENT)
+      --namespace string         Namespace of the server; defaults to your primary namespace (default: $MCP_RUNTIME_ADAPTER_NAMESPACE)
+      --platform-url string      Platform API base URL; overrides the URL stored by mcp-runtime auth login (default: $MCP_PLATFORM_API_URL)
+      --requested-trust string   Explicit session trust request: low, medium, or high; capped by the grant (default: low or $MCP_RUNTIME_ADAPTER_REQUESTED_TRUST)
+      --server string            Server name; creates a session and client certificate for it (default: $MCP_RUNTIME_ADAPTER_SERVER)
+      --trust-domain string      Optional platform SPIFFE trust domain override; defaults to the domain returned by the platform
+
+# Run a local proxy that connects an MCP client to a server
+mcp-runtime adapter proxy [flags]
+      --agent string                        Agent ID (agt_...; see mcp-runtime agent list <team-slug>) (default: $MCP_RUNTIME_ADAPTER_AGENT)
+      --auth-header string                  Static OAuth Authorization value when the local MCP client does not send one, e.g. "Bearer <token>" (default: $MCP_RUNTIME_AUTH_HEADER)
+      --auth-mode string                    Adapter authentication mode: certificate (default) or header for upstream-owned credential authentication (env MCP_RUNTIME_AUTH_MODE)
+      --auto-refresh                        Renew the in-memory adapter certificate a few minutes before expiry (default: $MCP_RUNTIME_ADAPTER_AUTO_REFRESH)
+      --config string                       Adapter YAML file containing authMode, runtimeURL, and credentialHeaders source references
+      --credential-header-env stringArray   Inject a credential from a local environment variable: Header-Name=ENV_NAME (repeatable; overrides that header's config source)
+      --host-header string                  Override the Host header sent to the runtime (default: $MCP_RUNTIME_HOST_HEADER)
+      --listen string                       Local listen address (default: $MCP_RUNTIME_LISTEN_ADDR or 127.0.0.1:8099)
+      --log-level string                    Adapter log level: info logs runtime denials (default: $MCP_RUNTIME_LOG_LEVEL)
+      --max-inbound-bytes int               Maximum inbound JSON-RPC body bytes the proxy buffers before responding with 413 (default: $MCP_RUNTIME_MAX_INBOUND_BYTES or 16777216)
+      --namespace string                    Namespace of the server; defaults to your primary namespace (default: $MCP_RUNTIME_ADAPTER_NAMESPACE)
+      --no-xforwarded                       Do not set X-Forwarded-* headers when forwarding to the runtime
+      --platform-url string                 Platform API base URL; overrides the URL stored by mcp-runtime auth login (default: $MCP_PLATFORM_API_URL)
+      --protocol-version string             Default MCP protocol version; the HTTP proxy forwards the client's own header (default: $MCP_RUNTIME_PROTOCOL_VERSION or 2025-06-18)
+      --request-timeout string              HTTP request timeout for adapter→runtime calls, e.g. 30s (default: $MCP_RUNTIME_REQUEST_TIMEOUT)
+      --requested-trust string              Explicit session trust request: low, medium, or high; capped by the grant (default: low or $MCP_RUNTIME_ADAPTER_REQUESTED_TRUST)
+      --runtime-url string                  Server URL, https://<mcp-host>/<server>/mcp, shown in the server details in the console (default: $MCP_RUNTIME_URL)
+      --server string                       Server name; creates a session and client certificate for it (default: $MCP_RUNTIME_ADAPTER_SERVER)
+      --tls-ca-bundle string                Path to PEM CA bundle to verify the runtime's TLS certificate (default: $MCP_RUNTIME_TLS_CA_BUNDLE)
+      --tls-client-cert string              Path to PEM client certificate for mTLS to the runtime (default: $MCP_RUNTIME_TLS_CLIENT_CERT)
+      --tls-client-key string               Path to PEM client key for mTLS to the runtime (default: $MCP_RUNTIME_TLS_CLIENT_KEY)
+      --tls-insecure-skip-verify            Skip verification of the runtime TLS certificate (Kind/Traefik local default cert; same as curl -k). Client certificates are still presented when configured (default: $MCP_RUNTIME_TLS_INSECURE_SKIP_VERIFY)
+      --trust-domain string                 Optional platform SPIFFE trust domain override for adapter certificate enrollment; default: $MCP_TRUST_DOMAIN
+
+# Install and start the background service (macOS)
+mcp-runtime adapter service install [flags]
+
+# Show recent redacted daemon logs
+mcp-runtime adapter service logs [flags]
+
+# Add a profile and print its local MCP URL once
+mcp-runtime adapter service profile add [flags]
+      --agent string          Agent ID (agt_...; see mcp-runtime agent list <team-slug>)
+      --namespace string      Namespace of the server
+      --platform-url string   Platform URL (default: your sign-in)
+      --runtime-url string    Server URL, https://<mcp-host>/<server>/mcp (required)
+      --server string         Server name (required)
+      --team string           Team label shown in status
+
+# Write an MCP client configuration with this profile's local credential
+mcp-runtime adapter service profile client-config <id> [flags]
+      --output string   New owner-only file for the secret client configuration (refuses overwrite)
+
+# Remove a profile
+mcp-runtime adapter service profile remove <id> [flags]
+      --purge   Delete stored credentials for the profile
+
+# Restart the adapter daemon
+mcp-runtime adapter service restart [flags]
+
+# Start the adapter daemon
+mcp-runtime adapter service start [flags]
+
+# Show daemon and profile status
+mcp-runtime adapter service status [flags]
+      --output string   Output format: text or json (default "text")
+
+# Stop the adapter daemon
+mcp-runtime adapter service stop [flags]
+
+# Stop and remove the background service
+mcp-runtime adapter service uninstall [flags]
+      --purge   Delete saved profiles and local credentials
+```
+
+### agent commands
+
+Manage agent identities used in grants.
+
+```text
+# Create an agent in a team
+mcp-runtime agent create <team-slug> [flags]
+      --name string   Display name, 1-64 characters (required)
+
+# Deactivate an agent
+mcp-runtime agent deactivate <agent-id> [flags]
+
+# Show an agent's details
+mcp-runtime agent get <agent-id> [flags]
+
+# List agents in a team
+mcp-runtime agent list <team-slug> [flags]
+      --cursor string   Continue a paginated result
+      --limit int       Maximum records (1-200) (default 50)
+      --query string    Filter by agent name
+      --status string   Filter by active or inactive status
+
+# Reactivate an agent
+mcp-runtime agent reactivate <agent-id> [flags]
+
+# Rename an agent without changing its ID
+mcp-runtime agent rename <agent-id> [flags]
+      --name string   New display name, 1-64 characters (required)
+```
+
+### catalog commands
+
+Find tools across the servers you can see.
+
+```text
+# Show one tool by name
+mcp-runtime catalog tool <name> [flags]
+      --drift string         Drift filter: declared, ungoverned, missing
+      --namespace string     Namespace filter
+  -o, --output string        Output format: table, json, yaml (default "table")
+  -q, --query string         Search text
+      --risk string          Informational risk level filter: low, medium, high
+      --server string        Server name filter
+      --side-effect string   Side effect filter: read, write, destructive
+      --team string          Team ID filter, not the slug (see team_id in -o json output)
+      --trust string         Required trust filter: low, medium, high
+
+# List tools across the servers you can see
+mcp-runtime catalog tools [flags]
+      --drift string         Drift filter: declared, ungoverned, missing
+      --namespace string     Namespace filter
+  -o, --output string        Output format: table, json, yaml (default "table")
+  -q, --query string         Search text
+      --risk string          Informational risk level filter: low, medium, high
+      --server string        Server name filter
+      --side-effect string   Side effect filter: read, write, destructive
+      --team string          Team ID filter, not the slug (see team_id in -o json output)
+      --trust string         Required trust filter: low, medium, high
+```
+
+### server commands
+
+Publish, deploy and inspect MCP servers.
+
+All `server` commands accept:
+
+```text
+      --use-kube   Use direct Kubernetes mode with kubectl; requires admin/operator cluster access (admin/dev/test only)
+```
+
+```text
+# Build a server image and record it in .mcp metadata
+mcp-runtime server build image <server-name> [flags]
+      --context string         Build context directory (default ".")
+      --dockerfile string      Path to Dockerfile (default "Dockerfile")
+      --metadata-dir string    Directory containing metadata files (default ".mcp")
+      --metadata-file string   Path to metadata file
+      --platform string        Docker build platform (overrides MCP_DOCKER_PLATFORM) (default "linux/amd64")
+      --registry string        Registry URL (defaults to platform registry)
+      --tag string             Image tag (defaults to git SHA or 'latest')
+
+# Run a server on the platform
+mcp-runtime server deploy <name> [flags]
+      --image string           Container image repository (optional when .mcp metadata provides image)
+      --metadata-dir string    Directory containing .mcp metadata files (default ".mcp")
+      --metadata-file string   Path to .mcp metadata file
+      --namespace string       Target namespace (optional when --team is provided)
+      --port int32             Container port (default 8088)
+      --replicas int32         Replica count (default 1)
+      --scope string           Publish scope: tenant or org
+      --service-port int32     Service port (default 80)
+      --tag string             Container image tag (default "latest")
+      --team string            Team slug to resolve target namespace
+      --update                 Update an existing server instead of failing when the name already exists
+
+# Write server YAML files from .mcp metadata
+mcp-runtime server generate [flags]
+      --metadata-dir string    Directory containing .mcp metadata files (default ".mcp")
+      --metadata-file string   Path to .mcp metadata file
+      --output string          Output directory for generated MCPServer manifests (default "manifests")
+
+# Describe a new server in .mcp/servers.yaml
+mcp-runtime server init <name> [flags]
+      --default-decision string   Default policy decision: allow or deny (default "deny")
+      --egress-host stringArray   External DNS name the server must reach (for example www.googleapis.com); repeat for multiple. An administrator must approve it with 'server egress approve --use-kube'
+      --egress-port int32Slice    TCP port for --egress-host (default 443); repeat for multiple (default [])
+      --force                     Replace an existing metadata entry with the same server name
+      --from-server string        Discover tools by calling tools/list on a running MCP server at this URL (e.g. http://localhost:8088); discovered names are merged with --tool flags
+      --image string              Container image repository (default: server name)
+      --metadata-dir string       Directory where servers.yaml will be written (default ".mcp")
+      --policy-mode string        Policy mode: allow-list or observe (default "allow-list")
+      --port int32                Container port (default 8088)
+      --scope string              Publish scope: tenant or org (default "tenant")
+      --session-required          Require adapter-issued agent sessions (default true)
+      --tag string                Container image tag (default "latest")
+      --tool stringArray          Tool name to add with read side-effect metadata; repeat for multiple tools
+      --tool-risk string          Informational risk level for seeded tools: low, medium, or high
+      --tool-spec stringArray     Tool metadata as name:low|medium|high:read|write|destructive; repeat for mixed trust or side effects
+
+# Upload a server image to the platform
+mcp-runtime server push [flags]
+      --image string   Local image to push (required)
+      --name string    Override target repository/name
+      --scope string   Publish scope: tenant or org
+
+# Validate .mcp metadata and optional grant/session YAML files
+mcp-runtime server validate [flags]
+      --from-server string         Verify tool names against a locally running MCP server at this URL
+      --grant-file stringArray     MCPAccessGrant YAML to validate against the server metadata; repeat for multiple files
+      --metadata-dir string        Directory containing servers.yaml (default ".mcp")
+      --metadata-file string       Explicit path to a servers.yaml file (overrides --metadata-dir)
+      --session-file stringArray   MCPAgentSession YAML to validate against the server metadata; repeat for multiple files
+
+# Print client connection config for an MCP server
+mcp-runtime server connect-config <name> [flags]
+      --client string      Client config: claude, cursor, vscode, or json (default "json")
+      --namespace string   Namespace (team servers: mcp-team-<slug>; see server list) (default "mcp-servers-org")
+  -o, --output string      Output format: text, json, or yaml (default "text")
+
+# Delete an MCP server
+mcp-runtime server delete <name> [flags]
+      --namespace string   Namespace (team servers: mcp-team-<slug>; see server list) (default "mcp-servers-org")
+
+# Show the details of one server
+mcp-runtime server get <name> [flags]
+      --namespace string   Namespace (team servers: mcp-team-<slug>; see server list) (default "mcp-servers-org")
+
+# List MCP servers
+mcp-runtime server list [flags]
+      --namespace string   Catalog or personal namespace filter; Kubernetes namespace with --use-kube
+      --team string        Filter to an authorized team slug (for example, acme; platform API only)
+
+# View server logs
+mcp-runtime server logs <name> [flags]
+      --end string         Platform API: window end as RFC3339 with timezone
+      --follow             Follow log output (direct Kubernetes mode only)
+      --limit int          Platform API: maximum log lines to return (1-500) (default 100)
+      --namespace string   Namespace (team servers: mcp-team-<slug>; see server list) (default "mcp-servers-org")
+      --output string      Platform API: output format (text|json) (default "text")
+      --previous           Show logs from the previous container instance (direct Kubernetes mode only)
+      --since string       Only return logs newer than a relative duration like 5m or 1h
+      --start string       Platform API: window start as RFC3339 with timezone
+      --tail int           Kubernetes: recent log lines to show (-1 for all). Platform API: explicit positive value mapped to --limit (default 200)
+
+# Show traffic metrics and dashboard links for a server
+mcp-runtime server metrics <name> [flags]
+      --links-only         Print authorized observability links without metric values
+      --namespace string   Namespace (team servers: mcp-team-<slug>; see server list) (default "mcp-servers-org")
+      --output string      Output format: text or json (default "text")
+
+# Show the access policy the gateway enforces for a server
+mcp-runtime server policy inspect <name> [flags]
+      --namespace string   Namespace (team servers: mcp-team-<slug>; see server list) (default "mcp-servers-org")
+
+# Show whether servers are ready
+mcp-runtime server status [name] [flags]
+      --namespace string   Namespace (team servers: mcp-team-<slug>; see server list) (default "mcp-servers-org")
+
+# Apply a server YAML file to Kubernetes
+mcp-runtime server apply [flags]
+      --file string   YAML file with MCPServer manifest
+
+# Create a server directly in Kubernetes
+mcp-runtime server create <name> [flags]
+      --file string        YAML file with server spec
+      --image string       Container image
+      --namespace string   Namespace (default "mcp-servers-org")
+      --tag string         Image tag (default "latest")
+
+# Approve the declared external egress of an MCP server
+mcp-runtime server egress approve <name> [flags]
+      --namespace string   Namespace (default "mcp-servers-org")
+
+# Revoke the external egress approval of an MCP server
+mcp-runtime server egress revoke <name> [flags]
+      --namespace string   Namespace (default "mcp-servers-org")
+
+# Export a server as YAML from Kubernetes
+mcp-runtime server export <name> [flags]
+      --file string        Write the manifest to a file instead of stdout
+      --namespace string   Namespace (default "mcp-servers-org")
+
+# Patch a server directly in Kubernetes
+mcp-runtime server patch <name> [flags]
+      --namespace string    Namespace (default "mcp-servers-org")
+      --patch string        Inline JSON/YAML patch document
+      --patch-file string   Path to a JSON/YAML patch document
+      --type string         Patch type (merge|json|strategic) (default "merge")
+```
+
+### credential commands
+
+Manage credential sources and bindings for servers.
+
+```text
+# Create or update metadata from a JSON file
+mcp-runtime credential binding apply [flags]
+      --file string   JSON file, or - for stdin; never secret values (required)
+
+# Delete metadata at its current revision
+mcp-runtime credential binding delete <name> [flags]
+      --namespace string   Managed namespace (required)
+      --revision int       Exact revision returned by get
+      --yes                Confirm metadata deletion
+
+# Get redacted metadata by name
+mcp-runtime credential binding get <name> [flags]
+      --namespace string   Managed namespace (required)
+
+# List metadata visible in a namespace
+mcp-runtime credential binding list [flags]
+      --namespace string   Managed namespace (required)
+
+# Configure the operator's verified HTTPS broker origin
+mcp-runtime credential configure [flags]
+      --broker-url string   Public HTTPS platform origin trusted by gateway system roots
+      --context string      Explicit Kubernetes context
+      --kubeconfig string   Explicit kubeconfig path
+      --yes                 Confirm the operator configuration change
+
+# Create or update metadata from a JSON file
+mcp-runtime credential source apply [flags]
+      --file string   JSON file, or - for stdin; never secret values (required)
+
+# Grant or revoke broker GET permission for one approved Secret
+mcp-runtime credential source authorize-kubernetes NAME [flags]
+      --context string      Explicit Kubernetes context
+      --kubeconfig string   Explicit kubeconfig path
+      --namespace string    Approved source namespace (required)
+      --revoke              Revoke this source's exact Secret read permission
+      --yes                 Confirm the provider permission change
+
+# Delete metadata at its current revision
+mcp-runtime credential source delete <name> [flags]
+      --namespace string   Managed namespace (required)
+      --revision int       Exact revision returned by get
+      --yes                Confirm metadata deletion
+
+# Get redacted metadata by name
+mcp-runtime credential source get <name> [flags]
+      --namespace string   Managed namespace (required)
+
+# List metadata visible in a namespace
+mcp-runtime credential source list [flags]
+      --namespace string   Managed namespace (required)
+```
+
+### team commands
+
+Manage teams and their members.
+
+```text
+# Create a team and its namespace
+mcp-runtime team create <team-slug> [flags]
+      --name string   Display name for the team (defaults to slug)
+
+# List teams
+mcp-runtime team list [flags]
+
+# Add an existing user to a team or change their role
+mcp-runtime team user add <team-slug> <user-id> [flags]
+      --role string   Team role for the user: member or owner (default "member")
+
+# Create a password account and add it to a team
+mcp-runtime team user create <team-slug> [flags]
+      --email string      Platform account email
+      --password-stdin    Read the platform account password from stdin instead of prompting
+      --role string       Team role for the user: member or owner (default "member")
+      --username string   Alias for --email
+
+# List the members of a team
+mcp-runtime team user list <team-slug> [flags]
+
+# Remove a member from a team
+mcp-runtime team user remove <team-slug> <user-id> [flags]
+      --confirm-last-owner   Allow removing the team's only owner
+```
+
+### user commands
+
+Deactivate platform accounts.
+
+```text
+# Permanently deactivate an account and revoke its access
+mcp-runtime user deactivate <user-id> [flags]
+      --json   Print the non-secret cleanup result as JSON
+      --yes    Confirm permanent account deactivation
+```
+
+### bootstrap commands
+
+Check cluster prerequisites before setup (admin).
+
+```text
+# Check cluster prerequisites before setup (admin)
+mcp-runtime bootstrap [flags]
+      --apply             Apply safe bootstrap fixes when possible (k3s only today; run on the k3s server node)
+      --provider string   Cluster provider hint (auto|k3s|rke2|kubeadm|generic) (default "auto")
+```
+
+### cluster commands
+
+Prepare and diagnose the Kubernetes cluster (admin).
+
+```text
+# Save the target for direct Kubernetes (--use-kube) commands
+mcp-runtime cluster bind [flags]
+      --context string      Context to pin in that file (required)
+      --kubeconfig string   Kubeconfig file to bind (required)
+
+# Show the saved --use-kube target
+mcp-runtime cluster binding [flags]
+
+# Apply the certificate issuer and registry certificate
+mcp-runtime cluster cert apply [flags]
+      --dry-run   Run preflight checks and print the resources that would be applied without modifying the cluster
+
+# Check the registry certificate setup
+mcp-runtime cluster cert status [flags]
+
+# Wait until the registry certificate is ready
+mcp-runtime cluster cert wait [flags]
+      --timeout duration   Timeout for certificate readiness (default from MCP_CERT_TIMEOUT)
+
+# Install the ingress controller and select a kube context
+mcp-runtime cluster config [flags]
+      --context string            Kubernetes context to use
+      --force-ingress-install     Force repo-managed ingress install when only an IngressClass exists; refuses active external Traefik
+      --ingress string            Ingress controller to install (traefik|none) (default "traefik")
+      --ingress-manifest string   Manifest to apply when installing the ingress controller (default "config/ingress/overlays/prod")
+      --kubeconfig string         Path to kubeconfig file (default: single-file $KUBECONFIG, else ~/.kube/config; auto-detects /etc/rancher/k3s/k3s.yaml on k3s hosts)
+      --name string               Cluster name for cloud provider kubeconfig (default "mcp-runtime")
+      --project string            Project ID (GKE, planned)
+      --provider string           Cloud provider for kubeconfig (eks; aks/gke planned)
+      --region string             Region for cloud provider kubeconfig (default "us-west-1")
+      --resource-group string     Resource group (AKS, planned)
+      --zone string               Zone (GKE, planned)
+
+# Diagnose an installed MCP Runtime cluster
+mcp-runtime cluster diagnostics [flags]
+
+# Check whether a cluster is ready for MCP Runtime setup
+mcp-runtime cluster doctor [flags]
+
+# Check workload issuer and trust-domain health
+mcp-runtime cluster identity status [flags]
+      --server string   Selected MCPServer as <namespace>/<name>
+
+# Install the MCPServer definition and runtime namespace
+mcp-runtime cluster init [flags]
+      --context string      Kubernetes context to use
+      --kubeconfig string   Path to kubeconfig file (default: single-file $KUBECONFIG, else ~/.kube/config; auto-detects /etc/rancher/k3s/k3s.yaml on k3s hosts)
+
+# Update the existing MCP Auth connector configuration
+mcp-runtime cluster mcp-auth connector apply [flags]
+      --connector string    Connector name used by the MCP Auth deployment
+      --context string      Explicit Kubernetes context
+      --dry-run             Show whether the connector ConfigMap would change
+      --file string         Connector JSON file without credentials
+      --kubeconfig string   Explicit kubeconfig path
+      --yes                 Apply the change without an interactive prompt
+
+# Add or update one resource's login, client and connector
+mcp-runtime cluster mcp-auth resource apply [flags]
+      --context string      Explicit Kubernetes context
+      --dry-run             Validate and show whether MCP Auth would change, without writing
+      --file string         Resource file, YAML or JSON (no secrets: the connector names its client secret variable)
+      --kubeconfig string   Explicit kubeconfig path
+      --yes                 Apply the change without an interactive prompt
+
+# Apply the shipped operator ClusterRole and optional MCP Auth binding
+mcp-runtime cluster operator-rbac apply [flags]
+      --context string      Explicit Kubernetes context
+      --dry-run             Show changes without writing them
+      --kubeconfig string   Explicit kubeconfig path
+      --yes                 Apply the changes without an interactive prompt
+
+# Create a new cluster (local kind by default)
+mcp-runtime cluster provision [flags]
+      --dry-run           Print the cluster config and command that would run without creating any cluster
+      --name string       Cluster name (used by supported providers) (default "mcp-runtime")
+      --nodes int         Number of nodes (default 3)
+      --provider string   Cloud provider (kind, gke, eks, aks) (default "kind")
+      --region string     Region for cluster (default "us-west-1")
+
+# Show a quick cluster overview
+mcp-runtime cluster status [flags]
+
+# Remove the saved --use-kube target
+mcp-runtime cluster unbind [flags]
+```
+
+### gateway commands
+
+Manage the shared credential gateway (admin).
+
+```text
+# Install the credential gateway for the servers that declare auth.credentialGateway
+mcp-runtime gateway apply [flags]
+      --context string             Explicit Kubernetes context
+      --dry-run                    Validate inputs and show the plan without writing
+      --expect-cluster-id string   Expected kube-system namespace UID
+      --file string                Gateway JSON file; file references must use /etc/mcp-gateway-credential/<key>
+      --gateway-image string       mcp-gateway image to run in credential mode; defaults to the installed gateway's image, then the operator's MCP_GATEWAY_PROXY_IMAGE
+      --kubeconfig string          Explicit kubeconfig path
+      --mcp-host string            Public MCP host for servers that set no ingressHost
+      --secret-file stringArray    Mount a private KEY=FILE input (the session binding key and the resource-client key)
+      --tls-secret string          Existing TLS Secret covering the auth hostname; no certificate is issued
+      --wait-timeout duration      How long to wait for the gateway to become ready before wiring mcp-auth to it (0 skips the wait) (default 3m0s)
+      --yes                        Apply the reviewed configuration without another prompt
+
+# Show the credential gateway workload and the services it serves
+mcp-runtime gateway status [flags]
+      --context string             Explicit Kubernetes context
+      --expect-cluster-id string   Expected kube-system namespace UID
+      --kubeconfig string          Explicit kubeconfig path
+```
+
+### ops commands
+
+Operate the bundled platform services (admin).
+
+```text
+# Show recent Kubernetes events for the platform namespaces
+mcp-runtime ops events [flags]
+
+# Check that Grafana accepts the configured admin credentials (read-only)
+mcp-runtime ops grafana check [flags]
+
+# Back up Grafana and reset the persisted admin password to the configured value
+mcp-runtime ops grafana reset-admin-password [flags]
+      --yes    Confirm the backup and reset
+
+# View logs for a platform component
+mcp-runtime ops logs <component> [flags]
+      --follow         Follow log output
+      --previous       Show logs from the previous container instance
+      --since string   Only return logs newer than a relative duration like 5m or 1h
+      --tail int       Number of recent log lines to show (-1 for all) (default 200)
+
+# Open a platform service on your machine
+mcp-runtime ops port-forward <target> [flags]
+      --address string   Addresses to listen on (default "127.0.0.1")
+      --port int         Local port to bind (defaults to the target service port)
+
+# Restart one or all platform workloads
+mcp-runtime ops restart [component] [flags]
+      --all    Restart every platform workload
+
+# Show platform service status
+mcp-runtime ops status [flags]
+```
+
+### registry commands
+
+Manage the container image registry.
+
+```text
+# Manage the container image registry
+mcp-runtime registry [flags]
+
+# Enable repository-scoped authentication on the bundled registry
+mcp-runtime registry enable-auth [flags]
+      --allow-bundled-broker     Accept a platform-api image served by this registry (new broker pulls then need a running broker)
+      --dry-run                  Inspect targets without changing resources or creating credentials
+      --pull-namespace strings   Runtime namespaces to provision (default: all existing managed namespaces)
+      --realm string             Public HTTPS platform token URL ending /api/v1/registry/token
+      --test-mode                Allow a local HTTP token realm for disposable tests
+
+# Show the registry address and how to connect
+mcp-runtime registry info [flags]
+
+# Configure an external registry
+mcp-runtime registry provision [flags]
+      --dry-run                 Print what would be done without saving config, logging in, or pushing images
+      --operator-image string   Optional: build and push operator image to this external registry (e.g., <registry>/mcp-runtime-operator:latest)
+      --password string         Registry password (optional)
+      --url string              External registry URL (e.g., registry.mcpruntime.com)
+      --username string         Registry username (optional)
+
+# Check whether the registry is running
+mcp-runtime registry status [flags]
+      --namespace string   Registry namespace (default "registry")
+```
+
+### setup commands
+
+Install MCP Runtime on a Kubernetes cluster (admin).
+
+```text
+# Install MCP Runtime on a Kubernetes cluster (admin)
+mcp-runtime setup [flags]
+      --acme-email string                    Contact email for Let's Encrypt (HTTP-01 via cert-manager). Mutually exclusive with --tls-cluster-issuer. Overrides env MCP_ACME_EMAIL
+      --acme-staging                         Use Let's Encrypt staging CA (also set MCP_ACME_STAGING=1)
+      --context string                       Kubernetes context to use
+      --docs-path string                     Public path that redirects to the configured documentation URL (default "/docs")
+      --docs-url string                      HTTPS documentation destination used by the docs route and dashboard links (default "https://mcpruntime.org/docs/")
+      --env-file string                      Path to an env file to source before setup (e.g. config/deployments/mcpruntime-org.env); variables already in the environment are not overridden
+      --expect-cluster-id string             Refuse to run unless the target cluster's ID (kube-system namespace UID) matches; guards against a renamed or wrong context (also MCP_SETUP_EXPECT_CLUSTER_ID)
+      --external-registry-password string    External/provisioned registry password for --registry-mode external (prefer PROVISIONED_REGISTRY_PASSWORD for shells)
+      --external-registry-url string         External/provisioned registry URL for --registry-mode external (overrides PROVISIONED_REGISTRY_URL and registry provision config)
+      --external-registry-username string    External/provisioned registry username for --registry-mode external
+      --force-ingress-install                Force repo-managed ingress install when only an IngressClass exists; refuses active external Traefik
+      --grafana-path-prefix string           Public admin-only Grafana path prefix (default "/grafana")
+      --ingress string                       Ingress controller to install automatically during setup (traefik|none) (default "traefik")
+      --ingress-manifest string              Manifest to apply when installing the ingress controller (default "config/ingress/overlays/http")
+      --kubeconfig string                    Path to kubeconfig file (default: ~/.kube/config; auto-detects /etc/rancher/k3s/k3s.yaml on k3s hosts)
+      --mcp-auth-connector string            Provider connector name to activate (requires --mcp-auth-connectors-file)
+      --mcp-auth-connectors-file string      Provider connector JSON file for the bundled mcp-auth authorization server
+      --mcp-auth-issuer-url string           Public HTTPS issuer URL for the bundled mcp-auth authorization server (defaults to https://auth.<MCP_PLATFORM_DOMAIN>/mcp-auth)
+      --mcp-auth-resource-url strings        Optional initial resource URI for the bundled mcp-auth server; the operator reconciles this list from OAuth MCPServer audiences
+      --mcp-auth-server-image string         Container image for the optional bundled mcp-auth authorization server (default: the release pin in config/release/mcp-auth/Dockerfile)
+      --mcp-auth-signing-key-secret string   Secret holding the mcp-auth RSA signing key as private-key.pem (required outside --test-mode)
+      --mcp-auth-tls-secret string           Override the managed TLS Secret for the bundled mcp-auth ingress (default: mcp-auth-server-tls)
+      --mtls-cluster-issuer string           Enable adapter client-certificate authentication on gateway server routes using this workload ClusterIssuer (requires --with-tls). Production requires a ready enterprise issuer with a signing root separate from registry TLS, and MCP_TRUST_DOMAIN. Test mode defaults to the bundled mcp-runtime-ca. Overrides env MCP_SETUP_MTLS_CLUSTER_ISSUER
+      --operator-leader-elect                Override operator leader election when set
+      --operator-metrics-addr string         Operator metrics bind address (default: :8080 from manager.yaml)
+      --operator-probe-addr string           Operator health probe bind address (default: :8081 from manager.yaml)
+      --parallel-builds                      Build and publish setup images in parallel; keeps cluster, registry, TLS, and rollout sequencing unchanged
+      --platform-mode string                 Platform access model (org|public). org supports organization and team publishing; public is the hosted, internet-facing profile with the same catalogs and scopes and stricter login configuration. (default "org")
+      --platform-path-prefix string          Public dashboard path prefix (e.g. /platform); session and asset routes use this prefix (default "/")
+      --pod-egress-cidrs string              Comma-separated destination CIDRs that team MCP servers may reach on TCP 443. Empty installs nothing. 0.0.0.0/0 is rejected. Private ranges also require --pod-egress-except-cidrs. Overrides env MCP_POD_EGRESS_CIDRS
+      --pod-egress-except-cidrs string       Cluster pod and service CIDRs to keep out of --pod-egress-cidrs. Required when a destination is private. Overrides env MCP_POD_EGRESS_EXCEPT_CIDRS
+      --provided-tls-secrets                 Use operator-created Kubernetes TLS Secrets instead of issuing certificates. Requires --with-tls; do not combine with --acme-email or --tls-cluster-issuer
+      --registry-mode string                 Registry setup mode (auto|bundled-http|bundled-https|external). auto uses a provisioned registry config when present, otherwise the bundled registry (default "auto")
+      --registry-path string                 Public registry browser entry path; Docker and Kubernetes clients still use /v2/ (default "/registry")
+      --registry-storage string              Registry storage size (default: 20Gi) (default "20Gi")
+      --registry-type string                 Registry type (docker; harbor coming soon) (default "docker")
+      --skip-cert-manager-install            Do not install cert-manager; require CRDs to already exist
+      --storage-mode string                  Storage mode for local/dev clusters (dynamic|hostpath). Use hostpath for single-node k3s/minikube/kind without a provisioner. (default "dynamic")
+      --strict-prod                          Require production-style registry and TLS validation for non-test setup
+      --test-mode                            Test mode for local Kind/dev installs; builds and pushes latest-tag runtime images, provisions a local workload mTLS issuer, and relaxes production guardrails
+      --test-multi-replica                   Use normal platform replica counts with --test-mode for features that need multiple replicas (default test mode uses one replica)
+      --tls-cluster-issuer string            Use an existing cert-manager ClusterIssuer (e.g. internal CA; setup does not create it). Mutually exclusive with --acme-email. Overrides env MCP_SETUP_TLS_CLUSTER_ISSUER
+      --with-mcp-auth-server                 Deploy the optional bundled mcp-auth authorization server; production requires a platform domain, connector, and TLS-enabled ingress
+      --with-tls                             Enable TLS overlays (ingress/registry). Use --acme-email for public Let's Encrypt, --tls-cluster-issuer for an org ClusterIssuer, or the bundled mcp-runtime-ca private CA (no ACME) when neither is set
+      --without-platform-stack               Skip deploying the bundled platform stack
+```
+
+### update commands
+
+Update installed platform services to a release.
+
+```text
+# Update installed platform services to a release
+mcp-runtime update [flags]
+      --allow-downgrade            Allow a target version lower than the installed version
+      --build                      Build and push Built-component images from --source before rolling Deployments; release commit images are always rebuilt
+      --build-parallelism int      Max concurrent image builds with --build (default 1; raise carefully) (default 1)
+      --context string             Kubernetes context to use (default: current context)
+      --crds string                CRD multi-document YAML path or https URL when the manifest omits embedded crds (optional; --to also tries platform-crds.yaml)
+      --dry-run                    Print the update plan and exit without changing the cluster
+      --expect-cluster-id string   Refuse to run unless the target cluster's ID (kube-system namespace UID, shown in the plan) matches; guards against a renamed or wrong context
+      --image-platform string      Docker --platform for --build (default: MCP_IMAGE_PLATFORM or linux/amd64)
+      --include-auth               Include the mcp-auth authorization server
+      --include-cert-manager       Include cert-manager images (patch releases only; CRDs are not upgraded)
+      --kubeconfig string          Path to kubeconfig file (default: KUBECONFIG or ~/.kube/config)
+      --only strings               Comma-separated components to consider (default: all non-opt-in components)
+      --output string              Output format: text or json (default "text")
+      --platform-mode string       Set platform mode (org or public), prepare catalog namespaces, and restart mode-dependent services (incompatible with --only)
+      --release-manifest string    Release component manifest path or https URL; its version must match --to when both are set
+      --rollback-on-failure        Restore previous images of workloads changed in this run if a rollout fails (default true)
+      --source string              Repository root used with --build (must contain go.mod, services/, k8s/) (default ".")
+      --timeout duration           Rollout wait timeout per workload (default 5m0s)
+      --to string                  Target release version (for example v0.5.0); fetches that release's platform-manifest.json unless --release-manifest is set
+      --yes                        Apply without the interactive confirmation prompt
+```
+
+### completion commands
+
+Generate the autocompletion script for the specified shell.
+
+```text
+mcp-runtime completion bash
+mcp-runtime completion fish
+mcp-runtime completion powershell
+mcp-runtime completion zsh
+```
 
 ## Further reading
 
@@ -1342,6 +2279,13 @@ the pushed servers), `--mcp-host` as the only upstream host, repeated `--secret-
 `--gateway-image`, explicit `--kubeconfig`, `--context` and `--expect-cluster-id`.
 Review `--dry-run`, then repeat with `--yes`. All config file references use
 `/etc/mcp-gateway-credential/<key>`.
+
+```bash
+mcp-runtime gateway apply --file gateway.json --secret-file client.pem=client.pem \
+  --tls-secret <secret> --kubeconfig <path> --context <context> \
+  --expect-cluster-id <id> --dry-run
+mcp-runtime gateway status --kubeconfig <path> --context <context> --expect-cluster-id <id>
+```
 
 It does this, in order, and stops at the first failure:
 

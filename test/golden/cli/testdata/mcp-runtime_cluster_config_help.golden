@@ -1,7 +1,20 @@
-Configure cluster settings like ingress and kubeconfig context
+Changes the cluster: installs the Traefik ingress controller unless you pass
+--ingress none. The default manifest is the production overlay
+(config/ingress/overlays/prod, relative to the repository root). The install is
+skipped when an ingress controller is already present.
+
+--context switches the current context in your kubeconfig. --provider eks first
+adds the cluster to your kubeconfig with the AWS CLI. Needs cluster admin access.
+
+'mcp-runtime setup' configures ingress for you.
 
 Usage:
   mcp-runtime cluster config [flags]
+
+Examples:
+  mcp-runtime cluster config --ingress none --context <context>
+  mcp-runtime cluster config
+  mcp-runtime cluster config --provider eks --region us-west-1 --name <cluster-name>
 
 Flags:
       --context string            Kubernetes context to use

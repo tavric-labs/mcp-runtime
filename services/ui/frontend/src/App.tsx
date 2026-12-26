@@ -31,6 +31,9 @@ function initialTheme(): ThemeMode {
 
 function loginErrorMessage(err: unknown): string {
   const raw = err instanceof Error ? err.message : "";
+  if (raw.includes("api_key_not_configured")) {
+    return "API key sign-in is not enabled on this installation. Use your account email and password.";
+  }
   if (!raw || raw.includes("unauthorized") || raw.includes("401")) {
     return "That email, password, or API key was not accepted.";
   }
@@ -164,7 +167,7 @@ export function App() {
     content = (
       <div className="state state-loading" role="status" aria-live="polite">
         <span className="skeleton" style={{ width: 18, height: 18, borderRadius: "50%" }} />
-        <p className="state-title">Checking your session…</p>
+        <p className="state-title">Checking your sign-in…</p>
       </div>
     );
   } else if (route.workspace === "signin") {

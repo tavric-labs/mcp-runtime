@@ -39,10 +39,10 @@ export function ServerCardMetrics({ server }: { server: ServerSummary }) {
       {nearViewport && metricsQuery.error ? <span className="section-note">Metrics unavailable</span> : null}
       {metricsQuery.data ? (
         <>
-          <span>tools/call <b>{metricsQuery.data.tools_call_rate_per_second == null ? "—" : `${metricsQuery.data.tools_call_rate_per_second.toFixed(2)}/s`}</b></span>
-          <span>p95 <b>{metricsQuery.data.tools_call_p95_seconds == null ? "—" : `${(metricsQuery.data.tools_call_p95_seconds * 1000).toFixed(0)} ms`}</b></span>
-          <span>5xx <b>{metricsQuery.data.upstream_5xx_rate_per_second == null ? "—" : `${metricsQuery.data.upstream_5xx_rate_per_second.toFixed(3)}/s`}</b></span>
-          <span>Denied <b>{metricsQuery.data.policy_deny_count == null ? "—" : Math.round(metricsQuery.data.policy_deny_count)}</b></span>
+          <span title="Tool calls per second">tools/call <b>{metricsQuery.data.tools_call_rate_per_second == null ? "—" : `${metricsQuery.data.tools_call_rate_per_second.toFixed(2)}/s`}</b></span>
+          <span title="95th percentile latency">p95 <b>{metricsQuery.data.tools_call_p95_seconds == null ? "—" : `${(metricsQuery.data.tools_call_p95_seconds * 1000).toFixed(0)} ms`}</b></span>
+          <span title="Server errors per second">5xx <b>{metricsQuery.data.upstream_5xx_rate_per_second == null ? "—" : `${metricsQuery.data.upstream_5xx_rate_per_second.toFixed(3)}/s`}</b></span>
+          <span title="Calls denied by policy">Denied <b>{metricsQuery.data.policy_deny_count == null ? "—" : Math.round(metricsQuery.data.policy_deny_count)}</b></span>
           {metricsQuery.data.slowest_tool ? <span>Slowest tool <b>{metricsQuery.data.slowest_tool}</b></span> : null}
         </>
       ) : null}

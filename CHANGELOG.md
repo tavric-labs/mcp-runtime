@@ -23,6 +23,15 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ### Changed
 
+- Usability pass over the console, CLI and docs: clearer labels, empty, loading
+  and error states, readable refusal reasons, CLI help examples and next-step
+  hints on errors, an updated CLI reference and a new
+  [console and CLI map](docs/ui-and-cli-map.md). No new commands, flags, pages,
+  routes or API calls. Mistyped server names in `server build image` list the
+  servers the metadata defines, a `server deploy` timeout explains a pending
+  Ingress load-balancer address, unknown-flag errors suggest the nearest real
+  flag, and the macOS adapter's copied sign-in command now includes the required
+  `--api-url`.
 - The OAuth Go example's SDK update returns unsupported-protocol rejections as
   structured JSON-RPC errors (`-32022`, with requested/supported versions) while
   retaining HTTP 400. QA checks these structured fields instead of SDK message
@@ -45,6 +54,17 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
   compiled client libraries; align Kubernetes clients on 0.37.4 and OpenAPI on
   0.154.0. Preserve existing HTTP transport instrumentation with otelhttp 0.73.0.
   [#1033](https://github.com/tavric-labs/mcp-runtime/issues/1033)
+- macOS adapter packaging (`hack/release/macos-adapter/package.sh`) failed on
+  macOS 27 because its `lipo -verify_arch arm64 x86_64` check is rejected there;
+  each architecture is now verified separately, which also works on older macOS.
+- The console labels a grant's stored team value "Team ID", and the macOS adapter
+  labels the signed-in user and agent values as IDs, instead of showing raw IDs
+  under a name-like label.
+- The Retire confirmation says only the server's owner or a platform administrator
+  can retire it, since the server list cannot tell who owns each server.
+- The agent page opens with one line that says where the agent stands (inactive, no
+  usable grant, granted but not connected, or connected) and the next step. Warning
+  notices, such as the cross-team grant banner, now have warning styling.
 
 ### Security
 

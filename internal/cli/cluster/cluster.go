@@ -16,16 +16,34 @@ func New(runtime *core.Runtime) *cobra.Command {
 func NewWithManager(mgr *ClusterManager) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "cluster",
-		Short: "Manage Kubernetes cluster",
-		Long:  "Commands for managing the Kubernetes cluster",
+		Short: "Prepare and diagnose the Kubernetes cluster (admin)",
+		Long: `Admin commands that work directly on the Kubernetes cluster with your
+kubeconfig. People who only use the platform do not need them.
+
+Which check to run:
+  cluster doctor       before install: is the cluster ready for setup?
+  cluster diagnostics  after install: is MCP Runtime healthy?
+  cluster status       quick look: connectivity, nodes, MCPServer definition, operator pods
+
+Check the target first with 'kubectl config current-context'.`,
 	}
 
 	var kubeconfig string
 	var context string
 	initCmd := &cobra.Command{
 		Use:   "init",
-		Short: "Initialize cluster configuration",
-		Long:  "Initialize and configure the Kubernetes cluster for MCP platform",
+		Short: "Install the MCPServer definition and runtime namespace",
+		Long: `Changes the cluster: installs the MCPServer custom resource definition (CRD)
+and creates the mcp-runtime namespace. 'mcp-runtime setup' already does this, so
+run it on its own only to prepare these two things.
+
+Needs cluster admin access. Run it from the repository root, because it reads
+config/crd/bases/mcpruntime.org_mcpservers.yaml. --context also switches the
+current context in your kubeconfig.
+
+Next: 'mcp-runtime cluster status'.`,
+		Example: `  mcp-runtime cluster init
+  mcp-runtime cluster init --context <context>`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.InitCluster(kubeconfig, context)
 		},
@@ -35,8 +53,13 @@ func NewWithManager(mgr *ClusterManager) *cobra.Command {
 
 	statusCmd := &cobra.Command{
 		Use:   "status",
-		Short: "Check cluster status",
-		Long:  "Check the status of the Kubernetes cluster",
+		Short: "Show a quick cluster overview",
+		Long: `Shows connectivity, nodes, the MCPServer resource definition and the operator
+pods for the current kube context. It changes nothing and needs kubectl access.
+
+For a full health check of an installed platform, use
+'mcp-runtime cluster diagnostics'.`,
+		Example: `  mcp-runtime cluster status`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.CheckClusterStatus()
 		},
@@ -55,8 +78,19 @@ func NewWithManager(mgr *ClusterManager) *cobra.Command {
 	var zone string
 	configCmd := &cobra.Command{
 		Use:   "config",
-		Short: "Configure cluster settings",
-		Long:  "Configure cluster settings like ingress and kubeconfig context",
+		Short: "Install the ingress controller and select a kube context",
+		Long: `Changes the cluster: installs the Traefik ingress controller unless you pass
+--ingress none. The default manifest is the production overlay
+(config/ingress/overlays/prod, relative to the repository root). The install is
+skipped when an ingress controller is already present.
+
+--context switches the current context in your kubeconfig. --provider eks first
+adds the cluster to your kubeconfig with the AWS CLI. Needs cluster admin access.
+
+'mcp-runtime setup' configures ingress for you.`,
+		Example: `  mcp-runtime cluster config --ingress none --context <context>
+  mcp-runtime cluster config
+  mcp-runtime cluster config --provider eks --region us-west-1 --name <cluster-name>`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if provider != "" {
 				if err := mgr.ConfigureKubeconfigFromProvider(provider, region, clusterName, resourceGroup, project, zone, configKubeconfig); err != nil {
@@ -90,8 +124,19 @@ func NewWithManager(mgr *ClusterManager) *cobra.Command {
 	var provisionDryRun bool
 	provisionCmd := &cobra.Command{
 		Use:   "provision",
-		Short: "Provision a new cluster",
-		Long:  "Provision a new Kubernetes cluster (requires cloud provider credentials)",
+		Short: "Create a new cluster (local kind by default)",
+		Long: `Creates a new Kubernetes cluster. The default provider is kind, a local
+cluster that needs the kind CLI and a running container engine, not cloud
+credentials. kind makes the new cluster your current context.
+
+--provider eks uses eksctl and your AWS credentials and creates billable
+resources. gke and aks are not implemented yet: with --dry-run they print the
+command to run yourself.
+
+Preview first with --dry-run. Next: 'mcp-runtime cluster doctor'.`,
+		Example: `  mcp-runtime cluster provision --dry-run
+  mcp-runtime cluster provision --nodes 1 --name <cluster-name>
+  mcp-runtime cluster provision --provider eks --region us-west-1 --dry-run`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.ProvisionCluster(provisionProvider, provisionRegion, nodeCount, provisionClusterName, provisionDryRun)
 		},

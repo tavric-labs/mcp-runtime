@@ -107,7 +107,7 @@ Changing the declaration on redeploy removes the approval. These commands are
 direct Kubernetes operations and require --use-kube with admin cluster access.`,
 	}
 	approveCmd := &cobra.Command{
-		Use:   "approve [name]",
+		Use:   "approve <name>",
 		Short: "Approve the declared external egress of an MCP server",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -115,7 +115,7 @@ direct Kubernetes operations and require --use-kube with admin cluster access.`,
 		},
 	}
 	revokeCmd := &cobra.Command{
-		Use:   "revoke [name]",
+		Use:   "revoke <name>",
 		Short: "Revoke the external egress approval of an MCP server",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

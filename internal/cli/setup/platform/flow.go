@@ -45,6 +45,32 @@ func printPlatformEntrypoints(tlsEnabled bool) {
 	}
 }
 
+// setupNextSteps lists what to run after setup, in order. The platform URL is
+// the one printPlatformEntrypoints shows, without the dashboard path prefix:
+// the CLI calls the API from the host root.
+func setupNextSteps(tlsEnabled bool) []string {
+	platformURL := "<platform-url>"
+	if host := strings.TrimSpace(core.GetPlatformIngressHost()); host != "" {
+		scheme := "http://"
+		if tlsEnabled {
+			scheme = "https://"
+		}
+		platformURL = scheme + host
+	}
+	return []string{
+		"Next steps:",
+		"  1. Sign in:               mcp-runtime auth login --api-url " + platformURL,
+		"  2. Check API and sign-in: mcp-runtime status",
+		"  3. Check cluster health:  mcp-runtime cluster diagnostics",
+		"  4. Create a team:         mcp-runtime team create first-team",
+		"     Add an existing user:  mcp-runtime team user add first-team <user-id> --role owner",
+		"     Or create a new user:  mcp-runtime team user create first-team --email <email> --role owner (prompts for a hidden password)",
+		"",
+		"Team publishing uses --scope tenant with a team-scoped image repository.",
+		"Signed-in users can also publish with --scope org.",
+	}
+}
+
 func resolveRegistrySetup(logger *zap.Logger, plan setupplan.Plan, deps SetupDeps) (*config.ExternalRegistryConfig, bool, string, error) {
 	mode, _ := setupplan.NormalizeRegistryMode(plan.RegistryMode)
 	flagCfg := externalRegistryFlagConfig(plan)

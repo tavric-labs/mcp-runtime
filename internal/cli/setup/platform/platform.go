@@ -504,13 +504,10 @@ func setupPlatformWithDeps(logger *zap.Logger, plan setupplan.Plan, deps SetupDe
 		return err
 	}
 
-	core.Info("Team publishing uses --scope tenant with a team-scoped image repository.")
-	fmt.Println("For a new team: mcp-runtime team create first-team")
-	fmt.Println("Then: mcp-runtime team user add first-team <user-id> --role owner (existing user), or mcp-runtime team user create first-team --email <email> --role owner (new user; prompts for a hidden password).")
-	fmt.Println("Signed-in users can also publish with --scope org.")
 	core.Success("Platform setup complete")
-	fmt.Println(core.Green("\nPlatform is ready. Use 'mcp-runtime status' to check everything."))
 	printPlatformEntrypoints(plan.TLSEnabled)
+	fmt.Println()
+	fmt.Println(strings.Join(setupNextSteps(plan.TLSEnabled), "\n"))
 	return nil
 }
 

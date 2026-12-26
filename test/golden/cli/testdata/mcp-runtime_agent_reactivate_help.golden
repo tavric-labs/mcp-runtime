@@ -1,7 +1,9 @@
-Reactivate an agent
+Make a deactivated agent usable again.
+
+In the console: Agents.
 
 Usage:
-  mcp-runtime agent reactivate [agent-id] [flags]
+  mcp-runtime agent reactivate <agent-id> [flags]
 
 Flags:
   -h, --help   help for reactivate

@@ -33,3 +33,5 @@ Once you have a working platform, use [Server and Client Guides](usage-overview.
 for publishing, team access, client connections, and optional OAuth setup.
 Read [Concepts and Architecture](concepts-overview.md) for the underlying model,
 or [CLI and API Reference](reference-overview.md) to look up a command or contract.
+To find the command that matches a console page, see
+[Console and CLI](reference-overview.md#console-and-cli).

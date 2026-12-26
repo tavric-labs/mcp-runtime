@@ -242,7 +242,7 @@ describe("AccessWorkspace reads", () => {
     await user.clear(screen.getByTestId("access-filter"));
     await user.type(screen.getByTestId("access-filter"), "zzz-no-match");
     expect(screen.getByTestId("grants-table-empty")).toHaveTextContent(
-      "No grants match this filter."
+      "No grants match these filters. Clear filters to see all."
     );
   });
 
@@ -288,7 +288,7 @@ describe("AccessWorkspace mutations", () => {
     await screen.findByTestId("grants-table");
     await user.click(screen.getByLabelText("Actions for grant acme-readonly"));
     await user.click(screen.getAllByTestId("grant-mode-toggle")[0]);
-    expect(await screen.findByTestId("access-confirm")).toHaveTextContent('Set grant "acme-readonly" to monitor?');
+    expect(await screen.findByTestId("access-confirm")).toHaveTextContent('Switch grant "acme-readonly" to monitor mode?');
     expect(fetchMock.mock.calls.filter((call) => (call[1] as RequestInit)?.method)).toHaveLength(0);
     await user.click(screen.getByTestId("access-confirm-yes"));
     await waitFor(() => {
@@ -360,7 +360,7 @@ describe("AccessWorkspace drill-down", () => {
     const detail = await screen.findByTestId("access-detail");
     expect(detail).toHaveTextContent("acme-readonly");
     expect(screen.getByTestId("access-detail-kicker")).toHaveTextContent(
-      "mcp-servers-org / MCPAccessGrant"
+      "mcp-servers-org · Access grant"
     );
 
     await user.click(screen.getByTestId("access-detail-back"));
@@ -377,7 +377,7 @@ describe("AccessWorkspace drill-down", () => {
     await user.click(screen.getAllByTestId("session-drilldown")[0]);
 
     expect(await screen.findByTestId("access-detail-kicker")).toHaveTextContent(
-      "mcp-servers-org / MCPAgentSession"
+      "mcp-servers-org · Agent session"
     );
   });
 
@@ -390,7 +390,8 @@ describe("AccessWorkspace drill-down", () => {
     await user.click(screen.getAllByTestId("grant-drilldown")[0]);
 
     const error = await screen.findByTestId("access-activity-error", {}, { timeout: 5000 });
-    expect(error).toHaveTextContent("Activity is unavailable.");
+    expect(error).toHaveTextContent("Could not load activity.");
+    expect(error).toHaveTextContent("This does not mean there was none.");
     expect(error).toHaveTextContent("analytics service");
   });
 
@@ -403,7 +404,7 @@ describe("AccessWorkspace drill-down", () => {
     await user.click(screen.getAllByTestId("grant-drilldown")[0]);
 
     const forbidden = await screen.findByTestId("access-activity-forbidden", {}, { timeout: 5000 });
-    expect(forbidden).toHaveTextContent("Admin access required.");
+    expect(forbidden).toHaveTextContent("You do not have permission to view gateway decisions.");
     expect(screen.queryByTestId("access-activity-error")).not.toBeInTheDocument();
   });
 });
@@ -445,4 +446,38 @@ it("shows owner row actions after team permissions load", async () => {
   renderAccess(TENANT);
   await screen.findByTestId("grants-table");
   expect(await screen.findByLabelText("Actions for grant acme-readonly")).toBeInTheDocument();
+});
+
+it("does not loop on loading when a tenant's namespace read keeps failing", async () => {
+  const fetchMock = stubAccessApi({ "/runtime/namespaces": { status: 500, body: { error: "boom" } } });
+  renderAccess(TENANT);
+  expect(await screen.findByTestId("grants-table", {}, { timeout: 5000 })).toBeInTheDocument();
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  expect(screen.queryByTestId("access-loading")).not.toBeInTheDocument();
+  expect(fetchMock.mock.calls.some((call) => String(call[0]).includes("/runtime/grants"))).toBe(true);
+}, 15000);
+
+it("shows an expired grant as expired on its detail page", async () => {
+  const user = userEvent.setup();
+  stubAccessApi({ "/runtime/grants": { body: { grants: [{ ...GRANTS.grants[0], expiresAt: "2020-01-01T00:00:00Z" }] } } });
+  renderAccess(ADMIN);
+  await screen.findByTestId("grants-table");
+  await user.click(screen.getByTestId("grant-drilldown"));
+  const detail = await screen.findByTestId("access-detail");
+  expect(within(detail).getByText("Status").nextElementSibling).toHaveTextContent("Expired");
+  expect(within(detail).getByText("Expires").nextElementSibling).not.toHaveTextContent("No expiry");
+});
+
+it("offers a way back when a linked record cannot be found", async () => {
+  const user = userEvent.setup();
+  const onClear = vi.fn();
+  stubAccessApi();
+  render(
+    <AppProviders>
+      <AccessWorkspace auth={ADMIN} onSignIn={() => {}} params={{ kind: "grant", namespace: "n", name: "gone" }} onClearReference={onClear} />
+    </AppProviders>
+  );
+  await user.click(await screen.findByRole("button", { name: "Back to Access control" }));
+  expect(onClear).toHaveBeenCalled();
+  expect(screen.getByRole("heading", { name: "Access control" })).toBeInTheDocument();
 });

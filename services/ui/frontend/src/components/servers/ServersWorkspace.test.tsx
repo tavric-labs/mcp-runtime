@@ -198,7 +198,7 @@ describe("ServersWorkspace", () => {
 
     // TanStack Query retries once with backoff before the error surfaces.
     const error = await screen.findByTestId("catalog-error", {}, { timeout: 5000 });
-    expect(error).toHaveTextContent("The server catalog could not be loaded.");
+    expect(error).toHaveTextContent("Could not load servers and tools.");
     expect(error).toHaveTextContent("upstream exploded");
     expect(error).toHaveAttribute("role", "alert");
 
@@ -436,6 +436,21 @@ describe("ServersWorkspace server retire", () => {
     expect(fetchMock.mock.calls.some((call) => (call[1] as RequestInit)?.method === "DELETE")).toBe(
       false
     );
+  });
+
+  it("tells the reader who may retire a server before they confirm", async () => {
+    const user = userEvent.setup();
+    stubCatalog();
+
+    renderWorkspace({ authenticated: true });
+    await screen.findByTestId("server-list");
+    await user.click(screen.getAllByTestId("server-card-retire")[0]);
+
+    // The list has no ownership data, so every card offers Retire and the API
+    // decides. The dialog says so instead of promising a deletion the caller
+    // may not be allowed to make.
+    const dialog = await screen.findByTestId("server-retire-confirm");
+    expect(dialog).toHaveTextContent(/only the server.s owner or a platform administrator/i);
   });
 
   it("retires through the CSRF-backed proxy and refreshes the catalog on success", async () => {
@@ -916,5 +931,96 @@ describe("ServersWorkspace signed-out browsing", () => {
       expect(fetchMock).not.toHaveBeenCalled();
       unmount();
     }
+  });
+});
+
+describe("ServersWorkspace usability cues", () => {
+  it("counts servers that need attention instead of claiming all replicas are up", async () => {
+    stubCatalog();
+    renderWorkspace({ authenticated: true });
+    await screen.findByTestId("server-list");
+
+    const stats = screen.getByTestId("server-stats");
+    expect(stats).toHaveTextContent("1 needs attention");
+    expect(stats).not.toHaveTextContent("All replicas up");
+  });
+
+  it("brings the Tools table into view when a card filters it", async () => {
+    const user = userEvent.setup();
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    stubCatalog();
+    renderWorkspace({ authenticated: true });
+    await screen.findByTestId("server-list");
+
+    const [firstCard] = screen.getAllByTestId("server-card");
+    const select = within(firstCard).getByTestId("server-card-select");
+    await user.click(select);
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+    expect(select).toHaveTextContent("Show all tools");
+
+    await user.click(select);
+    expect(select).toHaveTextContent("Show tools");
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+
+  it("explains that server filters are why no tools are listed", async () => {
+    const user = userEvent.setup();
+    stubCatalog();
+    renderWorkspace({ authenticated: true });
+    await screen.findByTestId("server-list");
+
+    await user.type(screen.getByTestId("server-search"), "zzz-no-match");
+    expect(screen.getByTestId("tool-table-empty")).toHaveTextContent(
+      "No tools because no server matches the filters above."
+    );
+  });
+
+  it("shows the matching CLI command for the selected client tab", async () => {
+    const user = userEvent.setup();
+    stubCatalog({
+      servers: { servers: [{ ...SERVERS.servers[0], gatewayEnabled: true, access_json: { mcpServers: {} } }] },
+    });
+    renderWorkspace({ authenticated: true });
+    await screen.findByTestId("server-list");
+    await user.click(screen.getByTestId("server-card-details"));
+
+    const sheet = screen.getByTestId("server-detail");
+    const command = "mcp-runtime server connect-config workspace-assistant --namespace mcp-servers-org --client";
+    expect(sheet).toHaveTextContent(`${command} claude`);
+    await user.click(within(sheet).getByRole("tab", { name: "Raw JSON" }));
+    expect(sheet).toHaveTextContent(`${command} json`);
+    expect(within(sheet).getByRole("link", { name: "open Agents" })).toHaveAttribute("href", "#/agents");
+  });
+
+  it("offers a retry when server activity cannot be read", async () => {
+    const user = userEvent.setup();
+    let eventCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/runtime/server-events")) {
+          eventCalls += 1;
+          return { ok: false, status: 503, text: async () => "unavailable" } as unknown as Response;
+        }
+        const payload = url.includes("/runtime/namespaces")
+          ? NAMESPACES
+          : url.includes("/runtime/servers")
+            ? SERVERS
+            : TOOLS;
+        return { ok: true, status: 200, json: async () => payload } as unknown as Response;
+      })
+    );
+    renderWorkspace({ authenticated: true });
+    await screen.findByTestId("server-list");
+    await user.click(screen.getAllByTestId("server-card-details")[0]);
+
+    const note = await screen.findByText(/Could not load activity for this server\./, {}, { timeout: 5000 });
+    expect(note).toHaveTextContent("This does not mean there is no data.");
+    const before = eventCalls;
+    await user.click(within(note).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(eventCalls).toBeGreaterThan(before));
   });
 });

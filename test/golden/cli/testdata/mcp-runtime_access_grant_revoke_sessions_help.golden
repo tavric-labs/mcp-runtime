@@ -1,7 +1,7 @@
 Revoke active agent sessions linked to this grant while leaving the grant itself enabled. This action uses the platform API and records audit events.
 
 Usage:
-  mcp-runtime access grant revoke-sessions [grant-name] [flags]
+  mcp-runtime access grant revoke-sessions <grant-name> [flags]
 
 Flags:
   -h, --help               help for revoke-sessions
@@ -9,4 +9,4 @@ Flags:
 
 Global Flags:
       --debug      Enable debug mode with structured error logging
-      --use-kube   Use direct Kubernetes mode with kubectl; requires admin/operator cluster access (admin/dev/test only)
+      --use-kube   Admin only: change Kubernetes directly with kubectl instead of the platform API (admin/dev/test)

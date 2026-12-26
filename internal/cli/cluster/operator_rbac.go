@@ -26,12 +26,16 @@ const operatorRoleName = "mcp-runtime-operator-role"
 // newOperatorRBACCmd repairs product-owned operator permissions without
 // re-running setup or changing workload images and configuration.
 func newOperatorRBACCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "operator-rbac", Short: "Reconcile operator permissions from this release"}
+	cmd := &cobra.Command{Use: "operator-rbac", Short: "Reconcile operator permissions from this release",
+		Long: "Repair the operator's Kubernetes permissions without re-running setup or changing images. Needs cluster admin access."}
 	var kubeconfig, kubeContext string
 	var dryRun, yes bool
 	apply := &cobra.Command{
 		Use:   "apply",
 		Short: "Apply the shipped operator ClusterRole and optional MCP Auth binding",
+		Long: "Changes the cluster: applies the operator permissions shipped with this release. " +
+			"Run it from inside the repository checkout. Preview with --dry-run, then pass --yes.",
+		Example: "  mcp-runtime cluster operator-rbac apply --kubeconfig <path> --context <context> --dry-run",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if kubeconfig == "" || kubeContext == "" {
 				return errors.New("--kubeconfig and --context are required")

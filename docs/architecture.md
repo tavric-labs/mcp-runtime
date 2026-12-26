@@ -125,6 +125,6 @@ component-level paths, and E2E scenario mapping.
 
 - [Getting Started](self-hosting.md): install and first server
 - [Publish an MCP Server](publish-mcp-server.md): metadata, build, push, deploy
-- [Agent Adapters](connect-clients.md): HTTP proxy
+- [Client Connections](connect-clients.md): HTTP proxy
 - [CLI](cli-reference.md): command reference
 - [Cluster Requirements](cluster-readiness.md): registry, DNS, TLS, node trust checks

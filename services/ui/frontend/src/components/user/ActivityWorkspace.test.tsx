@@ -205,6 +205,7 @@ describe("ActivityWorkspace", () => {
 
     const error = await screen.findByTestId("activity-error", {}, { timeout: 5000 });
     expect(error).toHaveAttribute("role", "alert");
+    expect(error).toHaveTextContent("Could not load activity. This does not mean there was none. Try again.");
   });
 
   it("renders a session-expired state on 401", async () => {

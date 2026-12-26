@@ -1,15 +1,19 @@
-Manage MCPAccessGrant resources
+A grant says who may use a server, up to what trust level and side effects.
+
+Next step: mcp-runtime access grant init --help
+
+In the console: Access control.
 
 Usage:
   mcp-runtime access grant [command]
 
 Available Commands:
-  apply           Apply a grant manifest
+  apply           Apply a grant file
   delete          Delete an access grant
   disable         Disable a grant
   enable          Enable a grant
   get             Get an access grant
-  init            Initialize an MCPAccessGrant manifest
+  init            Write a grant file to review and apply
   list            List access grants
   revoke-sessions Revoke every session issued from a grant
 
@@ -18,6 +22,6 @@ Flags:
 
 Global Flags:
       --debug      Enable debug mode with structured error logging
-      --use-kube   Use direct Kubernetes mode with kubectl; requires admin/operator cluster access (admin/dev/test only)
+      --use-kube   Admin only: change Kubernetes directly with kubectl instead of the platform API (admin/dev/test)
 
 Use "mcp-runtime access grant [command] --help" for more information about a command.

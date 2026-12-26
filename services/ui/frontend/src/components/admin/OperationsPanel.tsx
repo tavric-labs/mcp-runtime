@@ -5,6 +5,7 @@ import { traceExploreURL } from "./UsageAnalyticsPanel";
 import { StatusBadge, outcomeTone } from "../../ui/Badge";
 import { Button, ButtonLink } from "../../ui/Button";
 import { DataTable, buildColumns } from "../../ui/DataTable";
+import { CopyButton } from "../../ui/CopyButton";
 import { DetailSheet } from "../../ui/DetailSheet";
 import { TextField } from "../../ui/Field";
 import { FilterBar, FilterSummary, type FilterChip } from "../../ui/FilterBar";
@@ -21,7 +22,12 @@ type OperationsPanelProps = {
 
 type OperationsTab = "users" | "audit" | "images";
 
-const LOADED_NOTE = `loaded entries (the API returns at most ${OPERATIONS_LIMIT} per collection)`;
+const WINDOW_NOTE = `Most recent, up to ${OPERATIONS_LIMIT}`;
+const PAGE_NOTE = `(most recent, up to ${OPERATIONS_LIMIT})`;
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
 
 // Opens the trace in Grafana's Tempo view. Entries recorded without a valid
 // trace id (older rows, or requests with no span context) show a dash.
@@ -60,6 +66,13 @@ export function OperationsPanel({ onSignIn }: OperationsPanelProps) {
             <>
               {user.email}
               <span className="cell-detail">{user.role || "no role"}</span>
+              {user.id ? (
+                <span className="copy-row">
+                  <span className="cell-detail">User ID</span>
+                  <span className="copy-value" title={user.id}>{user.id}</span>
+                  <CopyButton value={user.id} label={`Copy the user ID for ${user.email}`} />
+                </span>
+              ) : null}
             </>
           ),
         },
@@ -124,7 +137,7 @@ export function OperationsPanel({ onSignIn }: OperationsPanelProps) {
           id: "status",
           header: "Status",
           sortValue: (entry) => entry.status || "",
-          cell: (entry) => <StatusBadge tone={outcomeTone(entry.status)}>{entry.status || "unknown"}</StatusBadge>,
+          cell: (entry) => <StatusBadge tone={outcomeTone(entry.status)}>{entry.status || "Unknown"}</StatusBadge>,
         },
         {
           id: "trace",
@@ -162,7 +175,7 @@ export function OperationsPanel({ onSignIn }: OperationsPanelProps) {
           id: "status",
           header: "Status",
           sortValue: (image) => image.status || "",
-          cell: (image) => <StatusBadge tone={outcomeTone(image.status)}>{image.status || "unknown"}</StatusBadge>,
+          cell: (image) => <StatusBadge tone={outcomeTone(image.status)}>{image.status || "Unknown"}</StatusBadge>,
         },
         {
           id: "time",
@@ -220,9 +233,9 @@ export function OperationsPanel({ onSignIn }: OperationsPanelProps) {
       <PageHeader
         title="Operations"
         breadcrumb={[{ label: "Administration" }, { label: "Operations" }]}
-        description="Platform users, the audit trail, and image publish activity."
+        description="Users, the audit log of actions, and image publishes. Filter by email or date."
         actions={
-          <Button variant="secondary" icon="refresh" onClick={reload} data-testid="operations-refresh">
+          <Button variant="secondary" icon="refresh" onClick={reload} busy={operationsQuery.isFetching} data-testid="operations-refresh">
             Refresh
           </Button>
         }
@@ -233,8 +246,8 @@ export function OperationsPanel({ onSignIn }: OperationsPanelProps) {
         testId="operations-stats"
         metrics={[
           { label: "Users", value: operations ? users.length : undefined, icon: "users" },
-          { label: "Audit entries", value: operations ? audit.length : undefined, icon: "clock", hint: "Loaded window" },
-          { label: "Image events", value: operations ? images.length : undefined, icon: "inbox", hint: "Loaded window" },
+          { label: "Audit entries", value: operations ? audit.length : undefined, icon: "clock", hint: WINDOW_NOTE },
+          { label: "Image events", value: operations ? images.length : undefined, icon: "inbox", hint: WINDOW_NOTE },
         ]}
       />
 
@@ -270,7 +283,7 @@ export function OperationsPanel({ onSignIn }: OperationsPanelProps) {
 
       <FilterSummary
         chips={chips}
-        count={`${users.length} users · ${audit.length} audit entries · ${images.length} image events loaded`}
+        count={`${plural(users.length, "user", "users")} · ${plural(audit.length, "audit entry", "audit entries")} · ${plural(images.length, "image event", "image events")} loaded`}
         onClear={() => {
           setDraft({ user: "", since: "", until: "" });
           setApplied({ user: "", since: "", until: "" });
@@ -308,8 +321,8 @@ export function OperationsPanel({ onSignIn }: OperationsPanelProps) {
                 caption="Platform users with role, namespace, login counts, and last activity."
                 regionLabel="Platform users"
                 testId="operations-users-table"
-                emptyMessage="No users match these filters."
-                pageNote={LOADED_NOTE}
+                emptyMessage={chips.length ? "No users match these filters. Clear filters to see all." : "No users yet."}
+                pageNote={PAGE_NOTE}
               />
             </TabPanel>
           ) : tab === "audit" ? (
@@ -323,8 +336,8 @@ export function OperationsPanel({ onSignIn }: OperationsPanelProps) {
                 caption="Platform audit entries with action, resource, identity, and status."
                 regionLabel="Audit trail"
                 testId="operations-audit-table"
-                emptyMessage="No audit entries match these filters."
-                pageNote={LOADED_NOTE}
+                emptyMessage={chips.length ? "No audit entries match these filters. Clear filters to see all." : "No audit entries yet."}
+                pageNote={PAGE_NOTE}
               />
             </TabPanel>
           ) : (
@@ -336,8 +349,8 @@ export function OperationsPanel({ onSignIn }: OperationsPanelProps) {
                 caption="Image publish and deployment activity with the user and resulting status."
                 regionLabel="Image activity"
                 testId="operations-images-table"
-                emptyMessage="No image activity matches these filters."
-                pageNote={LOADED_NOTE}
+                emptyMessage={chips.length ? "No image activity matches these filters. Clear filters to see all." : "No image activity yet. Publishing an image records it here."}
+                pageNote={PAGE_NOTE}
               />
             </TabPanel>
           )}
@@ -364,7 +377,7 @@ export function OperationsPanel({ onSignIn }: OperationsPanelProps) {
             <div>
               <dt>Status</dt>
               <dd>
-                <StatusBadge tone={outcomeTone(inspected.status)}>{inspected.status || "unknown"}</StatusBadge>
+                <StatusBadge tone={outcomeTone(inspected.status)}>{inspected.status || "Unknown"}</StatusBadge>
               </dd>
             </div>
             <div>
@@ -394,7 +407,7 @@ export function OperationsPanel({ onSignIn }: OperationsPanelProps) {
               </dd>
             </div>
             <div>
-              <dt>Request id</dt>
+              <dt>Request ID</dt>
               <dd className="cell-code wrap-anywhere">{inspected.request_id || "—"}</dd>
             </div>
             <div>

@@ -1,25 +1,31 @@
-Authenticate to the MCP Runtime platform using email/password or an API token (not Kubernetes).
+Sign in to the MCP Runtime platform with email and password or an API key, and manage
+saved profiles. This signs you in to the platform, not to Kubernetes.
 
-Use this for day-to-day deploy and registry-related flows. Cluster install and admin work
-use Kubernetes and the cluster commands, not this command.
+Use this for day-to-day publishing and access work. Cluster install and admin work use
+Kubernetes and the cluster commands.
 
-The token is stored in a local file (mode 0600) under the user config directory, unless you set MCP_PLATFORM_API_TOKEN.
+The API key is stored in a local file (mode 0600) under the user config directory, unless you set MCP_PLATFORM_API_TOKEN.
 
 Optional environment:
-  MCP_PLATFORM_API_URL      default API base for login, e.g. https://platform.example.com
-  MCP_PLATFORM_API_TOKEN    use this token for API calls; overrides the saved token
-  MCP_PLATFORM_API_PROFILE  select a saved credentials profile
+  MCP_PLATFORM_API_URL      default platform URL for login, e.g. https://platform.example.com
+  MCP_PLATFORM_API_TOKEN    use this API key; overrides the saved one
+  MCP_PLATFORM_API_PROFILE  select a saved profile
   MCP_RUNTIME_CONFIG_DIR    override the config directory (default ~/.mcpruntime)
 
 Usage:
   mcp-runtime auth [command]
 
+Examples:
+  mcp-runtime auth login --api-url <platform-url>
+  mcp-runtime auth status
+  mcp-runtime auth use <profile>
+
 Available Commands:
-  login          Log in and save platform credentials
-  logout         Delete saved platform credentials on this machine
+  login          Sign in to the platform and save a profile
+  logout         Delete all saved platform profiles on this machine
   provider-check Check an OIDC provider before mcp-auth setup
-  status         Show whether platform API credentials are configured
-  use            Switch the current saved platform credential profile
+  status         Show saved sign-in details without contacting the platform
+  use            Switch to another saved platform profile
 
 Flags:
   -h, --help   help for auth

@@ -12,7 +12,7 @@ import { Icon } from "../../ui/Icon";
 import { EmptyState } from "../../ui/States";
 import { PageHeader } from "../../ui/PageHeader";
 import { RowActions } from "../../ui/RowActions";
-import { expiryState, formatAbsolute, formatTimestamp } from "../../lib/format";
+import { expiryState, formatAbsolute, formatTimestamp, readableError } from "../../lib/format";
 import { useAdminReload, useGrants, useSessions } from "../../hooks/useAdminData";
 import { useCatalog } from "../../hooks/useCatalog";
 import { createGrant, createSession, revokeGrantSessions, setGrantDisabled, setGrantMode, setSessionRevoked } from "../../api/admin";
@@ -80,7 +80,7 @@ export function sessionState(session: SessionSummary, now = Date.now()) {
   }
 }
 
-function grantStatus(grant: GrantSummary, now = Date.now()) {
+export function grantStatus(grant: GrantSummary, now = Date.now()) {
   if (grant.disabled) return { tone: "attention" as const, label: "Disabled" };
   switch (expiryState(grant.expiresAt, now)) {
     case "expired":
@@ -92,15 +92,22 @@ function grantStatus(grant: GrantSummary, now = Date.now()) {
   }
 }
 
-function expiryText(session: SessionSummary): string {
-  switch (expiryState(session.expiresAt)) {
+export function expiryText(value: string | undefined): string {
+  switch (expiryState(value)) {
     case "none":
       return "No expiry";
     case "unparseable":
-      return `Unreadable (${session.expiresAt})`;
+      return `Unreadable (${value})`;
     default:
-      return formatTimestamp(session.expiresAt);
+      return formatTimestamp(value);
   }
+}
+
+// One labelled rendering of a grant or session subject, shared by the lists and
+// the detail page.
+export function SubjectList({ subject }: { subject: GrantSummary["subject"] }) {
+  const entries = [["Human", subject?.humanID], ["Agent", subject?.agentID], ["Team ID", subject?.teamID]].filter(([, value]) => value);
+  return entries.length ? <dl className="access-subject">{entries.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl> : <span className="muted">Unreported subject</span>;
 }
 
 export function AccessControlPanel({
@@ -158,7 +165,7 @@ export function AccessControlPanel({
       setActionNotice(label);
       reload();
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : "The change could not be applied.");
+      setActionError(readableError(error, "The change could not be applied. Try again."));
     } finally {
       setBusyKey("");
       setConfirm(null);
@@ -186,11 +193,11 @@ export function AccessControlPanel({
   function askChangeGrantMode(grant: GrantSummary) {
     const mode = grant.mode === "monitor" ? "enforce" : "monitor";
     setConfirm({
-      title: `Set grant "${grant.name}" to ${mode}?`,
+      title: `Switch grant "${grant.name}" to ${mode} mode?`,
       body: mode === "monitor"
         ? "This grant will record policy denials without blocking calls. Identity, session and other enforcing grant checks still apply."
         : "This grant will block calls that exceed its tool, trust or side-effect restrictions.",
-      confirmLabel: `Set to ${mode}`,
+      confirmLabel: `Switch to ${mode} mode`,
       destructive: false,
       onConfirm: () => runAction(`mode:${accessKey(grant)}`, `Grant "${grant.name}" set to ${mode}.`, () => setGrantMode(grant.namespace, grant.name, mode)),
     });
@@ -202,7 +209,7 @@ export function AccessControlPanel({
       title: `${revoke ? "Revoke" : "Restore"} session "${session.name}"?`,
       body: revoke
         ? `In-flight and future tool calls made with this session are denied immediately.`
-        : `The session becomes usable again until its expiry (${expiryText(session)}).`,
+        : <>The session becomes usable again until its expiry ({expiryText(session.expiresAt)}). Same from the CLI: <code className="wrap-anywhere">mcp-runtime access session unrevoke {session.name} --namespace {session.namespace}</code></>,
       confirmLabel: revoke ? "Revoke session" : "Restore session",
       destructive: revoke,
       onConfirm: () =>
@@ -228,31 +235,27 @@ export function AccessControlPanel({
     });
   }
 
-  function subjectCell(subject: GrantSummary["subject"]) {
-    const entries = [["Human", subject?.humanID], ["Agent", subject?.agentID], ["Team", subject?.teamID]].filter(([, value]) => value);
-    return entries.length ? <dl className="access-subject">{entries.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl> : <span className="muted">Unreported subject</span>;
-  }
   // The ask* handlers only capture stable state setters and the reload callback, so they stay
   // correct for the memoized columns.
   const grantColumns = useMemo(() => buildColumns<GrantSummary>([
     { id: "name", header: "Grant", rowHeader: true, sortValue: grant => grant.name, cell: grant => <><button type="button" className="link-button" data-testid="grant-drilldown" onClick={() => onSelect({ kind: "grant", item: grant })}>{grant.name}</button><span className="cell-detail">{grant.namespace}</span></> },
     { id: "server", header: "Server", sortValue: grant => grant.serverRef?.name || "", cell: grant => grant.serverRef?.name || "—" },
-    { id: "subject", header: "Subject", cell: grant => subjectCell(grant.subject) },
-    { id: "limits", header: "Access limits", cell: grant => <><span>{grant.maxTrust || "Unreported"} trust ceiling</span><span className="cell-detail">{(grant.allowedSideEffects || []).join(", ") || "No side effects reported"}</span></> },
+    { id: "subject", header: "Subject", cell: grant => <SubjectList subject={grant.subject} /> },
+    { id: "limits", header: "Access limits", cell: grant => <><span>Maximum trust: {grant.maxTrust || "unreported"}</span><span className="cell-detail">{(grant.allowedSideEffects || []).join(", ") || "No side effects reported"}</span></> },
     { id: "expires", header: "Expires", sortValue: grant => grant.expiresAt || "", cell: grant => grant.expiresAt ? formatTimestamp(grant.expiresAt) : "No expiry" },
     { id: "status", header: "Status", sortValue: grant => grantStatus(grant).label, cell: grant => <><StatusBadge tone={grantStatus(grant).tone}>{grantStatus(grant).label}</StatusBadge><span className="cell-detail">Mode: {grant.mode || "enforce"}</span></> },
     { id: "actions", header: "Actions", cell: grant => canManage ? <RowActions label={`Actions for grant ${grant.name}`}>
       <Button variant="ghost" size="sm" data-testid="grant-toggle" busy={busyKey === `grant:${accessKey(grant)}`} onClick={() => askToggleGrant(grant)}>{grant.disabled ? "Enable" : "Disable"}</Button>
-      <Button variant="ghost" size="sm" data-testid="grant-mode-toggle" busy={busyKey === `mode:${accessKey(grant)}`} onClick={() => askChangeGrantMode(grant)}>{grant.mode === "monitor" ? "Enforce" : "Monitor"}</Button>
+      <Button variant="ghost" size="sm" data-testid="grant-mode-toggle" busy={busyKey === `mode:${accessKey(grant)}`} onClick={() => askChangeGrantMode(grant)}>{grant.mode === "monitor" ? "Switch to enforce mode" : "Switch to monitor mode"}</Button>
       <Button variant="danger-outline" size="sm" data-testid="grant-revoke-sessions" busy={busyKey === `grant-sessions:${accessKey(grant)}`} onClick={() => askRevokeGrantSessions(grant)}>Revoke sessions</Button>
     </RowActions> : null },
   ]).filter(column => canManage || column.id !== "actions"), [busyKey, onSelect, canManage]);
   const sessionColumns = useMemo(() => buildColumns<SessionSummary>([
     { id: "name", header: "Session", rowHeader: true, sortValue: session => session.name, cell: session => <><button type="button" className="link-button" data-testid="session-drilldown" onClick={() => onSelect({ kind: "session", item: session })}>{session.name}</button><span className="cell-detail">{session.namespace}</span></> },
     { id: "server", header: "Server", sortValue: session => session.serverRef?.name || "", cell: session => session.serverRef?.name || "—" },
-    { id: "subject", header: "Subject", cell: session => subjectCell(session.subject) },
+    { id: "subject", header: "Subject", cell: session => <SubjectList subject={session.subject} /> },
     { id: "trust", header: "Consented trust", sortValue: session => session.consentedTrust || "", cell: session => session.consentedTrust || "—" },
-    { id: "expires", header: "Expires", sortValue: session => Date.parse(session.expiresAt || "") || 0, cell: session => <span title={formatAbsolute(session.expiresAt)}>{expiryText(session)}</span> },
+    { id: "expires", header: "Expires", sortValue: session => Date.parse(session.expiresAt || "") || 0, cell: session => <span title={formatAbsolute(session.expiresAt)}>{expiryText(session.expiresAt)}</span> },
     { id: "status", header: "Status", cell: session => { const state = sessionState(session); return <StatusBadge tone={state.tone}>{state.label}</StatusBadge>; } },
     { id: "actions", header: "Actions", cell: session => canManage ? <RowActions label={`Actions for session ${session.name}`}><Button variant={session.revoked ? "secondary" : "danger-outline"} size="sm" data-testid="session-toggle" busy={busyKey === `session:${accessKey(session)}`} onClick={() => askToggleSession(session)}>{session.revoked ? "Restore" : "Revoke"}</Button></RowActions> : null },
   ]).filter(column => canManage || column.id !== "actions"), [busyKey, onSelect, canManage]);
@@ -289,7 +292,7 @@ export function AccessControlPanel({
                 setGrantDraft((current) => (current ? null : emptyGrantDraft(namespace)));
               }}
             >
-              New grant
+              Create grant
             </Button> : null}
             {canManage ? <Button
               variant="secondary"
@@ -300,13 +303,25 @@ export function AccessControlPanel({
                 setSessionDraft((current) => (current ? null : emptySessionDraft(namespace)));
               }}
             >
-              New session
+              Create session
             </Button> : null}
           </>
         }
       />
 
-      <p className="access-introduction"><Icon name="shield" /> Grants define permission. Sessions use that permission for a bounded period.</p>
+      <div className="access-introduction" style={{ marginBottom: 0 }}>
+        <Icon name="shield" />
+        <ol style={{ listStyle: "decimal", margin: 0, paddingLeft: "var(--space-5)" }}>
+          <li>A grant says who may use which server, up to what trust and side effects.</li>
+          <li>A session records one identity's consent to use it, until it expires or is revoked.</li>
+          <li>The gateway checks each tool call against the grant, and against the session where the server requires one.</li>
+        </ol>
+      </div>
+      <details className="access-explanation" style={{ marginTop: 0, marginBottom: "var(--space-6)" }}>
+        <summary>How grants and sessions work together</summary>
+        <p>A grant sets who may use a server, the maximum trust and the allowed side effects. A session records consented trust for one identity and period; the lower of the two trust levels applies. Active counts exclude expired or unreadable expiry values. Inactive grants include disabled and expired grants. Other sessions include revoked, expired and unknown-expiry sessions. Open a grant or session to see its gateway decisions.</p>
+        <p>Same from the CLI: <code>mcp-runtime access grant list</code>, <code>mcp-runtime access session list</code>, <code>mcp-runtime access explain</code></p>
+      </details>
       <div role="group" aria-label="Access control summary" data-testid="access-stats"><dl className="access-summary">{[
         { label: "Active grants", value: grantsLoaded ? activeGrants : undefined },
         { label: "Inactive grants", value: grantsLoaded ? grants.length - activeGrants : undefined },
@@ -375,7 +390,7 @@ export function AccessControlPanel({
           onChange={setGrantDraft}
           onCancel={() => setGrantDraft(null)}
           onSubmit={() =>
-            void runAction("create-grant", `Grant "${grantDraft.name}" created.`, async () => {
+            void runAction("create-grant", `Grant "${grantDraft.name}" created. Next: connect the agent from Agents > agent > Connect.`, async () => {
               await createGrant({
                 mode: grantDraft.mode || "enforce",
                 name: grantDraft.name.trim(),
@@ -432,7 +447,7 @@ export function AccessControlPanel({
           <h2 id="grants-title">
             Access grants
           </h2>
-          <p className="section-note">What a subject is allowed to do on a server.</p>
+          <p className="section-note">Who may use which server, and up to what limits.</p>
         </div>
         <AsyncSection
           query={grantsQuery}
@@ -449,11 +464,11 @@ export function AccessControlPanel({
             caption="Access grants with server, subject, trust ceiling, allowed side effects, and status."
             regionLabel="Grant directory table"
             testId="grants-table"
-            minWidth={canManage ? 1050 : 900}
+            minWidth={canManage ? 900 : 850}
             emptyMessage={
-              grants.length === 0 ? "No access grants found." : "No grants match this filter."
+              grants.length === 0 ? "No grants yet." : "No grants match these filters. Clear filters to see all."
             }
-          /> : <EmptyState icon="shield" title="No access grants yet" detail={canManage ? "Create a grant to define which human, agent or team can use a server, with explicit trust and side-effect limits." : "A team owner can grant access to a server. Granted permissions will appear here."} action={canManage ? <Button variant="primary" icon="plus" onClick={() => { setSessionDraft(null); setGrantDraft(current => current || emptyGrantDraft(namespace)); }}>Create a grant</Button> : undefined} testId="grants-empty" />}
+          /> : <EmptyState icon="shield" title="No access grants yet" detail={canManage ? "Create a grant to let a human, agent or team use a server, with trust and side-effect limits." : "Ask a team owner or administrator to grant you access to a server."} action={canManage ? <Button variant="primary" icon="plus" onClick={() => { setSessionDraft(null); setGrantDraft(current => current || emptyGrantDraft(namespace)); }}>Create a grant</Button> : undefined} testId="grants-empty" />}
         </AsyncSection>
       </section>
 
@@ -462,7 +477,7 @@ export function AccessControlPanel({
           <h2 id="sessions-title">
             Agent sessions
           </h2>
-          <p className="section-note">What an agent consented to for a bounded period.</p>
+          <p className="section-note">Who is connected under a grant, at what trust, and until when.</p>
         </div>
         <AsyncSection
           query={sessionsQuery}
@@ -479,14 +494,13 @@ export function AccessControlPanel({
             caption="Agent sessions with server, subject, consented trust, expiry, and status."
             regionLabel="Session directory table"
             testId="sessions-table"
-            minWidth={canManage ? 1000 : 850}
+            minWidth={canManage ? 900 : 850}
             emptyMessage={
-              sessions.length === 0 ? "No agent sessions found." : "No sessions match this filter."
+              sessions.length === 0 ? "No sessions yet." : "No sessions match these filters. Clear filters to see all."
             }
-          /> : <EmptyState icon="key" title="No agent sessions yet" detail="A session records the identity, server, consented trust and expiry used for a connection. Create an access grant first, then connect an agent or issue a session." action={canManage ? <Button variant="secondary" icon="plus" onClick={() => { setGrantDraft(null); setSessionDraft(current => current || emptySessionDraft(namespace)); }}>Create a session</Button> : undefined} testId="sessions-empty" />}
+          /> : <EmptyState icon="key" title="No agent sessions yet" detail={canManage ? "Create an access grant first, then connect an agent. A session is usually created for you when it connects." : "Sessions appear here when an agent connects under a grant. To get a grant, ask a team owner or administrator."} action={canManage ? <Button variant="secondary" icon="plus" onClick={() => { setGrantDraft(null); setSessionDraft(current => current || emptySessionDraft(namespace)); }}>Create a session</Button> : undefined} testId="sessions-empty" />}
         </AsyncSection>
       </section>
-      <details className="access-explanation"><summary>How grants and sessions work together</summary><p>Grants set a server’s permitted subjects, trust ceiling and side effects. Sessions record consent for a particular identity and period. Active counts exclude expired or unreadable expiry values; inactive grants include disabled and expired records. Other sessions include revoked, expired and unknown-expiry records. Open a record to inspect its gateway decisions.</p></details>
 
       {confirm ? (
         <ConfirmDialog

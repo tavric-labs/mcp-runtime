@@ -33,13 +33,13 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 it("previews visible sessions and verifies recorded revocations while retaining history", async () => {
   const user = userEvent.setup();
   const { onChanged, container } = setup();
-  expect(await screen.findByText(/1 visible active sessions/)).toBeInTheDocument();
+  expect(await screen.findByText(/1 visible active session will lose access/)).toBeInTheDocument();
   expect(screen.getByText("team-a/expired — Expired")).toBeInTheDocument();
   expect(await axe(container, { rules: { "color-contrast": { enabled: false } } })).toHaveNoViolations();
   await user.click(screen.getByTestId("agent-confirm-yes"));
   const result = await screen.findByTestId("agent-lifecycle-result");
   expect(result).toHaveTextContent("Final agent status: inactive");
-  expect(result).toHaveTextContent("1 visible sessions newly recorded as revoked by agent deactivation");
+  expect(result).toHaveTextContent("1 visible session newly recorded as revoked by agent deactivation");
   expect(result).toHaveTextContent("Manually revoked");
   expect(within(result).getByRole("link", { name: "team-a/live" })).toHaveAttribute("href", expect.stringContaining("namespace=team-a"));
   expect(onChanged).toHaveBeenCalledOnce();
@@ -48,7 +48,7 @@ it("previews visible sessions and verifies recorded revocations while retaining 
 it("shows partial failure alongside verified final session states", async () => {
   const user = userEvent.setup();
   const { fetchMock } = setup({ partial: true });
-  await screen.findByText(/1 visible active sessions/);
+  await screen.findByText(/1 visible active session will lose access/);
   await user.click(screen.getByTestId("agent-confirm-yes"));
   expect(await screen.findByRole("alert")).toHaveTextContent("revocation is incomplete");
   expect(screen.getByTestId("agent-lifecycle-result")).toHaveTextContent("Final agent status: inactive");
@@ -59,7 +59,7 @@ it("shows partial failure alongside verified final session states", async () => 
 it("does not claim verified success when the final read fails", async () => {
   const user = userEvent.setup();
   setup({ unavailable: true });
-  await screen.findByText(/1 visible active sessions/);
+  await screen.findByText(/1 visible active session will lose access/);
   await user.click(screen.getByTestId("agent-confirm-yes"));
   expect(await screen.findByRole("alert")).toHaveTextContent("could not be verified");
   expect(screen.getByTestId("agent-lifecycle-result")).not.toHaveTextContent("Final agent status:");

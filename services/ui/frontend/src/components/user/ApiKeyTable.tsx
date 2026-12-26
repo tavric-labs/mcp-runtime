@@ -29,14 +29,6 @@ export function ApiKeyTable({ keys, revokingId, onRequestRevoke }: ApiKeyTablePr
           cell: (item) => <code className="cell-code">{item.prefix}…</code>,
         },
         {
-          id: "created",
-          header: "Created",
-          sortValue: (item) => Date.parse(item.created_at || "") || 0,
-          cell: (item) => (
-            <span title={formatAbsolute(item.created_at)}>{formatTimestamp(item.created_at)}</span>
-          ),
-        },
-        {
           id: "status",
           header: "Status",
           sortValue: (item) => (item.revoked ? 1 : 0),
@@ -49,6 +41,14 @@ export function ApiKeyTable({ keys, revokingId, onRequestRevoke }: ApiKeyTablePr
                 <span className="cell-detail">{formatTimestamp(item.revoked_at)}</span>
               ) : null}
             </>
+          ),
+        },
+        {
+          id: "created",
+          header: "Created",
+          sortValue: (item) => Date.parse(item.created_at || "") || 0,
+          cell: (item) => (
+            <span title={formatAbsolute(item.created_at)}>{formatTimestamp(item.created_at)}</span>
           ),
         },
         {
@@ -79,7 +79,7 @@ export function ApiKeyTable({ keys, revokingId, onRequestRevoke }: ApiKeyTablePr
       columns={columns}
       rows={keys}
       rowKey={(item) => item.id}
-      caption="Your API keys, with prefix, creation time, status, and a revoke action."
+      caption="Your API keys, with prefix, status, creation time, and a revoke action."
       regionLabel="API keys"
       testId="api-keys-table"
       rowTestId="api-key-row"

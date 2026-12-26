@@ -5,6 +5,7 @@ import { ADMIN_QUERY_KEY } from "../../hooks/useAdminData";
 import { Button } from "../../ui/Button";
 import { SelectField, TextField } from "../../ui/Field";
 import { ErrorState, LoadingState } from "../../ui/States";
+import { readableError } from "../../lib/format";
 
 type Subject = { teamID: string; humanID: string; agentID: string };
 type Mode = "agent" | "human" | "human_agent";
@@ -39,13 +40,13 @@ export function DelegationRecipientFields({ namespace, onChange }: { namespace: 
     <TextField label="Recipient team slug" value={team} placeholder="Exact team slug, for example finance" onChange={(event) => { setTeam(event.target.value); setLookup(""); clear(); }} data-testid="delegation-team-slug" />
     <div><Button variant="secondary" disabled={!namespace || !team.trim()} onClick={() => { clear(); setAgentCursors([]); setMemberCursors([]); if (lookup === team.trim()) void query.refetch(); else setLookup(team.trim()); }} data-testid="delegation-lookup">Look up recipient team</Button></div>
     </div>
-    <p className="field-hint">Only resource owners and administrators can look up a known recipient team. The lookup returns stable member IDs and active agents; it does not grant access.</p>
-    {lookup && query.isPending ? <LoadingState label="Looking up recipient team…" /> : lookup && query.error ? <ErrorState title="Recipient lookup failed." detail={query.error instanceof Error ? query.error.message : "Retry the lookup."} onRetry={() => void query.refetch()} /> : lookup && query.data ? <>
+    <p className="field-hint">The slug is the short team ID. Only server owners and administrators can look up a team. Looking it up lists its members and active agents; it does not grant access.</p>
+    {lookup && query.isPending ? <LoadingState label="Looking up recipient team…" /> : lookup && query.error ? <ErrorState title="Recipient lookup failed." detail={readableError(query.error, "Retry the lookup.")} onRetry={() => void query.refetch()} /> : lookup && query.data ? <>
       <p>Recipient: {query.data.team.name || query.data.team.slug} ({query.data.team.id})</p>
       <div className="form-grid">
       <SelectField label="Delegate to" value={mode} options={[{ value: "agent", label: "Active agent" }, { value: "human", label: "Human member" }, { value: "human_agent", label: "Human and agent" }]} onChange={(event) => { setMode(event.target.value as Mode); clear(); }} data-testid="delegation-mode" />
       {mode === "human" || mode === "human_agent" ? <div>
-        <SelectField label="Recipient member" value={human} options={[{ value: "", label: "Select a stable member ID" }, ...(human && !members.some((member) => member.user_id === human) ? [{ value: human, label: human }] : []), ...members.map((member) => ({ value: member.user_id, label: member.user_id }))]} onChange={(event) => publish(mode, event.target.value, agent)} data-testid="delegation-human" />
+        <SelectField label="Recipient member" value={human} options={[{ value: "", label: "Select a member ID" }, ...(human && !members.some((member) => member.user_id === human) ? [{ value: human, label: human }] : []), ...members.map((member) => ({ value: member.user_id, label: member.user_id }))]} onChange={(event) => publish(mode, event.target.value, agent)} data-testid="delegation-human" />
         <div className="inline-actions"><Button variant="ghost" disabled={!memberCursors.length || query.isFetching} onClick={() => setMemberCursors((cursors) => cursors.slice(0, -1))}>Previous members</Button><Button variant="ghost" disabled={!query.data.member_next_cursor || query.isFetching} onClick={() => setMemberCursors((cursors) => [...cursors, query.data!.member_next_cursor!])}>Next members</Button></div>
       </div> : null}
       {mode === "agent" || mode === "human_agent" ? <div>

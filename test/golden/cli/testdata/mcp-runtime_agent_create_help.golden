@@ -1,11 +1,18 @@
-Create a managed agent in a team
+Create an agent in a team and print its agent ID.
+
+Next step: give it access with mcp-runtime access grant init.
+
+In the console: Agents.
 
 Usage:
-  mcp-runtime agent create [team-slug] [flags]
+  mcp-runtime agent create <team-slug> [flags]
+
+Examples:
+  mcp-runtime agent create acme --name "Build assistant"
 
 Flags:
   -h, --help          help for create
-      --name string   Human-readable name (1-64 characters)
+      --name string   Display name, 1-64 characters (required)
 
 Global Flags:
       --debug   Enable debug mode with structured error logging

@@ -4,17 +4,11 @@ import { useCallback } from "react";
 import { listNamespaces, listServers, listTools } from "../api/catalog";
 import { UnauthorizedError } from "../api/client";
 import type { NamespaceEntry, PublishPolicy, ServerSummary, ToolRow } from "../api/types";
+import { readableError } from "../lib/format";
 
 export type CatalogStatus = "loading" | "ready" | "error" | "unauthorized";
 
 export const CATALOG_QUERY_KEY = "catalog";
-
-function errorMessage(err: unknown): string {
-  if (err instanceof Error && err.message.trim()) {
-    return err.message.trim();
-  }
-  return "The catalog could not be loaded.";
-}
 
 // useCatalog owns the namespace-scoped catalog read. The namespace is part of
 // the query key, so changing scope refetches and caches per scope; every other
@@ -73,7 +67,7 @@ export function useCatalog(enabled: boolean, namespace: string) {
     servers: serverList?.servers ?? [],
     publishPolicy: serverList?.publishPolicy ?? null,
     tools: (toolsQuery.data ?? []) as ToolRow[],
-    error: firstError ? errorMessage(firstError) : "",
+    error: firstError ? readableError(firstError, "The catalog could not be loaded. Try again.") : "",
     reload,
   };
 }

@@ -72,6 +72,6 @@ test("analytics outage does not hide the independent gateway audit", async ({ pa
   await expect(page.getByTestId("analytics-error")).toBeVisible();
   await expect(page.getByTestId("analytics-stats")).toHaveCount(0);
   await page.getByTestId("requests-section-decisions").locator("summary").click();
-  await page.getByRole("button", { name: "Load gateway decisions" }).click();
+  await page.getByRole("button", { name: "Load decisions" }).click();
   await expect(page.getByTestId("gateway-audit-table")).toBeVisible();
 });

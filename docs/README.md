@@ -5,21 +5,23 @@ tool, and see what happened when an agent made a call. You can explore user and
 team workflows on the public reference platform, then install MCP Runtime in
 your own cloud or on-premises environment to manage it yourself.
 
-<div class="docs-home">
+<div class="docs-home" markdown>
 <p class="docs-brand-banner"><img src="assets/brand/mcp-runtime-banner.png" alt="MCP Runtime: deploy, govern, and broker MCP servers using a Kubernetes-native control plane" /></p>
-<section class="docs-hero">
-  <div class="docs-hero-copy">
+<section class="docs-hero" markdown>
+  <div class="docs-hero-copy" markdown>
   <p class="docs-eyebrow">Kubernetes control plane for MCP servers</p>
 
   <p class="docs-lead">Build and push an MCP server image, deploy it as an <code>MCPServer</code> resource, and control which agents may call which tools with grants and sessions.</p>
 
-  <div class="docs-actions">
-    <a class="docs-button docs-button-primary" href="hosted-quickstart/">Try the public platform</a>
-    <a class="docs-button" href="core-concepts/">Concepts</a>
-    <a class="docs-button" href="architecture/">Architecture</a>
-    <a class="docs-button" href="self-hosting/">Install your platform</a>
-    <a class="docs-button" href="api-reference/">API reference</a>
-    <a class="docs-button" href="https://docs.pkg.mcpruntime.org/github.com/mcp-runtime/mcp-runtime">Go packages</a>
+  <div class="docs-actions" markdown="span">
+
+[Try the public platform](hosted-quickstart.md){ .docs-button .docs-button-primary }
+[Concepts](core-concepts.md){ .docs-button }
+[Architecture](architecture.md){ .docs-button }
+[Install your platform](self-hosting.md){ .docs-button }
+[API reference](api-reference.md){ .docs-button }
+[Go packages](https://docs.pkg.mcpruntime.org/github.com/mcp-runtime/mcp-runtime){ .docs-button }
+
   </div>
   </div>
 </section>
@@ -74,24 +76,30 @@ These commands use `platform.mcpruntime.org` to try the user workflow. For
 your own organization, first follow [Platform Installation](self-hosting.md)
 and use your platform, registry, and MCP route hostnames.
 
+Install the CLI first: [walkthrough step 1](hosted-quickstart.md#1-install-the-cli).
+Your team slug is your team's short ID, shown in **My workspace** as
+`mcp-team-<team-slug>`.
+
 ```bash
 mcp-runtime auth login --api-url https://platform.mcpruntime.org
-mcp-runtime server init my-server --from-server http://localhost:8088
+mcp-runtime server init my-server --tool <tool-name>
 mcp-runtime server build image my-server --tag v1
-# ^ prints the exact image ref, e.g. registry.mcpruntime.org/myteam/my-server:v1
-mcp-runtime server push --image registry.mcpruntime.org/myteam/my-server:v1 --scope tenant
-mcp-runtime server deploy my-server --scope tenant --metadata-dir .mcp
+# Copy the "Push it with: ..." line that this command prints.
+mcp-runtime server push --image <image-ref-from-build> --scope tenant
+mcp-runtime server deploy my-server --scope tenant --team <team-slug> --metadata-dir .mcp
 ```
 
 Run these commands from your server’s source directory, with a Dockerfile
 and Docker running. Use the exact image reference printed by the build command.
+Repeat `--tool` for each tool your server offers.
 The CLI generates the Kubernetes resources. To connect an MCP client, follow the
 [client connection guide](connect-clients.md). On macOS, the Adapter app manages
 saved profiles and can install a profile into Cursor, Codex, Claude Code, or VS
 Code; other platforms can use the CLI proxy. The public platform lets you test
 the connection. The example tool
 calls are denied because it cannot verify which agent made them. The
-[walkthrough](hosted-quickstart.md) explains what to expect.
+[walkthrough](hosted-quickstart.md) explains what to expect. To match console
+pages with commands, see [Console and CLI](reference-overview.md#console-and-cli).
 
 ## Who is this for?
 
@@ -157,7 +165,7 @@ preparation.
 | [Server and Client Guides](usage-overview.md) | Publishing, team access, client connections, optional OAuth, and MCP implementation behavior |
 | [Deployment and Operations](hosting-overview.md) | Installation, the public reference deployment, and ongoing operations |
 | [Concepts and Architecture](concepts-overview.md) | Resources, identity, policy, and the platform's component model |
-| [CLI and API Reference](reference-overview.md) | Commands, API and resource contracts, endpoint authorization, and Go packages |
+| [CLI and API Reference](reference-overview.md) | [Console and CLI map](ui-and-cli-map.md), commands, API and resource contracts, endpoint authorization, and Go packages |
 | [Development and Testing](contributor/README.md) | Local setup, service iteration, verification, regression coverage, and the [release gate](contributor/release-gate.md) |
 | [Implementation Details](internals/README.md) | Source contracts, request flows, components, security, and lifecycle behavior |
 

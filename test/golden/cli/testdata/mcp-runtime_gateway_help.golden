@@ -3,6 +3,8 @@ credential mode, that collects each person's upstream headers at sign-in and
 injects them on later requests. It is separate from the per-server gateway
 sidecars the operator manages.
 
+Needs cluster admin access. Use 'gateway status' to see what is installed.
+
 Usage:
   mcp-runtime gateway [command]
 

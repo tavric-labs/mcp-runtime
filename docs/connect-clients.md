@@ -1,9 +1,43 @@
-# Agent HTTP Adapter
+# Client Connections
+
+<span id="agent-http-adapter"></span>
 
 Use `mcp-runtime adapter proxy` to connect Claude Desktop, Cursor, or another
-MCP client to a server on your platform. It runs beside the client: the client
-connects to a local URL, and the adapter forwards requests to the platform over
-HTTPS.
+Model Context Protocol (MCP) client to a server on your platform. The adapter is
+a local proxy that runs beside the client: the client connects to a local URL,
+and the adapter forwards requests to the platform over HTTPS.
+
+## Connect in three steps
+
+You need a [published server](publish-mcp-server.md) and an
+[Agent ID](#find-your-agent-id). Your client is not an agent: the agent is the
+team-owned identity that the client uses.
+
+**1. Create a grant** that lets the agent use the server. See
+[Required grant](#required-grant).
+
+**2. Sign in and start the adapter.**
+
+```bash
+mcp-runtime auth login --api-url <platform-url>
+
+mcp-runtime adapter proxy --runtime-url <https-mcp-url> --server <server> --namespace <namespace> --agent <agent-id> --auto-refresh
+```
+
+`<https-mcp-url>` is the server's URL, `https://<mcp-host>/<server>/mcp`, shown
+in the server details in the console. Leave the command running. When it is
+ready it prints `mcp-runtime adapter proxy listening on ...`. Sessions request
+low trust by default; add `--requested-trust medium` or `high` for tools that
+need more.
+
+**3. Point your MCP client at `http://127.0.0.1:8099`.** For Cursor, add this to
+`~/.cursor/mcp.json`:
+
+```json
+{"mcpServers": {"<server>": {"url": "http://127.0.0.1:8099"}}}
+```
+
+## How the adapter identifies you
 
 The adapter gets a certificate for the agent's session and keeps it refreshed.
 On an installation configured to verify these certificates, the gateway uses
@@ -13,53 +47,23 @@ forwards it on each request. The token's user must match the session's user,
 and any team claim must match the session. The gateway does not trust identity
 headers supplied by the client.
 
+## Find your agent ID
+
 Use an active managed agent from the team's agent directory. List agents with
 `mcp-runtime agent list <team-slug> --status active`; a team owner or platform
 admin can create one with `mcp-runtime agent create <team-slug> --name <name>`.
 Members see only agents covered by an applicable grant or their own active
-session, so ask a team owner for an ID if the list is empty. Use the immutable
-`agt_...` ID returned by the directory in the grant and adapter commands below.
-A display name such as `Cursor` is not an agent ID.
-
-## Inspect authorization in the dashboard
-
-In **Server Catalog**, open a server's **Details** and choose **Install in your
-client**. Claude opens its connector setup, Cursor and VS Code open their native
-MCP installation dialogs, and Claude Code and Codex open a setup prompt for you
-to review and send. The actions use the server's published public endpoint and
-preserve required header fields. Claude's web action is omitted for servers
-that require headers. Fill in missing credentials in your client and complete
-its authentication flow; installation does not grant platform access.
-
-The existing client configuration tabs and copy controls remain available for
-manual setup. Servers without a usable HTTP endpoint have no install actions.
-
-Open **Agents**, select an agent, and inspect its visible session history.
-Each session shows the authorizing human and the exact namespace/name of its
-recorded grant. Follow either the session or grant link to the shared access
-detail view. A missing link is labelled unknown; the UI does not guess a grant
-from overlapping rules. Records outside your permitted scope remain unavailable.
-
-The lifecycle summary counts visible active, expired and revoked sessions. Before
-deactivation, the confirmation lists visible sessions that will lose access.
-Afterward, it re-reads agent and session state, shows recorded revocation causes,
-and keeps partial failures visible. Counts cover your view; deactivation also
-revokes sessions outside it. Reactivation preserves the ID and history and does
-not restore revoked sessions.
-
-Administrators can open **Administration → Requests → Gateway decisions**
-and load the latest 100 events. Matched grant/session links include their recorded
-namespaces. The shared detail view queries the most recent 1,000 matching events
-from the last seven days and shows loaded allow/deny/would-deny counts. This is a
-bounded view of delivered events, not a complete usage total. Gateway events
-remain restricted to administrators; an unavailable analytics service is shown
-as an error rather than an empty history.
+session, so ask a team owner for an ID if the list is empty. Use the Agent ID
+(`agt_...`) from that list, or from the **Agents** page, in the grant and adapter
+commands below. A display name such as `Cursor` is not an Agent ID.
 
 ## Required grant
 
-Create an enabled `MCPAccessGrant` before starting the adapter. The grant must
-match the target server and agent. The platform refuses session and certificate
-issuance when no grant matches.
+Create an enabled access grant (`MCPAccessGrant`) before starting the adapter.
+The grant must match the target server and agent. The platform refuses session
+and certificate issuance when no grant matches. In the console, open **Access
+control** and choose **Create grant**. From the CLI, save a file like this one as
+`grant.yaml` and apply it with `mcp-runtime access grant apply --file grant.yaml`:
 
 ```yaml
 apiVersion: mcpruntime.org/v1alpha1
@@ -218,6 +222,48 @@ For an OAuth-enabled target, the local MCP request must still carry
 `Authorization`, or the proxy must be started with `--auth-header`. The
 certificate files identify the enrolled Runtime session; the OAuth bearer is
 still a separate per-request credential.
+
+<span id="inspect-authorization-in-the-dashboard"></span>
+
+## Inspect authorization in the console
+
+In **Servers**, choose **View details** on a server. Under **Option 1: one-click
+install**, choose a button such as **Install in Cursor**, **Install in VS Code**,
+**Add to Claude**, **Add to Claude Code** or **Add to Codex**. Claude opens its
+connector setup, Cursor and VS Code open their native MCP installation dialogs,
+and Claude Code and Codex open a setup prompt for you to review and send. The
+buttons use the server's published public endpoint and keep required header
+fields. Claude's web button is left out for servers that require headers. Fill in
+missing credentials in your client and finish its authentication; installing does
+not grant platform access.
+
+If the server requires an agent session, direct connections are denied, so these
+install buttons are not enough: [connect through the adapter](#connect-in-three-steps)
+instead.
+
+To add the configuration by hand, use **Option 2** on the same page. Servers
+without a usable HTTP endpoint have no install buttons.
+
+Open **Agents**, select an agent, and inspect its visible session history.
+Each session shows the authorizing human and the exact namespace/name of its
+recorded grant. Follow either the session or grant link to the shared access
+detail view. A missing link is labelled unknown; the UI does not guess a grant
+from overlapping rules. Records outside your permitted scope remain unavailable.
+
+The lifecycle summary counts visible active, expired and revoked sessions. Before
+deactivation, the confirmation lists visible sessions that will lose access.
+Afterward, it re-reads agent and session state, shows recorded revocation causes,
+and keeps partial failures visible. Counts cover your view; deactivation also
+revokes sessions outside it. Reactivation preserves the ID and history and does
+not restore revoked sessions.
+
+Administrators can open **Administration → Requests → Gateway decisions**
+and load the latest 100 events. Matched grant/session links include their recorded
+namespaces. The shared detail view queries the most recent 1,000 matching events
+from the last seven days and shows loaded allow/deny/would-deny counts. This is a
+bounded view of delivered events, not a complete usage total. Gateway events
+remain restricted to administrators; an unavailable analytics service is shown
+as an error rather than an empty history.
 
 ## CA bundle and CSR flow
 
@@ -702,7 +748,7 @@ for the complete publishing and access flow.
 
 ### Server authentication badges
 
-The catalog shows **OAuth** when the server reports OAuth support, and
+The **Servers** page shows **OAuth** when the server reports OAuth support, and
 **Header** when it uses caller-supplied credential headers. Servers without
 reported authentication support have no authentication badge. OAuth support
 does not itself mean every connection requires an OAuth token; use the

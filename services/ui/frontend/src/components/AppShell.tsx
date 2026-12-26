@@ -1,9 +1,10 @@
 import { uiPath, docsPath } from "../api/config";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Component, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 
-import { visibleWorkspaceTabs, type WorkspaceId } from "./WorkspaceNavigation";
+import { visibleWorkspaceTabs, WORKSPACE_TABS, type WorkspaceId } from "./WorkspaceNavigation";
 import { AccountMenu } from "./AccountMenu";
 import { Icon } from "../ui/Icon";
+import { ErrorState } from "../ui/States";
 import { ADMIN_GROUPS, ADMIN_SECTIONS, adminSection, type AdminSectionId } from "./admin/adminSections";
 import { isAdmin } from "../api/types";
 import type { AuthStatus } from "../api/types";
@@ -21,6 +22,29 @@ type AppShellProps = {
   onSignOut: () => void;
   children: ReactNode;
 };
+
+// Contains a page's render error so the sidebar and header stay usable. A new
+// resetKey (another page) clears the error without remounting healthy pages.
+class PageErrorBoundary extends Component<{ resetKey: string; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidUpdate(previous: { resetKey: string }) {
+    if (this.state.failed && previous.resetKey !== this.props.resetKey) {
+      this.setState({ failed: false });
+    }
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return <ErrorState title="This page could not be displayed."
+      detail="Reload the page, or pick another page from the menu."
+      retryLabel="Reload" onRetry={() => window.location.reload()} />;
+  }
+}
 
 export function AppShell({
   auth,
@@ -40,7 +64,7 @@ export function AppShell({
   const menuToggleRef = useRef<HTMLButtonElement>(null);
   const tabs = visibleWorkspaceTabs(auth);
   const currentLabel = workspace === "admin" ? adminSection(section).label :
-    tabs.find((tab) => tab.id === workspace)?.label || "Sign in";
+    WORKSPACE_TABS.find((tab) => tab.id === workspace)?.label || "Sign in";
   type NavItem = { id: string; label: string; icon: Parameters<typeof Icon>[0]["name"];
     description: string; active: boolean; select: () => void };
   const groups: { label: string; items: NavItem[] }[] = [
@@ -55,15 +79,30 @@ export function AppShell({
         icon: icons[item.id], active: workspace === "admin" && adminSection(section).id === item.id,
         select: () => onSelectAdminSection(item.id) })) })));
   }
-  const query = navFilter.trim().toLowerCase();
+  // The filter is only offered to signed-in users, so ignore leftover text after sign-out.
+  const query = auth.authenticated ? navFilter.trim().toLowerCase() : "";
   const filteredGroups = groups.map((group) => ({ ...group, items: group.items.filter((item) =>
-    `${group.label} ${item.label}`.toLowerCase().includes(query)) })).filter((group) => group.items.length);
+    `${group.label} ${item.label} ${item.description}`.toLowerCase().includes(query)) })).filter((group) => group.items.length);
   const nextTheme = theme === "dark" ? "light" : "dark";
   // The compact menu is a navigation affordance, not state worth keeping: any
   // route change closes it.
   useEffect(() => {
     setMenuOpen(false);
   }, [workspace, section]);
+
+  // Each page starts at the top. Query-only changes and the first load keep
+  // their position.
+  const page = `${workspace}/${section}`;
+  const previousPage = useRef(page);
+  useEffect(() => {
+    if (previousPage.current === page) return;
+    previousPage.current = page;
+    if (window.scrollY > 0) window.scrollTo(0, 0);
+  }, [page]);
+
+  useEffect(() => {
+    document.title = `${currentLabel} · MCP Runtime`;
+  }, [currentLabel]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -76,6 +115,14 @@ export function AppShell({
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [menuOpen]);
+
+  // The hash is the route, so following the anchor would leave the current page.
+  function skipToContent(event: MouseEvent) {
+    event.preventDefault();
+    const content = document.getElementById("workspace-content");
+    content?.focus();
+    content?.scrollIntoView?.();
+  }
 
   function navItem(item: NavItem, compact = false) {
     const testId = item.id.startsWith("admin-") ? `admin-section-${item.id.slice(6)}` : `workspace-tab-${item.id}`;
@@ -90,7 +137,7 @@ export function AppShell({
 
   return (
     <div className="shell">
-      <a className="skip-link" href="#workspace-content">
+      <a className="skip-link" href="#workspace-content" onClick={skipToContent}>
         Skip to content
       </a>
 
@@ -105,18 +152,17 @@ export function AppShell({
           <span className="sidebar-context-icon"><Icon name="server" size={18} /></span>
           <div><strong>MCP Runtime</strong><span>Control plane</span></div>
         </div>
-        <label className="sidebar-filter">
+        {auth.authenticated ? <label className="sidebar-filter">
           <Icon name="search" size={14} />
           <input type="search" aria-label="Filter navigation" placeholder="Filter navigation…"
             value={navFilter} onChange={(event) => setNavFilter(event.target.value)} />
-        </label>
+        </label> : null}
         <nav className="primary-nav" aria-label="Primary">
           {filteredGroups.map((group) => <div className="sidebar-group" key={group.label}>
             <h2>{group.label}</h2>
             <ul className="primary-nav-list">{group.items.map((item) => navItem(item))}</ul>
           </div>)}
           {!filteredGroups.length ? <p className="sidebar-empty" role="status">No matching pages.</p> : null}
-
         </nav>
         <div className="sidebar-footer">
           <a className="sidebar-docs" href={docsPath()} target="_blank"
@@ -143,7 +189,7 @@ export function AppShell({
 
           <div className="topbar-actions">
             <span className={`session-indicator${auth.authenticated ? " is-authenticated" : ""}`}>
-              <span aria-hidden="true" />{auth.authenticated ? "Authenticated" : "Public access"}
+              <span aria-hidden="true" />{auth.authenticated ? "Signed in" : "Not signed in"}
             </span>
             <AccountMenu
               auth={auth}
@@ -160,7 +206,7 @@ export function AppShell({
               className="icon-btn"
               aria-label={`Switch to ${nextTheme} mode`}
               aria-pressed={theme === "light"}
-              title={theme === "dark" ? "Dark" : "Light"}
+              title={`Switch to ${nextTheme} mode`}
               onClick={onToggleTheme}
               data-testid="theme-toggle"
             >
@@ -190,7 +236,7 @@ export function AppShell({
         aria-label="Primary (compact)"
         hidden={!menuOpen}
       >
-        {groups.map((group) => <div className="sidebar-group" key={group.label}>
+        {groups.filter((group) => group.items.length).map((group) => <div className="sidebar-group" key={group.label}>
           <h2>{group.label}</h2>
           <ul className="mobile-nav-list">{group.items.map((item) => navItem(item, true))}</ul>
         </div>)}
@@ -201,7 +247,7 @@ export function AppShell({
       </nav>
 
       <main className="main" id="workspace-content" tabIndex={-1}>
-        {children}
+        <PageErrorBoundary resetKey={page}>{children}</PageErrorBoundary>
       </main>
     </div>
   );

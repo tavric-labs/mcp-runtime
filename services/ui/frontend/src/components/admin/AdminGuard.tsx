@@ -25,7 +25,7 @@ export function AdminGuard({ auth, onSignIn, children }: AdminGuardProps) {
         <EmptyState
           icon="shield"
           title="Sign in to view administration."
-          detail="Governance, operations, and platform health are restricted to platform administrators."
+          detail="Only platform administrators can view teams, operations, requests and platform health."
           testId="admin-signed-out"
           action={
             <Button variant="primary" icon="login" onClick={onSignIn}>

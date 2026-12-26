@@ -417,7 +417,7 @@ func requirePlatformPushCredentials(ctx context.Context) (*platformapi.PlatformC
 	}
 	client, err := platformapi.NewPlatformClient()
 	if err != nil {
-		return nil, fmt.Errorf("server push requires platform credentials; run mcp-runtime auth login or set MCP_PLATFORM_API_TOKEN with a saved or explicit MCP_PLATFORM_API_URL: %w", err)
+		return nil, fmt.Errorf("server push requires platform credentials. Run `mcp-runtime auth login --api-url <platform-url>`, or set MCP_PLATFORM_API_TOKEN with a saved or explicit MCP_PLATFORM_API_URL: %w", err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -476,7 +476,22 @@ func (m *RegistryManager) PushViaPlatform(ctx context.Context, client *platforma
 		)
 	}
 	core.Success(fmt.Sprintf("Pushed %s via platform API", target))
+	fmt.Fprintln(os.Stderr, deployNextStep(target, scope))
 	return nil
+}
+
+// deployNextStep names the deploy command for a pushed image. The server name
+// cannot be derived from an image reference, so it stays a placeholder.
+func deployNextStep(target, scope string) string {
+	if scope == "" {
+		scope = "<tenant|org>"
+	}
+	repository, tag := ref.SplitImage(target)
+	next := fmt.Sprintf("Next: mcp-runtime server deploy <name> --scope %s --image %s", scope, repository)
+	if tag != "" {
+		next += " --tag " + tag
+	}
+	return next
 }
 
 func formatPushArchiveSize(size int64) string {
@@ -892,8 +907,8 @@ func (m *RegistryManager) CheckRegistryStatus(namespace string) error {
 	if err != nil {
 		readyOut, readyErr := m.kubectl.Output([]string{"get", "deployment", core.RegistryDeploymentName, "-n", namespace, "-o", "jsonpath={.status.readyReplicas}/{.spec.replicas}"})
 		if readyErr != nil {
-			core.Error("Registry deployment not found")
-			return readyErr
+			core.Error("Could not read the registry from the current kube context")
+			return fmt.Errorf("could not read the registry; these commands need admin cluster access, check with `mcp-runtime cluster status`: %w", readyErr)
 		}
 		ipOut, _ := m.kubectl.Output([]string{"get", "service", core.RegistryServiceName, "-n", namespace, "-o", "jsonpath={.spec.clusterIP}:{.spec.ports[0].port}"})
 		podOut, _ := m.kubectl.Output([]string{"get", "pods", "-n", namespace, "-l", core.SelectorRegistry, "-o", "jsonpath={.items[0].status.phase}"})
@@ -1000,7 +1015,7 @@ func (m *RegistryManager) ShowRegistryInfo() error {
 		core.DefaultPrinter.Printf("  kubectl port-forward -n registry svc/registry %s:%s\n", p, p)
 		core.DefaultPrinter.Printf("  Then use: localhost:%s\n", p)
 	} else {
-		core.Warn("Registry not found. Deploy it with: mcp-runtime setup")
+		core.Warn("Registry not found or could not be read from the current kube context. Check access with mcp-runtime cluster status. Run mcp-runtime setup only if the platform was never installed.")
 	}
 
 	return nil

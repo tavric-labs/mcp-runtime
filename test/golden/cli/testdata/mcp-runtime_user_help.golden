@@ -1,7 +1,12 @@
-Manage platform accounts as an administrator
+Deactivate platform accounts. You must be a platform administrator.
+
+To create, add, list or remove team members, use mcp-runtime team user.
 
 Usage:
   mcp-runtime user [command]
+
+Examples:
+  mcp-runtime user deactivate <user-id> --yes
 
 Available Commands:
   deactivate  Permanently deactivate an account and revoke its access

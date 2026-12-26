@@ -11,6 +11,7 @@ import { EmptyState } from "../../ui/States";
 import { useAdminReload, useComponents } from "../../hooks/useAdminData";
 import { restartComponent } from "../../api/admin";
 import type { ComponentStatus } from "../../api/types";
+import { readableError } from "../../lib/format";
 
 type PlatformHealthPanelProps = {
   onSignIn: () => void;
@@ -26,6 +27,17 @@ export function PlatformHealthPanel({ onSignIn }: PlatformHealthPanelProps) {
   const components = componentsQuery.data ?? [];
   const loaded = !componentsQuery.isPending && !componentsQuery.error;
   const readyCount = components.filter(componentReady).length;
+  const attentionCount = components.length - readyCount;
+  // Display order only: components that need attention come first.
+  const sortedComponents = [...components].sort((a, b) => Number(componentReady(a)) - Number(componentReady(b)));
+  let summary = "Readiness of platform services and observability components.";
+  if (loaded && components.length > 0) {
+    if (attentionCount > 0) {
+      summary = `${attentionCount} of ${components.length} ${components.length === 1 ? "component" : "components"} ${attentionCount === 1 ? "needs" : "need"} attention.`;
+    } else {
+      summary = components.length === 1 ? "1 component is ready." : `All ${components.length} components are ready.`;
+    }
+  }
   const [busyKey, setBusyKey] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -40,7 +52,7 @@ export function PlatformHealthPanel({ onSignIn }: PlatformHealthPanelProps) {
       setNotice(`${label} restarting. Readiness updates as the rollout progresses.`);
       reload();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The restart could not be started.");
+      setError(readableError(cause, "The restart could not be started. Try again."));
     } finally {
       setBusyKey("");
       setConfirm(null);
@@ -50,7 +62,7 @@ export function PlatformHealthPanel({ onSignIn }: PlatformHealthPanelProps) {
   return (
     <>
       <div className="overview-section-head">
-        <div><h2 id="overview-health-title">Platform health</h2><p className="section-note">Readiness of platform services and observability components.</p></div>
+        <div><h2 id="overview-health-title">Platform health</h2><p className="section-note" data-testid="platform-health-summary">{summary}</p></div>
         <ButtonLink variant="secondary" href={grafanaPath()} target="_blank" rel="noreferrer" trailingIcon="external" data-testid="grafana-link">Grafana</ButtonLink>
       </div>
 
@@ -95,13 +107,12 @@ export function PlatformHealthPanel({ onSignIn }: PlatformHealthPanelProps) {
         {components.length === 0 ? (
           <EmptyState
             icon="server"
-            title="No platform components reported."
-            detail="The runtime API returned an empty component list for this cluster."
+            title="No platform services reported yet. Use Refresh."
             testId="platform-empty"
           />
         ) : (
           <ul className="component-grid" data-testid="platform-components">
-            {components.map((component) => {
+            {sortedComponents.map((component) => {
               const ready = componentReady(component);
               const name = component.display || component.key;
               return (
@@ -137,7 +148,7 @@ export function PlatformHealthPanel({ onSignIn }: PlatformHealthPanelProps) {
                         onClick={() =>
                           setConfirm({
                             title: `Restart ${name}?`,
-                            body: `This rolls ${component.namespace}/${component.resource}. Traffic through this component may be interrupted while the new pods become ready.`,
+                            body: `This restarts ${component.namespace}/${component.resource}. Traffic through this component may be interrupted while the new pods become ready.`,
                             confirmLabel: `Restart ${name}`,
                             destructive: true,
                             onConfirm: () => restart(component.key, name, component.key),
@@ -161,7 +172,7 @@ export function PlatformHealthPanel({ onSignIn }: PlatformHealthPanelProps) {
           <Icon name="alert" /> Disruptive actions
         </h2>
         <p>
-          Restarting everything rolls every platform component at once. Expect the dashboard, gateway, and
+          This restarts every platform component at once. Expect the console, gateway, and
           analytics to be briefly unavailable. Refreshing this page is a safe read and does not restart
           anything.
         </p>
@@ -174,7 +185,7 @@ export function PlatformHealthPanel({ onSignIn }: PlatformHealthPanelProps) {
           onClick={() =>
             setConfirm({
               title: "Restart every platform component?",
-              body: `This rolls all ${components.length} components reported above at the same time. In-flight MCP calls may fail until the rollout completes.`,
+              body: `This restarts all ${components.length} components listed above at the same time. In-flight MCP calls may fail until the rollout completes.`,
               confirmLabel: "Restart all components",
               destructive: true,
               onConfirm: () => restart("all", "All components"),

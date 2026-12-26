@@ -1,7 +1,7 @@
-Export an MCP server manifest
+Print the server YAML from the cluster, or write it to --file. Admin only: requires --use-kube and cluster access.
 
 Usage:
-  mcp-runtime server export [name] [flags]
+  mcp-runtime server export <name> [flags]
 
 Flags:
       --file string        Write the manifest to a file instead of stdout
