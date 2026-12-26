@@ -138,22 +138,7 @@ func main() {
 		server.registryAuth = store
 	}
 
-	// User API keys live in this service's Postgres store; there is no other
-	// place to resolve them.
-	var userResolver passport.UserKeyResolver
-	if store != nil {
-		userResolver = storeAPIKeyResolver{store: store}
-	}
-	server.authentic = passport.Authenticator{
-		Principals:      storeAPIKeyResolver{store: store},
-		Signer:          signer,
-		Verifier:        verifier,
-		Audience:        passport.AudiencePlatform,
-		ServiceAPIKeys:  apiKeys,
-		AdminAPIKeys:    adminAPIKeys,
-		UserKeyResolver: userResolver,
-		OIDC:            server.oidcVerifier(),
-	}
+	server.authentic = server.newAuthenticator(store, signer, verifier)
 
 	keyPath, certPath := os.Getenv("REGISTRY_TOKEN_SIGNING_KEY_FILE"), os.Getenv("REGISTRY_TOKEN_SIGNING_CERT_FILE")
 	if keyPath != "" || certPath != "" {
@@ -194,6 +179,26 @@ func main() {
 		},
 	}); err != nil {
 		log.Fatal(err)
+	}
+}
+
+// newAuthenticator builds the platform-audience authenticator. User API keys
+// live in this service's Postgres store; there is no other place to resolve them.
+// The test harness builds the router through the same constructor.
+func (s *apiServer) newAuthenticator(store *platformStore, signer passport.Signer, verifier passport.Verifier) passport.Authenticator {
+	var userResolver passport.UserKeyResolver
+	if store != nil {
+		userResolver = storeAPIKeyResolver{store: store}
+	}
+	return passport.Authenticator{
+		Principals:      storeAPIKeyResolver{store: store},
+		Signer:          signer,
+		Verifier:        verifier,
+		Audience:        passport.AudiencePlatform,
+		ServiceAPIKeys:  s.apiKeys,
+		AdminAPIKeys:    s.adminAPIKeys,
+		UserKeyResolver: userResolver,
+		OIDC:            s.oidcVerifier(),
 	}
 }
 
