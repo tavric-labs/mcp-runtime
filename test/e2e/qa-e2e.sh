@@ -405,10 +405,6 @@ e2e_mcp_server_budget() {
   fi
 }
 
-e2e_multitenancy_slim_mode() {
-  scenario_selected "multitenancy" && [[ "$(e2e_mcp_server_budget)" -le 2 ]]
-}
-
 deep_request_flows_enabled() {
   case "${E2E_DEEP_REQUEST_FLOWS}" in
     1|true|TRUE|yes|YES|on|ON)
@@ -1599,98 +1595,6 @@ print(json.dumps({"email": os.environ["ADAPTER_MEMBER_EMAIL"], "password": os.en
     --data-binary @- \
     "http://127.0.0.1:${API_SERVICE_PORT}/api/v1/auth/login" | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')"
 }
-
-# tenant_owner_cli runs the CLI the way a docs/hosted-quickstart.md user does: only
-# the saved `auth login` profile, no API token or other MCP_* configuration,
-# and no kubeconfig, so every command goes through the platform API as that
-# user. Select the profile explicitly so every subprocess uses the same owner
-# credentials even if another CLI command changes the config's current profile.
-tenant_owner_cli() {
-  local -a unset_args=()
-  local name
-  while IFS= read -r name; do
-    unset_args+=(-u "${name}")
-  done < <(compgen -e | grep '^MCP_' || true)
-  env ${unset_args[@]+"${unset_args[@]}"} \
-    KUBECONFIG="${TENANT_QS_DIR}/no-kubeconfig" \
-    MCP_PLATFORM_API_PROFILE=e2e-owner \
-    MCP_RUNTIME_CONFIG_DIR="${TENANT_QS_DIR}/owner-config" \
-    "${PROJECT_ROOT}/bin/mcp-runtime" "$@"
-}
-
-tenant_grantee_cli() {
-  local -a unset_args=()
-  local name
-  while IFS= read -r name; do
-    unset_args+=(-u "${name}")
-  done < <(compgen -e | grep '^MCP_' || true)
-  env ${unset_args[@]+"${unset_args[@]}"} \
-    KUBECONFIG="${TENANT_QS_DIR}/no-kubeconfig" \
-    MCP_PLATFORM_API_PROFILE=e2e-grantee \
-    MCP_RUNTIME_CONFIG_DIR="${TENANT_QS_DIR}/grantee-config" \
-    "${PROJECT_ROOT}/bin/mcp-runtime" "$@"
-}
-
-# envless_admin_cli runs the CLI with every MCP_* variable unset, like an
-# operator's fresh shell.
-envless_admin_cli() {
-  local -a unset_args=()
-  local name
-  while IFS= read -r name; do
-    unset_args+=(-u "${name}")
-  done < <(compgen -e | grep '^MCP_' || true)
-  env ${unset_args[@]+"${unset_args[@]}"} "${PROJECT_ROOT}/bin/mcp-runtime" "$@"
-}
-
-# registry_ingress_host_snapshot prints the registry Ingress rule and TLS hosts.
-registry_ingress_host_snapshot() {
-  kubectl get ingress registry -n registry \
-    -o jsonpath='rules={.spec.rules[*].host} tls={.spec.tls[*].hosts}' 2>/dev/null || echo "missing"
-}
-
-# assert_mcp_tools_list_contains initializes an MCP session at base_url and
-# fails unless tools/list returns every named tool.
-assert_mcp_tools_list_contains() {
-  local base_url="$1"
-  shift
-  MCP_BASE="${base_url}" MCP_PROTOCOL_VERSION="${MCP_PROTOCOL_VERSION}" \
-    MCP_HTTP_TIMEOUT="${MCP_HTTP_TIMEOUT}" python3 - "$@" <<'PY'
-import json
-import os
-import sys
-import urllib.request
-
-base = os.environ["MCP_BASE"]
-timeout = float(os.environ.get("MCP_HTTP_TIMEOUT", "30"))
-headers = {
-    "content-type": "application/json",
-    "accept": "application/json, text/event-stream",
-    "Mcp-Protocol-Version": os.environ["MCP_PROTOCOL_VERSION"],
-}
-
-
-def post(msg, session=None):
-    h = dict(headers)
-    if session:
-        h["Mcp-Session-Id"] = session
-    req = urllib.request.Request(base, data=json.dumps(msg).encode(), headers=h, method="POST")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.status, resp.headers.get("Mcp-Session-Id") or session, resp.read().decode()
-
-
-_, session, _ = post({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-    "protocolVersion": os.environ["MCP_PROTOCOL_VERSION"], "capabilities": {},
-    "clientInfo": {"name": "mcp-runtime-e2e", "version": "1.0.0"}}})
-post({"jsonrpc": "2.0", "method": "notifications/initialized"}, session)
-status, _, body = post({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, session)
-names = [tool.get("name") for tool in (json.loads(body).get("result") or {}).get("tools") or []]
-missing = [name for name in sys.argv[1:] if name not in names]
-if status != 200 or missing:
-    raise SystemExit(f"tools/list via {base} returned status {status} tools {names}; missing {missing}")
-print(f"[mcp] tools/list returned {len(names)} tools including {', '.join(sys.argv[1:])}")
-PY
-}
-
 
 build_headers_json() {
   # Usage: build_headers_json "Name=value" "Name2=value2" ...
@@ -3145,55 +3049,6 @@ verify_server_init_governed_defaults() {
     return 1
   fi
   echo "[cli] server init governed defaults: OK"
-}
-
-deploy_example_server_via_pipeline() {
-  local server_name="$1"
-  local ingress_host="$2"
-  local route_path="$3"
-  local example_source_dir="$4"
-  local example_workspace_dir="$5"
-  local smoke_tool="$6"
-  local image_repo
-  local image_ref
-
-  rm -rf "${example_workspace_dir}"
-  mkdir -p "$(dirname "${example_workspace_dir}")"
-  cp -R "${example_source_dir}" "${example_workspace_dir}"
-
-  image_repo="registry.registry.svc.cluster.local:5000/${server_name}"
-  image_ref="${image_repo}:${E2E_WORKLOAD_TAG}"
-  init_example_metadata "${example_workspace_dir}/.mcp" "${server_name}" "${route_path}" "${image_repo}" "${E2E_WORKLOAD_TAG}" "${smoke_tool}"
-
-  if cache_mode_enabled && docker image inspect "${image_ref}" >/dev/null 2>&1; then
-    echo "[cache] skipping example image build for ${image_ref}"
-  else
-    echo "[deploy] building example image ${image_ref}"
-    (
-      cd "${example_workspace_dir}"
-      "${PROJECT_ROOT}/bin/mcp-runtime" server build image "${server_name}" \
-        --metadata-dir .mcp \
-        --dockerfile Dockerfile \
-        --registry "registry.registry.svc.cluster.local:5000" \
-        --tag "${E2E_WORKLOAD_TAG}" \
-        --context .
-    )
-  fi
-
-  prune_kind_image "${image_ref}"
-  load_image_into_kind "${image_ref}"
-
-  echo "[deploy] generating and applying example server manifests via CLI"
-  (
-    cd "${example_workspace_dir}"
-    MCP_RUNTIME_CONFIG_DIR="${E2E_PIPELINE_CONFIG_DIR}" "${PROJECT_ROOT}/bin/mcp-runtime" server generate --metadata-dir .mcp --output manifests
-    "${PROJECT_ROOT}/bin/mcp-runtime" server --use-kube apply --file "manifests/${server_name}.yaml"
-  )
-
-  echo "[deploy] waiting for ${server_name} rollout"
-  wait_for_deployment_exists mcp-servers-org "${server_name}"
-  rollout_status_with_logs mcp-servers-org deploy "${server_name}" 180s "${server_name}" || exit $?
-  wait_for_named_server_ready "${server_name}" "mcp-servers-org" 60
 }
 
 wait_for_grant_tool_rule() {
