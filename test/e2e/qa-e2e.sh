@@ -4397,27 +4397,8 @@ print(json.dumps({"email": os.environ["PLATFORM_ADMIN_EMAIL"], "password": os.en
         --data-binary @- \
         "http://127.0.0.1:${API_SERVICE_PORT}/api/v1/auth/login" | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')"
     fi
-    DEEP_CLI_TEAM_SLUG="e2e-cli-$(date +%s)"
-    DEEP_CLI_USER_EMAIL="${DEEP_CLI_TEAM_SLUG}@mcpruntime.org"
-    DEEP_PLATFORM_ENV=(
-      MCP_PLATFORM_API_URL="http://127.0.0.1:${PLATFORM_PORT}"
-      MCP_PLATFORM_API_TOKEN="${ADAPTER_PLATFORM_TOKEN}"
-    )
-
-    env "${DEEP_PLATFORM_ENV[@]}" ./bin/mcp-runtime auth status >/dev/null
-    env "${DEEP_PLATFORM_ENV[@]}" ./bin/mcp-runtime team list >/dev/null
-    env "${DEEP_PLATFORM_ENV[@]}" ./bin/mcp-runtime team create "${DEEP_CLI_TEAM_SLUG}" --name "E2E CLI ${DEEP_CLI_TEAM_SLUG}" >/dev/null
-    printf '%s\n' "test-password-123" | env "${DEEP_PLATFORM_ENV[@]}" ./bin/mcp-runtime team user create "${DEEP_CLI_TEAM_SLUG}" \
-      --email "${DEEP_CLI_USER_EMAIL}" \
-      --password-stdin \
-      --role member >/dev/null
-    env "${DEEP_PLATFORM_ENV[@]}" ./bin/mcp-runtime team user list "${DEEP_CLI_TEAM_SLUG}" >/dev/null
-    env "${DEEP_PLATFORM_ENV[@]}" ./bin/mcp-runtime server list --namespace mcp-servers-org >/dev/null
-    env "${DEEP_PLATFORM_ENV[@]}" ./bin/mcp-runtime server get "${SERVER_NAME}" --namespace mcp-servers-org >/dev/null
-    env "${DEEP_PLATFORM_ENV[@]}" ./bin/mcp-runtime access grant list --namespace mcp-servers-org >/dev/null
-    env "${DEEP_PLATFORM_ENV[@]}" ./bin/mcp-runtime access grant get "${SERVER_NAME}-grant" --namespace mcp-servers-org >/dev/null
-    env "${DEEP_PLATFORM_ENV[@]}" ./bin/mcp-runtime access session list --namespace mcp-servers-org >/dev/null
-    env "${DEEP_PLATFORM_ENV[@]}" ./bin/mcp-runtime access session get "${SESSION_ID}" --namespace mcp-servers-org >/dev/null
+    # The platform CLI request-flow invocations run once, in the unconditional
+    # block after the governance scenarios; this block only prepares the token.
   fi
 
   if scenario_selected "trust"; then
