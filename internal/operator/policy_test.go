@@ -8,9 +8,11 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	mcpv1alpha1 "mcp-runtime/api/v1alpha1"
@@ -539,5 +541,95 @@ func TestRenderGatewayPolicyGrantRuleDefaults(t *testing.T) {
 				t.Fatalf("primitive rules = %+v, want %+v", got.PrimitiveRules, tc.wantPrims)
 			}
 		})
+	}
+}
+
+func TestReconcilePolicyConfigMapFailsClosedOnUnpublishablePolicy(t *testing.T) {
+	const lastKnownGood = `{"last":"known-good"}`
+	tests := []struct {
+		name    string
+		mutate  func(*mcpv1alpha1.MCPServer)
+		grant   bool
+		wantErr string
+	}{
+		{
+			name: "header auth with a grant cannot render",
+			mutate: func(s *mcpv1alpha1.MCPServer) {
+				s.Spec.Auth = &mcpv1alpha1.AuthConfig{Mode: "header", Headers: []string{"X-Key"}}
+			},
+			grant:   true,
+			wantErr: "cannot use grants, sessions, or session identity",
+		},
+		{
+			name:    "credential bindings without an enforced policy fail validation",
+			mutate:  func(s *mcpv1alpha1.MCPServer) { s.Spec.CredentialBindings = []string{"binding-a"} },
+			wantErr: "is invalid",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			scheme := runtime.NewScheme()
+			_ = mcpv1alpha1.AddToScheme(scheme)
+			_ = corev1.AddToScheme(scheme)
+			server := &mcpv1alpha1.MCPServer{
+				ObjectMeta: metav1.ObjectMeta{Name: "pilot", Namespace: "servers", UID: "server-uid"},
+				Spec:       mcpv1alpha1.MCPServerSpec{Tools: []mcpv1alpha1.ToolConfig{{Name: "echo", SideEffect: mcpv1alpha1.ToolSideEffectRead}}},
+			}
+			tc.mutate(server)
+			existing := &corev1.ConfigMap{
+				ObjectMeta: metav1.ObjectMeta{Name: gatewayPolicyConfigMapName("pilot"), Namespace: "servers"},
+				Data:       map[string]string{gatewayPolicyFileName: lastKnownGood},
+			}
+			objs := []client.Object{server, existing}
+			if tc.grant {
+				objs = append(objs, &mcpv1alpha1.MCPAccessGrant{
+					ObjectMeta: metav1.ObjectMeta{Name: "g", Namespace: "servers"},
+					Spec: mcpv1alpha1.MCPAccessGrantSpec{
+						ServerRef: mcpv1alpha1.ServerReference{Name: "pilot", Namespace: "servers"},
+						Subject:   mcpv1alpha1.SubjectRef{AgentID: "agent-a"},
+					},
+				})
+			}
+			c := fake.NewClientBuilder().WithScheme(scheme).WithIndex(&mcpv1alpha1.MCPAccessGrant{}, grantTargetServerIndex, grantTargetServerKeys).WithObjects(objs...).Build()
+			r := MCPServerReconciler{GatewayProxyImage: "example.com/mcp-gateway:test", Client: c, Scheme: scheme}
+
+			err := r.reconcilePolicyConfigMap(context.Background(), server)
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("err = %v, want it to contain %q", err, tc.wantErr)
+			}
+			var got corev1.ConfigMap
+			if err := c.Get(context.Background(), client.ObjectKeyFromObject(existing), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Data[gatewayPolicyFileName] != lastKnownGood {
+				t.Fatalf("last-known-good policy was overwritten: %q", got.Data[gatewayPolicyFileName])
+			}
+		})
+	}
+}
+
+func TestReconcilePolicyConfigMapRemovedWhenGatewayDisabled(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = mcpv1alpha1.AddToScheme(scheme)
+	_ = corev1.AddToScheme(scheme)
+	server := &mcpv1alpha1.MCPServer{
+		ObjectMeta: metav1.ObjectMeta{Name: "pilot", Namespace: "servers"},
+		Spec:       mcpv1alpha1.MCPServerSpec{Gateway: &mcpv1alpha1.GatewayConfig{Enabled: mcpv1alpha1.BoolPtr(false)}},
+	}
+	configMap := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: gatewayPolicyConfigMapName("pilot"), Namespace: "servers"}}
+	other := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: gatewayPolicyConfigMapName("other"), Namespace: "servers"}}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(server, configMap, other).Build()
+	r := MCPServerReconciler{Client: c, Scheme: scheme}
+
+	for i := 0; i < 2; i++ { // the second pass finds nothing to delete and must not fail
+		if err := r.reconcilePolicyConfigMap(context.Background(), server); err != nil {
+			t.Fatalf("reconcile %d: %v", i, err)
+		}
+	}
+	if err := c.Get(context.Background(), client.ObjectKeyFromObject(configMap), &corev1.ConfigMap{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("policy ConfigMap of a gateway-less server must be deleted, got %v", err)
+	}
+	if err := c.Get(context.Background(), client.ObjectKeyFromObject(other), &corev1.ConfigMap{}); err != nil {
+		t.Fatalf("another server's policy ConfigMap must be kept: %v", err)
 	}
 }
