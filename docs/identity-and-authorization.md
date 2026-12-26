@@ -4,6 +4,13 @@ MCP Runtime uses separate identities for platform administration, delegated
 agent access, and Kubernetes workloads. Each identity defines **who is acting,
 what they may do, and which component enforces the decision**.
 
+**Audience:** operators, platform administrators, team owners and maintainers
+who need the authorization model. **Prerequisites:** none; the CLI examples
+assume `mcp-runtime auth login` has been run. **Reading order:** the three
+planes, then platform identity, agent identity, grants, sessions, tool
+metadata, and the gateway decision ladder. For task steps, see
+[Teams and Access](teams-and-access.md) and [Client Connections](connect-clients.md).
+
 ## The three identity planes
 
 | Identity plane | Identity shape | Used for | Enforced by |
@@ -114,12 +121,18 @@ Access changes require a platform admin or team owner. Members can inspect
 their own applicable access and sessions, but the dashboard has no access
 request submission workflow yet. Ask a team owner outside the dashboard for
 additional access; no request is created by viewing an agent. After a grant,
-sign in with `mcp-runtime auth login --api-url <platform-url>`, then run
-`mcp-runtime adapter proxy --runtime-url <https-mcp-url> --server <server> --namespace <namespace> --agent <agent-id> --auto-refresh`. The proxy requests
-an authorized session and enrolls a certificate in memory. For a saved
-certificate, use `mcp-runtime adapter enroll` with the same server, namespace,
-and agent. The private key stays local; an OAuth-enabled target also needs its
-OAuth bearer token. A grant alone does not establish a connection. See
+sign in and start the adapter proxy:
+
+```bash
+mcp-runtime auth login --api-url <platform-url>
+mcp-runtime adapter proxy --runtime-url <https-mcp-url> --server <server> \
+  --namespace <namespace> --agent <agent-id> --auto-refresh
+```
+
+The proxy requests an authorized session and enrolls a certificate in memory.
+For a saved certificate, use `mcp-runtime adapter enroll` with the same server,
+namespace, and agent. The private key stays local; an OAuth-enabled target also
+needs its OAuth bearer token. A grant alone does not establish a connection. See
 [Agent adapters](connect-clients.md) for the supported CLI steps. Direct MCP
 clients remain governed by their existing gateway policy.
 
@@ -305,7 +318,7 @@ and sessions, like tool calls. Both protocol generations are covered:
 identity, a live session where sessions are required, and an active matching
 grant. Without one the call is denied with `missing_identity`, `session_*` or
 `no_matching_grant`. Other methods (`initialize`, `ping`, `tools/list`,
-`ping`, `logging/setLevel`, `server/discover`, notifications) are not evaluated.
+`logging/setLevel`, `server/discover`, notifications) are not evaluated.
 
 `primitiveRules` narrow a grant. Each rule names a `kind` (`resource`,
 `prompt` or `skill`), a `pattern` and a `decision`. A pattern is an exact
