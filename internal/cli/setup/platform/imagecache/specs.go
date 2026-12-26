@@ -20,6 +20,13 @@ type Spec struct {
 	GoPackage string
 	// HashPaths cover non-Go build inputs relative to the repo root.
 	HashPaths []string
+	// NarrowModules replaces hashing the root go.mod/go.sum with the modules
+	// go list reports for the binary (plus go/toolchain directives). It falls
+	// back to the full files whenever module data is missing or doubtful.
+	NarrowModules bool
+	// ExcludeHashPrefixes drops go list files under these repo-relative
+	// prefixes from the hash (generated output the Dockerfile rebuilds).
+	ExcludeHashPrefixes []string
 }
 
 // Specs maps canonical component names to build/hash inputs.
@@ -38,53 +45,63 @@ var Specs = map[string]Spec{
 		},
 	},
 	"gateway-proxy": {
-		Component:  "gateway-proxy",
-		GoPackage:  "services/mcp-gateway",
-		Dockerfile: "services/mcp-gateway/Dockerfile",
-		Context:    ".",
-		HashPaths:  goServiceHashPaths("mcp-gateway"),
+		Component:     "gateway-proxy",
+		GoPackage:     "services/mcp-gateway",
+		Dockerfile:    "services/mcp-gateway/Dockerfile",
+		Context:       ".",
+		HashPaths:     goServiceHashPaths("mcp-gateway"),
+		NarrowModules: true,
 	},
 	"platform-api": {
-		Component:  "platform-api",
-		GoPackage:  "services/platform-api",
-		Dockerfile: "services/platform-api/Dockerfile",
-		Context:    ".",
-		HashPaths:  goServiceHashPaths("platform-api"),
+		Component:     "platform-api",
+		GoPackage:     "services/platform-api",
+		Dockerfile:    "services/platform-api/Dockerfile",
+		Context:       ".",
+		HashPaths:     goServiceHashPaths("platform-api"),
+		NarrowModules: true,
 	},
 	"runtime-api": {
-		Component:  "runtime-api",
-		GoPackage:  "services/runtime-api",
-		Dockerfile: "services/runtime-api/Dockerfile",
-		Context:    ".",
-		HashPaths:  goServiceHashPaths("runtime-api"),
+		Component:     "runtime-api",
+		GoPackage:     "services/runtime-api",
+		Dockerfile:    "services/runtime-api/Dockerfile",
+		Context:       ".",
+		HashPaths:     goServiceHashPaths("runtime-api"),
+		NarrowModules: true,
 	},
 	"analytics-api": {
-		Component:  "analytics-api",
-		GoPackage:  "services/analytics-api",
-		Dockerfile: "services/analytics-api/Dockerfile",
-		Context:    ".",
-		HashPaths:  goServiceHashPaths("analytics-api"),
+		Component:     "analytics-api",
+		GoPackage:     "services/analytics-api",
+		Dockerfile:    "services/analytics-api/Dockerfile",
+		Context:       ".",
+		HashPaths:     goServiceHashPaths("analytics-api"),
+		NarrowModules: true,
 	},
 	"ingest": {
-		Component:  "ingest",
-		GoPackage:  "services/ingest",
-		Dockerfile: "services/ingest/Dockerfile",
-		Context:    ".",
-		HashPaths:  goServiceHashPaths("ingest"),
+		Component:     "ingest",
+		GoPackage:     "services/ingest",
+		Dockerfile:    "services/ingest/Dockerfile",
+		Context:       ".",
+		HashPaths:     goServiceHashPaths("ingest"),
+		NarrowModules: true,
 	},
 	"processor": {
-		Component:  "processor",
-		GoPackage:  "services/processor",
-		Dockerfile: "services/processor/Dockerfile",
-		Context:    ".",
-		HashPaths:  goServiceHashPaths("processor"),
+		Component:     "processor",
+		GoPackage:     "services/processor",
+		Dockerfile:    "services/processor/Dockerfile",
+		Context:       ".",
+		HashPaths:     goServiceHashPaths("processor"),
+		NarrowModules: true,
 	},
 	"ui": {
-		Component:  "ui",
-		GoPackage:  "services/ui",
-		Dockerfile: "services/ui/Dockerfile",
-		Context:    ".",
-		HashPaths:  append(goServiceHashPaths("ui"), "services/ui/frontend"),
+		Component:     "ui",
+		GoPackage:     "services/ui",
+		Dockerfile:    "services/ui/Dockerfile",
+		Context:       ".",
+		HashPaths:     append(goServiceHashPaths("ui"), "services/ui/frontend"),
+		NarrowModules: true,
+		// The Dockerfile replaces services/ui/static with the frontend stage
+		// output, so the checked-in copy never reaches the image.
+		ExcludeHashPrefixes: []string{"services/ui/static"},
 	},
 	"doctor-smoke": {
 		Component:  "doctor-smoke",
