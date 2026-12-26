@@ -70,6 +70,8 @@ export function traceExploreURL(traceID: string): string | undefined {
 }
 
 // `embedded` leaves the page header and the gateway decisions table to the host page.
+const OTHER_DECISIONS_HINT = "Calls not counted as allowed or denied";
+
 export function UsageAnalyticsPanel({ onSignIn, embedded = false }: Props & { embedded?: boolean }) {
   const [limit, setLimit] = useState("25");
   const [filters, setFilters] = useState<UsageFilterParams>({
@@ -198,7 +200,7 @@ export function UsageAnalyticsPanel({ onSignIn, embedded = false }: Props & { em
           <section className="analytics-policy-panel" aria-labelledby="analytics-policy-title"><h2 id="analytics-policy-title">Policy outcomes</h2><p>Gateway decisions for the selected filters.</p>
             <div className="analytics-deny-rate"><strong>{deniedRate === undefined ? "—" : `${deniedRate}%`}</strong><span>deny rate</span></div>
             <div className="analytics-decision-track" role="img" aria-label={decisionRows.map(row => `${row.label}: ${row.value ?? "unknown"}`).join(", ")}>{events ? decisionRows.map(row => <span className={`decision-segment-${row.tone}`} key={row.label} style={{ width: `${Math.max(0, Math.min(100, (row.value ?? 0) / events * 100))}%` }} />) : null}</div>
-            <dl className="analytics-decision-list">{decisionRows.filter(row => row.label !== "Other decisions" || row.value !== 0).map(row => <div key={row.label}><dt><span className={`decision-dot-${row.tone}`} aria-hidden="true" />{row.label}</dt><dd>{row.value?.toLocaleString() ?? "—"}</dd></div>)}</dl>
+            <dl className="analytics-decision-list">{decisionRows.filter(row => row.label !== "Other decisions" || row.value !== 0).map(row => <div key={row.label}><dt title={row.label === "Other decisions" ? OTHER_DECISIONS_HINT : undefined}><span className={`decision-dot-${row.tone}`} aria-hidden="true" />{row.label}{row.label === "Other decisions" ? <span className="cell-detail">{OTHER_DECISIONS_HINT}</span> : null}</dt><dd>{row.value?.toLocaleString() ?? "—"}</dd></div>)}</dl>
             <p className="analytics-policy-note">Allowed is a policy decision. It does not confirm that the tool succeeded.</p>
           </section>
         </div>

@@ -7,7 +7,7 @@ import { StatusBadge, decisionTone } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { DataTable, buildColumns } from "../../ui/DataTable";
 import { ErrorState, LoadingState } from "../../ui/States";
-import { formatTimestamp } from "../../lib/format";
+import { formatAbsolute, formatTimestamp, readableError } from "../../lib/format";
 import { AccessLink } from "../access/accessLinks";
 import { actorLabel, decisionLabel, reasonText } from "../usage/labels";
 
@@ -43,10 +43,10 @@ export function GatewayAuditPanel() {
   const teamNames = new Map((teamsQuery.data ?? []).map((team) => [team.id, team.name || team.slug]));
   const team = (id: string) => id ? <span title={id}>{actorLabel(id, teamNames)}</span> : "Not recorded";
   const columns = buildColumns<GatewayEvent>([
-    { id: "time", header: "Time", rowHeader: true, cell: (event) => formatTimestamp(event.timestamp) },
-    { id: "server", header: "Server", cell: (event) => event.server ? `${event.namespace || "?"}/${event.server}` : "Not recorded" },
+    { id: "time", header: "Time", rowHeader: true, sortValue: (event) => Date.parse(event.timestamp) || 0, cell: (event) => <span title={formatAbsolute(event.timestamp)}>{formatTimestamp(event.timestamp)}</span> },
+    { id: "server", header: "Server", sortValue: (event) => event.server ? `${event.namespace || "?"}/${event.server}` : "", cell: (event) => event.server ? `${event.namespace || "?"}/${event.server}` : "Not recorded" },
     { id: "tool", header: "Tool / method", cell: (event) => event.tool_name || String(event.payload?.rpc_method || "—") },
-    { id: "decision", header: "Decision", cell: (event) => <Decision event={event} /> },
+    { id: "decision", header: "Decision", sortValue: (event) => decisionLabel(event.decision), cell: (event) => <Decision event={event} /> },
     { id: "actor", header: "Caller team", cell: (event) => team(event.subject_team_id || payloadString(event, "subject_team_id")) },
     { id: "authority", header: "Server team", cell: (event) => team(event.resource_team_id || payloadString(event, "resource_team_id")) },
     { id: "grant", header: "Matched grant", cell: (event) => <EventAccessLink event={event} kind="grant" /> },
@@ -56,6 +56,6 @@ export function GatewayAuditPanel() {
     <h2 className="section-title">Gateway decisions</h2>
     <p className="section-note">The latest 100 gateway decisions. Use this to see which grant and session allowed or denied each call.</p>
     <Button variant="secondary" busy={enabled && query.isFetching && !query.isPending} onClick={() => { if (enabled) void query.refetch(); else setEnabled(true); }}>{query.data ? "Refresh decisions" : "Load decisions"}</Button>
-    {enabled ? query.isPending ? <LoadingState label="Loading gateway decisions…" /> : query.error ? <ErrorState title="Could not load gateway decisions. This does not mean there were none." onRetry={() => void query.refetch()} /> : <DataTable columns={columns} rows={query.data ?? []} rowKey={(event) => JSON.stringify(event)} caption="Recent gateway decisions with the grant and session that matched." regionLabel="Gateway decision events" testId="gateway-audit-table" emptyMessage="No gateway decisions yet. They appear after an agent uses a tool through the gateway." /> : null}
+    {enabled ? query.isPending ? <LoadingState label="Loading gateway decisions…" /> : query.error ? <ErrorState title="Could not load gateway decisions. This does not mean there were none." detail={readableError(query.error, "The gateway decisions request failed. Try again.")} onRetry={() => void query.refetch()} /> : <DataTable columns={columns} rows={query.data ?? []} rowKey={(event) => JSON.stringify(event)} caption="Recent gateway decisions with the grant and session that matched." regionLabel="Gateway decision events" testId="gateway-audit-table" emptyMessage="No gateway decisions yet. They appear after an agent uses a tool through the gateway." /> : null}
   </section>;
 }

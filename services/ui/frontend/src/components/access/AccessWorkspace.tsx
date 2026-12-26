@@ -12,6 +12,7 @@ import { listNamespaces } from "../../api/catalog";
 import { isAdmin, type AuthStatus } from "../../api/types";
 import { CATALOG_QUERY_KEY } from "../../hooks/useCatalog";
 import { useTeams } from "../../hooks/useAdminData";
+import { readableError } from "../../lib/format";
 
 type AccessWorkspaceProps = {
   auth: AuthStatus;
@@ -102,7 +103,7 @@ export function AccessWorkspace({ auth, onSignIn, params = {}, onClearReference 
         <PageHeader title="Access control" />
         <ErrorState
           title="Access record is unavailable."
-          detail="It may have been removed, you may not have permission to view it, or it could not be loaded."
+          detail={linkedQuery.error ? readableError(linkedQuery.error, "It may have been removed, you may not have permission to view it, or it could not be loaded.") : "It may have been removed, you may not have permission to view it, or it could not be loaded."}
           onRetry={() => void linkedQuery.refetch()}
         >
           <Button variant="ghost" onClick={() => onClearReference?.()}>Back to Access control</Button>

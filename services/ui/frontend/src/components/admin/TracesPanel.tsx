@@ -82,9 +82,9 @@ export function TracesPanel({ onSignIn }: TracesPanelProps) {
         },
         {
           id: "actor",
-          header: "Actor",
+          header: "Actor / team",
           sortValue: (row) => actorLabel(row.actor, teamNames),
-          cell: (row) => <span title={row.actor}>{actorLabel(row.actor, teamNames)}</span>,
+          cell: (row) => <><span title={row.actor}>{actorLabel(row.actor, teamNames)}</span>{row.kind === "tool" ? <span className="cell-detail">Caller team</span> : null}</>,
         },
         {
           id: "outcome",

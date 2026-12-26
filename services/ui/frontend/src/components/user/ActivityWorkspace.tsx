@@ -245,6 +245,7 @@ export function ActivityWorkspace({ auth, onSignIn }: ActivityWorkspaceProps) {
       <section className="section">
         <div className="section-head">
           <h2 className="section-title" id="activity-recent-title">Recent activity</h2>
+          <p className="section-note">Allowed is a gateway policy decision, not proof the tool succeeded.</p>
         </div>
         <RecentActivityTable rows={usage?.recent ?? []} />
       </section>

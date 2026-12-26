@@ -36,6 +36,7 @@ export function RequestsPanel({ onSignIn }: RequestsPanelProps) {
         <summary>
           Recent requests <span>Tool calls and platform actions, each with its trace</span>
         </summary>
+        <p className="section-note">For why a call was denied, open Gateway decisions below.</p>
         <TracesPanel onSignIn={onSignIn} />
       </details>
       <details className="analytics-callers-panel requests-section" open data-testid="requests-section-summary">

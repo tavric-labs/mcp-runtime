@@ -189,7 +189,7 @@ export function AccessDetail({ selection, onBack, sectionLabel }: AccessDetailPr
       {session ? <dl className="detail-grid" style={{ marginBottom: "var(--space-6)" }}>
         <div><dt>Authorizing human</dt><dd className="wrap-anywhere">{session.subject?.humanID || "Unknown — no human recorded"}</dd></div>
         <div><dt>Authorizing grant</dt><dd><AuthorizingGrant session={session} /></dd></div>
-        {session.revoked ? <><div><dt>Revocation cause</dt><dd>{revocationLabel(session)}</dd></div><div><dt>Revoked at</dt><dd>{session.revokedAt ? formatTimestamp(session.revokedAt) : "Unknown"}</dd></div></> : null}
+        {session.revoked ? <><div><dt>Revocation cause</dt><dd>{revocationLabel(session)}</dd></div><div><dt>Revoked at</dt><dd>{session.revokedAt ? formatTimestamp(session.revokedAt) : "Not recorded"}</dd></div></> : null}
       </dl> : null}
 
       <section className="section">
