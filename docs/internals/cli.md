@@ -1,5 +1,12 @@
 # CLI Internals
 
+**Audience:** contributors changing CLI command behavior. **Prerequisites:**
+Go (version in `go.mod`) and the [CLI entrypoint](cli-entrypoint.md) page, which
+lists the command tree. **Reading order:** design principles and shared
+infrastructure first, then the section for the command you are touching. Paths
+below are relative to `internal/cli/` unless they start with another top-level
+directory.
+
 The `internal/cli` tree implements the command behavior behind the
 `mcp-runtime` binary. The top-level Cobra command folders live under
 `internal/cli/root` and `internal/cli/<command>`, while shared CLI-only kernel
@@ -35,6 +42,10 @@ tests, and the command help snapshots.
 | `core/errors.go` | base error values and wrapping helpers |
 | `core/exec.go`, `core/kubectl_runner.go` | external command execution and test seams |
 | `core/runtime.go` | composition root for shared CLI dependencies (`Config`, logger, kubectl, executor, printer) |
+| `core/client.go`, `core/validation.go` | kubectl client wrapper with argument validation and security checks |
+| `authfile/`, `runtimeconfig/` | saved platform login profiles and per-user config paths |
+| `kubebinding/` | saved `--use-kube` target (`cluster bind`); stores references only |
+| `clitrace/` | one trace per CLI invocation, carried on platform API clients |
 | `core/printer.go` | terminal output formatting |
 | `kubeerr/` | shared kubectl error-detail extraction and cluster setup hints |
 | `core/config.go` | environment/config defaults for registry, ingress, and setup |
@@ -44,7 +55,7 @@ tests, and the command help snapshots.
 | `platformstatus/` | shared workload catalog, readiness rows, and quiet kubectl status probes for `status` and `ops status` |
 | `certmanager/` | cert-manager, private CA, and ACME helpers shared by setup and `cluster cert` |
 | `cluster/ingress.go` | ingress configuration option structs shared by setup and cluster managers |
-| `registry/` | registry manager, registry deployment, registry push, and platform registry defaults |
+| `registry/` | registry manager, registry status/info/provision/enable-auth, registry push, and platform registry defaults |
 | `registry/config/` | provisioned external registry config file loading and precedence |
 | `registry/ref/` | shared image reference parsing used by setup image publishing and registry push |
 | `registry/resolve/` | registry URL and image tag resolution shared by setup, server build, and registry push |
@@ -61,10 +72,14 @@ Setup is split across `internal/cli/setup/`:
   verification, and deployment diagnostics.
 - `platform/flow.go`: setup flow validation and user-facing warnings.
 - `platform/steps.go`: step-level helpers used by setup orchestration.
-- `plan/`: planning and dependency injection seams used by tests.
+- `plan/`: planning helpers used by setup.
 - `assetpath/`: repo-root and asset path resolution used by setup builds
   and manifest rendering.
 - `ingressmanifest/`: platform UI ingress manifest rendering.
+
+Further setup files in `platform/` own registry, TLS, ingress controller,
+analytics, credential broker and MCP Auth steps; list the folder for the file
+that owns a step.
 
 `setup --test-mode` relaxes production guardrails but still builds and pushes
 the operator, gateway proxy, and platform images with `latest` tags. Pull hosts
@@ -93,9 +108,10 @@ including `helpers_test.go`, `plan_flow_test.go`, `steps_test.go`,
 
 ## Cluster and Doctor
 
-`cluster.go` provides cluster initialization, status, ingress configuration, and
-provider-oriented provisioning helpers. `bootstrap.go` performs preflight checks
-and has the only automated apply path for k3s CoreDNS/local-path prerequisites.
+`cluster/cluster.go` provides cluster initialization, status, ingress
+configuration, and provider-oriented provisioning helpers. `bootstrap/bootstrap.go`
+performs preflight checks and has the only automated apply path for k3s
+CoreDNS/local-path prerequisites (`bootstrap --apply`, k3s server node only).
 
 `internal/cli/cluster/doctor/` owns post-install diagnostics. It checks CRDs,
 workloads, registry reachability, image pull failures, ingress, and platform
@@ -103,13 +119,14 @@ components. Registry protocol mismatch detection must inspect regular
 containers and init containers, and it must surface failed pod inspections
 instead of returning a false pass.
 
-Tests: `cluster_test.go`, `doctor/doctor_impl_test.go`, and bootstrap-related
-tests.
+Tests: `cluster/cluster_test.go`, `cluster/doctor/doctor_test.go`, and
+`bootstrap/bootstrap_test.go`.
 
 ## Registry
 
-`internal/cli/registry/` owns registry Cobra wiring, status, info,
-provisioning, login, deployment, direct pushes, and in-cluster helper pushes.
+`internal/cli/registry/` owns registry Cobra wiring (`registry status|info|provision|enable-auth`),
+platform-API image pushes (`server push`) and the admin push paths (`admin registry push`),
+including in-cluster helper pushes.
 Shared image reference parsing lives in
 `internal/cli/registry/ref/`, registry URL/tag resolution lives in
 `internal/cli/registry/resolve/`, and provisioned registry config lives in
@@ -132,9 +149,10 @@ publishing.
 
 ## Server and Build
 
-`server.go` implements CRUD-style operations for `MCPServer` resources and
-status/log inspection. `build.go` supports metadata-driven image builds for the
-`.mcp` workflow. Server-specific input validation lives with the server manager
+`server.go` wires the `server` commands: publishing, inspection (list, get,
+status, logs, metrics, connect-config, policy) and admin-only `--use-kube`
+operations. `build.go` and `build_image.go` support metadata-driven image
+builds for the `.mcp` workflow. Server-specific input validation lives with the server manager
 in `internal/cli/server/validation.go`.
 
 Keep these flows distinct:
@@ -142,13 +160,16 @@ Keep these flows distinct:
 - `server init` scaffolds `.mcp/servers.yaml` with `gateway.enabled: true`,
   policy, and session intent; it leaves gateway wiring and header defaults to
   the metadata loader and CRD defaulting.
-- `server apply --use-kube` applies a manifest through kubectl (admin only).
+- `server apply --use-kube` applies a manifest through kubectl (admin only;
+  `create`, `export`, `patch` and `egress` are likewise `--use-kube` only).
 - `server build image` builds and updates metadata but does not deploy.
 - `server generate` renders manifests from metadata for review/GitOps.
-- `server deploy --metadata-dir .mcp` deploys metadata-backed servers through the platform API.
-- `server push` publishes images after platform credential validation.
+- `server deploy <name>` deploys through the platform API; it reads `.mcp`
+  metadata from `--metadata-dir` (default `.mcp`).
+- `server push --image` publishes images after platform credential validation.
 
-Tests: `server_test.go`, `server_config_test.go`, and `build_test.go`.
+Tests: `server/server_test.go`, `server/manager_test.go`,
+`server/manager_config_test.go` and `server/build_image_test.go`.
 
 Pipeline changes usually require checking:
 
@@ -157,29 +178,31 @@ Pipeline changes usually require checking:
 - docs for `.mcp` authoring
 - examples under `examples/`
 
-Tests: `server`/`metadata` package tests and golden CLI help snapshots.
+Tests: `server`/`internal/blueprint` package tests and golden CLI help snapshots.
 
 ## Access
 
 `internal/cli/access/` provides commands for grants and sessions:
 
-- `access grant init|list|get|apply|delete|enable|disable`
+- `access grant init|list|get|apply|delete|enable|disable|revoke-sessions`
 - `access session init|list|get|apply|delete|revoke|unrevoke`
-- `access explain` evaluates a hypothetical request against live or local rendered policy
+- `access explain` checks whether a tool call would be allowed
 
 `init` scaffolds reviewable YAML; `apply` writes through the platform API by
 default. Add `--use-kube` only for admin/operator direct Kubernetes flows
-that bypass platform auth.
+that bypass platform auth; sessions always require the platform API.
 
 The implementation patches `spec.disabled` for grants and `spec.revoked` for
 sessions. Input validation should prevent invalid names/namespaces before they
 reach `kubectl`; that validation lives in `internal/cli/access/validation.go`.
 
-Tests: `access/manager_test.go` and `access/validation_test.go`.
+Tests: `access/manager_test.go`, `access/session_store_test.go` and
+`access/validation_test.go`.
 
 ## Adapter
 
-`internal/cli/adapter/` provides `adapter enroll` and `adapter proxy`. The CLI
+`internal/cli/adapter/` provides `adapter enroll`, `adapter proxy` and
+`adapter service` (background service, macOS). The CLI
 layer resolves certificate and transport flags and platform-issued sessions
 from `POST /api/v1/runtime/adapter/sessions`, then delegates HTTP proxy behavior
 to `internal/agentadapter`.
@@ -195,7 +218,7 @@ Tests: `adapter/adapter_test.go`, `adapter/mtls_test.go`, and
 
 `internal/cli/team/` owns platform team commands. `team list`, `team create`,
 and `team user` call the platform API through `internal/cli/platformapi`.
-`team init` is deprecated and rejects at runtime; use `team create`.
+`team init` is hidden and deprecated; use `team create`.
 
 Team behavior spans CLI and API code: platform-backed team creation and
 membership routes live in `services/runtime-api/internal/runtimeapi`, durable identity
@@ -209,20 +232,23 @@ inside `services/platform-api` and `services/runtime-api`.
 
 `internal/cli/auth/` handles platform API login, logout, and credential profiles.
 `internal/cli/ops/` operates the bundled platform stack with admin kubectl
-access, and `internal/cli/platformapi/` handles platform API URL normalization. These commands should stay
+access, and `internal/cli/platformapi/` is the platform API client (including
+URL normalization). These commands should stay
 aligned with split API service routes (`/api/v1/*`) and the public docs.
 
 Tests: `ops/*_test.go`, `auth/*_test.go`, and `platformapi/*_test.go`.
 
 ## Status
 
-`internal/cli/status/` prints high-level platform health by querying Kubernetes.
-It uses the shared `internal/cli/platformstatus/` workload catalog so top-level
-status and `ops status` do not drift. Shared kubectl diagnostics live in
-`internal/cli/kubeerr/`. Status should be quick, readable, and conservative.
-Deeper diagnosis belongs in `cluster doctor`.
+`internal/cli/status/` implements `mcp-runtime status`, an authenticated
+platform API check (5-second timeout; READY, LOGIN REQUIRED, NOT CONFIGURED or
+NOT READY). It does not query Kubernetes. The Kubernetes workload catalog and
+probes live in `internal/cli/platformstatus/` and back `ops status`. Shared
+kubectl diagnostics live in `internal/cli/kubeerr/`. Status should be quick,
+readable, and conservative. Deeper diagnosis belongs in `cluster doctor`
+(before setup) and `cluster diagnostics` (after install).
 
-Tests: `status/*_test.go` and shared printer helpers in `status_test.go`.
+Tests: `status/*_test.go`.
 
 ## Adding a Command
 
@@ -235,8 +261,10 @@ Tests: `status/*_test.go` and shared printer helpers in `status_test.go`.
 6. Update golden snapshots if help/output changes intentionally.
 7. Update user docs when behavior is user-facing.
 
-Run:
+Run on an isolated runner with a throwaway kubeconfig, so no test can reach a
+real cluster:
 
 ```bash
+export KUBECONFIG=$(mktemp)
 go test ./internal/cli/... ./cmd/mcp-runtime ./test/golden/... -count=1
 ```

@@ -1,5 +1,10 @@
 # Component identity and namespace placement
 
+**Audience:** contributors who add or inspect platform components.
+**Prerequisites:** [Namespaces](../namespaces.md) for the user-facing view.
+**Reading order:** this page, then `pkg/topology/catalog.go` for the
+authoritative component list.
+
 `pkg/topology` is the owner-to-namespace map. `Lookup` returns a
 component whose namespace comes from that owner. There is no layout version.
 

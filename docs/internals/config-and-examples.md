@@ -1,17 +1,27 @@
 # Config, Examples, and Supporting Assets
 
+**Audience:** contributors who need to find manifests, example servers, build
+files and helper scripts. **Prerequisites:** none; paths are relative to the
+repository root. **Reading order:** skim the headings, then open the section
+for the asset you are changing.
+
 ## config/
 - `config/crd/bases/` contains generated CRDs for `MCPServer` and `MCPAccessGrant`. Sessions are platform records; their YAML examples are CLI apply inputs, not CRDs. Regenerate them with `make -f Makefile.operator generate manifests` after API type changes.
 - `config/default/` is the Kustomize entrypoint for operator deployment assets.
 - `config/manager/` holds the controller-manager Deployment and PodDisruptionBudget manifests.
 - `config/rbac/` contains service account, role, and binding definitions used by the operator.
-- `config/ingress/` provides Traefik ingress controller manifests and overlays, including the HTTP dev overlay used by local and e2e setup.
-- `config/registry/` contains the bundled Docker distribution registry manifests plus TLS/hostpath overlays.
-- `config/cert-manager/` contains sample issuer/certificate resources for registry and ingress TLS.
+- `config/webhook/` holds the admission webhook service and configuration manifests.
+- `config/ingress/` provides Traefik ingress controller manifests (`base/`) and overlays (`dev/`, `http/`, `prod/`); the HTTP overlay is used by local and e2e setup.
+- `config/registry/` contains the bundled Docker distribution registry manifests (`base/`) plus TLS, hostpath, internal-TLS and compatibility overlays.
+- `config/cert-manager/` contains the cluster issuer, an example registry certificate and approval policies.
+- `config/release/` holds `wiring.yaml` (what `mcp-runtime update` applies beyond images and CRDs) and MCP Auth release assets.
+- `config/deployments/` holds example environment files and compose assets for self-hosted deployments; see [Self-hosting](../self-hosting.md).
+- `config/prod-audit/` holds the persistent `prod-audit` fixture server definition.
 
 ## examples/
 - `oauth-example-go-2025-11-25/`, `example-python-2025-11-25/`, and `example-rust-2025-11-25/` provide gateway-enabled servers; their `.mcp/servers.yaml` names end in `-gateway`.
 - `oauth-example-typescript-2025-06-18/` demonstrates direct server OAuth with gateway disabled; its server name ends in `-standalone`.
+- `example-mcp-app-python/` is a gateway-enabled MCP App example, `credential-form-demo/` demonstrates credential forms, and `test-mcpsnoop/` is a test fixture. See `examples/README.md` for the full table.
 - Each server's `.mcp/` directory is the source for server metadata; gateway examples also contain sample grants and sessions. Avoid duplicate hand-maintained server manifests.
 
 ## Makefiles
