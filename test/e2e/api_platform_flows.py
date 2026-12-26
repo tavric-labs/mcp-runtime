@@ -2,6 +2,7 @@ import base64
 import json
 import os
 import time
+import uuid
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -112,7 +113,13 @@ def quote_segment(value):
     return urllib.parse.quote(str(value), safe="")
 
 
-suffix = str(int(time.time()))
+def new_run_suffix():
+    # Unique per run and per concurrent process: time alone collides when two
+    # runs start within the same second.
+    return f"{uuid.uuid4().hex[:12]}{os.getpid():x}"
+
+
+suffix = new_run_suffix()
 admin_key_headers = {"x-api-key": api_key}
 
 expect_status(
