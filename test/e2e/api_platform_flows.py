@@ -545,6 +545,28 @@ expect_json(
     f"{api_base}/runtime/sessions/mcp-servers-org/{quote_segment(api_runtime_session)}",
     headers=admin_key_headers,
 )
+grant_disable = expect_json(
+    f"{api_base}/runtime/grants/mcp-servers-org/{quote_segment(api_runtime_grant)}",
+    method="PATCH",
+    headers=admin_key_headers,
+    body={"disabled": True},
+)
+check(
+    grant_disable.get("disabled") is True,
+    "grant disable response marked disabled=true",
+    f"grant disable response unexpected: {grant_disable}",
+)
+grant_enable = expect_json(
+    f"{api_base}/runtime/grants/mcp-servers-org/{quote_segment(api_runtime_grant)}",
+    method="PATCH",
+    headers=admin_key_headers,
+    body={"disabled": False},
+)
+check(
+    grant_enable.get("disabled") is False,
+    "grant enable response marked disabled=false",
+    f"grant enable response unexpected: {grant_enable}",
+)
 expect_json(
     f"{api_base}/runtime/sessions/mcp-servers-org/{quote_segment(api_runtime_session)}",
     method="DELETE",
