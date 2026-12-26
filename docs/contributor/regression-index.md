@@ -1,8 +1,14 @@
 # Platform Regression Index
 
+For maintainers and reviewers who fix confirmed platform bugs. No cluster is
+needed to read or validate the index; running a mapped check may need a Kind or
+staging target, see [Adding a regression](#adding-a-regression-for-a-new-bug).
+Read it in order: status values, what CI enforces, how to add a regression,
+then the current coverage table.
+
 This page explains the incident-to-regression-check index for MCP Runtime
-([#546](https://github.com/mcp-runtime/mcp-runtime/issues/546), part of
-[#548](https://github.com/mcp-runtime/mcp-runtime/issues/548)). The data lives in
+([#546](https://github.com/tavric-labs/mcp-runtime/issues/546), part of
+[#548](https://github.com/tavric-labs/mcp-runtime/issues/548)). The data lives in
 [`regression-index.yaml`](regression-index.yaml); this page documents the rules.
 
 The index maps each confirmed platform bug to the automated check that keeps it
@@ -36,8 +42,8 @@ file), the exact run `command`, and `ci_job` as `<workflow>.yaml#<job>`.
 - `ci_job` does not name an existing job in `.github/workflows/`;
 - this page does not mention a listed incident.
 
-It runs in the `test` job (all unit tests) of `ci.yaml`, and as an explicit
-step in `ci.yaml#lint` and `pre-release-regression.yaml#static`. It is
+It runs as part of the `test` job (all unit tests) of `ci.yaml`, and as an
+explicit step in `ci.yaml#lint` and `pre-release-regression.yaml#static`. It is
 deterministic and offline: it never contacts a cluster.
 
 ## Adding a regression for a new bug
@@ -50,17 +56,20 @@ deterministic and offline: it never contacts a cluster.
 Cluster-level checks must use guarded Kind or disposable staging targets; see
 [Staging E2E](staging-e2e.md) and `hack/qa/README.md`.
 
-## Current coverage (initial backlog from #546)
+## Current coverage
+
+The first twelve rows are the initial backlog from #546. The status column
+mirrors `regression-index.yaml`; update both together.
 
 | Incident | Protected behavior | Status |
 |----------|--------------------|--------|
-| #533 | Failed gateway rollout keeps last-good route | untested |
+| #533 | Failed gateway rollout keeps last-good route | partial |
 | #532 | Gateway-enabled TypeScript OAuth example | untested |
 | #531 | Internal registry isolation for tenants | partial |
 | #501 | OAuth refresh-token replay coordination | untested |
 | #540 | Operator cannot read the workload CA key | untested |
 | #538 | Workload CertificateRequest gating | partial (CSR SAN validation only) |
-| #534 | Supported cert-manager version | untested |
+| #534 | Supported cert-manager version | partial |
 | #535 | Workload CA lifecycle | untested |
 | #543 | Grafana dashboard/datasource provisioning | untested |
 | #146 | Audit reliability, bounded login state | untested |
@@ -70,8 +79,8 @@ Cluster-level checks must use guarded Kind or disposable staging targets; see
 These are tracked gaps, not claims of coverage. The release gate and the
 reporting of passed/failed/skipped/quarantined coverage remain open work on #546.
 
-Automation safety ([#696](https://github.com/mcp-runtime/mcp-runtime/issues/696)) is covered by fake-tool regressions in `hack/tests/automation_test.py` (resets), executed by the CI Automation Regression job, and by Go tests for the `update` and `setup` cluster-ID guards. They prove boundary decisions; live deployment acceptance remains a separate hosted workflow.
+Automation safety ([#696](https://github.com/tavric-labs/mcp-runtime/issues/696)) is covered by fake-tool regressions in `hack/tests/automation_test.py` (resets), executed by the CI Automation Regression job, and by Go tests for the `update` and `setup` cluster-ID guards. They prove boundary decisions; live deployment acceptance remains a separate hosted workflow.
 
-Managed Traefik v3 discovery dependencies ([#700](https://github.com/mcp-runtime/mcp-runtime/issues/700)) are covered by manifest/CRD discovery and configured-image regression tests. The tests require EndpointSlice/ConfigMap/pod/Node permissions and ServersTransportTCP before shipping the controller; live API/MCP routing acceptance runs in Kind QA E2E.
+Managed Traefik v3 discovery dependencies ([#700](https://github.com/tavric-labs/mcp-runtime/issues/700)) are covered by manifest/CRD discovery and configured-image regression tests. The tests require EndpointSlice/ConfigMap/pod/Node permissions and ServersTransportTCP before shipping the controller; live API/MCP routing acceptance runs in Kind QA E2E.
 
-Internal DNS resolution ([#706](https://github.com/mcp-runtime/mcp-runtime/issues/706)) is covered by a manifest test requiring `ndots: "3"` on the Platform API, Runtime API, Analytics API, UI and ingest Deployments. Cold-connection latency on a node with an extra slow search suffix is verified on Kind or disposable staging, not by this test.
+Internal DNS resolution ([#706](https://github.com/tavric-labs/mcp-runtime/issues/706)) is covered by a manifest test requiring `ndots: "3"` on the Platform API, Runtime API, Analytics API, UI and ingest Deployments. Cold-connection latency on a node with an extra slow search suffix is verified on Kind or disposable staging, not by this test.
