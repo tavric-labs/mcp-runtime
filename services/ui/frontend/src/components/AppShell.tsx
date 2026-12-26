@@ -63,6 +63,7 @@ export function AppShell({
   const [menuOpen, setMenuOpen] = useState(false);
   const [navFilter, setNavFilter] = useState("");
   const menuToggleRef = useRef<HTMLButtonElement>(null);
+  const mobileNavRef = useRef<HTMLElement>(null);
   const tabs = visibleWorkspaceTabs(auth);
   const currentLabel = workspace === "admin" ? adminSection(section).label :
     WORKSPACE_TABS.find((tab) => tab.id === workspace)?.label || "Sign in";
@@ -113,8 +114,20 @@ export function AppShell({
         menuToggleRef.current?.focus();
       }
     }
+    function onOutsideClick(event: Event) {
+      const target = event.target as Node | null;
+      if (!target || mobileNavRef.current?.contains(target) || menuToggleRef.current?.contains(target)) return;
+      setMenuOpen(false);
+      menuToggleRef.current?.focus();
+    }
+    // Move focus into the menu so keyboard and screen-reader users land in it.
+    mobileNavRef.current?.querySelector<HTMLElement>("button, a[href]")?.focus();
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    document.addEventListener("click", onOutsideClick);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("click", onOutsideClick);
+    };
   }, [menuOpen]);
 
   // The hash is the route, so following the anchor would leave the current page.
@@ -241,6 +254,7 @@ export function AppShell({
       <nav
         className={menuOpen ? "mobile-nav is-open" : "mobile-nav"}
         id="mobile-nav"
+        ref={mobileNavRef}
         aria-label="Primary (compact)"
         hidden={!menuOpen}
       >
