@@ -45,7 +45,7 @@ Platform administration:
   cluster     Prepare and diagnose the Kubernetes cluster (admin)
   gateway     Manage the shared credential gateway (admin)
   ops         Operate the bundled platform services (admin)
-  registry    Manage the container image registry
+  registry    Manage the container image registry (admin)
   setup       Install MCP Runtime on a Kubernetes cluster (admin)
   update      Update installed platform services to a release
 

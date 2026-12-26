@@ -1,4 +1,8 @@
-Configure an external registry to be used for operator/runtime images
+Save an external registry as the one used for operator and runtime images.
+
+Writes the registry settings to the local registry config, logs in with
+--username and --password when both are given, and builds and pushes the
+operator image to it when --operator-image is set. Use --dry-run to preview.
 
 Usage:
   mcp-runtime registry provision [flags]

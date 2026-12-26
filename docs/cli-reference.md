@@ -179,7 +179,7 @@ mcp-runtime auth logout
 | `status` | User | Check your sign-in and that the platform API is reachable | [status](#status) |
 | `catalog` | User | Find tools across the servers you can see | [catalog](#catalog) |
 | `server` | User / Admin | Publish, deploy and inspect MCP servers | [Publish a server](publish-mcp-server.md) |
-| `registry` | Operator | Manage the container image registry | [registry](#registry) |
+| `registry` | Operator | Manage the container image registry (admin) | [registry](#registry) |
 | `access` | User / Admin | Control who may use which server and tools | [API reference](api-reference.md) |
 | `adapter` | User | Connect an MCP client through a local proxy | [Agent adapter](connect-clients.md) |
 | `team` | Admin | Manage teams and their members | [Multi-team](teams-and-access.md) |
@@ -2257,10 +2257,10 @@ mcp-runtime ops status [flags]
 
 ### registry commands
 
-Manage the container image registry.
+Manage the container image registry (admin).
 
 ```text
-# Manage the container image registry
+# Manage the container image registry (admin)
 mcp-runtime registry [flags]
 
 # Enable repository-scoped authentication on the bundled registry
