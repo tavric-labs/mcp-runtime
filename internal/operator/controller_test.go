@@ -31,18 +31,25 @@ func TestRewriteRegistry(t *testing.T) {
 		registry string
 		want     string
 	}{
-		{
-			name:     "test-image",
-			image:    "test-image",
-			registry: "registry.local",
-			want:     "registry.local/test-image",
-		},
+		{name: "bare image gets registry prefix", image: "test-image", registry: "registry.local", want: "registry.local/test-image"},
+		{name: "tagged image keeps tag", image: "test-image:1.2.3", registry: "registry.local", want: "registry.local/test-image:1.2.3"},
+		{name: "digest image keeps digest", image: "test-image@sha256:abc123", registry: "registry.local", want: "registry.local/test-image@sha256:abc123"},
+		{name: "namespaced image without registry host is prefixed whole", image: "team/test-image:v1", registry: "registry.local", want: "registry.local/team/test-image:v1"},
+		{name: "dotted source registry is replaced", image: "docker.io/team/test-image:v1", registry: "registry.local", want: "registry.local/team/test-image:v1"},
+		{name: "same registry already prefixed is not doubled", image: "registry.local/team/test-image:v1", registry: "registry.local", want: "registry.local/team/test-image:v1"},
+		{name: "source registry with port is replaced", image: "10.0.0.5:5000/test-image:v1", registry: "registry.local", want: "registry.local/test-image:v1"},
+		{name: "host:port-only source registry is replaced", image: "registry:5000/test-image:v1", registry: "registry.local", want: "registry.local/test-image:v1"},
+		{name: "localhost source registry is replaced", image: "localhost/test-image", registry: "registry.local", want: "registry.local/test-image"},
+		{name: "empty registry leaves image unchanged", image: "docker.io/team/test-image:v1", registry: "", want: "docker.io/team/test-image:v1"},
+		{name: "empty registry and empty image stay empty", image: "", registry: "", want: ""},
 	}
 	for _, test := range tests {
-		got := rewriteRegistry(test.image, test.registry)
-		if got != test.want {
-			t.Errorf("rewriteRegistry(%q, %q) = %q, want %q", test.image, test.registry, got, test.want)
-		}
+		t.Run(test.name, func(t *testing.T) {
+			got := rewriteRegistry(test.image, test.registry)
+			if got != test.want {
+				t.Errorf("rewriteRegistry(%q, %q) = %q, want %q", test.image, test.registry, got, test.want)
+			}
+		})
 	}
 }
 
@@ -1234,33 +1241,50 @@ func TestReconcilePreservesObservedGenerationAcrossConcurrentSpecBump(t *testing
 }
 
 func TestDeterminePhase(t *testing.T) {
-	t.Run("succeeds with valid phase", func(t *testing.T) {
-		gatewayDisabledMCP := &mcpv1alpha1.MCPServer{}
-		phase, allReady := determinePhase(resourceReadiness{
-			Deployment: true,
-			Service:    true,
-			Ingress:    true,
-			Gateway:    true,
-			Policy:     true,
-			Canary:     true,
-		}, gatewayDisabledMCP)
-		assertEqual(t, "phase", phase, "Ready")
-		assertEqual(t, "allReady", allReady, true)
-	})
+	gatewayOn := &mcpv1alpha1.MCPServer{Spec: mcpv1alpha1.MCPServerSpec{
+		Gateway: &mcpv1alpha1.GatewayConfig{Enabled: mcpv1alpha1.BoolPtr(true)},
+	}}
+	canaryOn := &mcpv1alpha1.MCPServer{Spec: mcpv1alpha1.MCPServerSpec{
+		Gateway: &mcpv1alpha1.GatewayConfig{Enabled: mcpv1alpha1.BoolPtr(false)},
+		Rollout: &mcpv1alpha1.RolloutConfig{Strategy: mcpv1alpha1.RolloutStrategyCanary},
+	}}
+	plain := &mcpv1alpha1.MCPServer{Spec: mcpv1alpha1.MCPServerSpec{
+		Gateway: &mcpv1alpha1.GatewayConfig{Enabled: mcpv1alpha1.BoolPtr(false)},
+	}}
+	allReady := resourceReadiness{Deployment: true, Service: true, Ingress: true, Gateway: true, Policy: true, Canary: true}
+	without := func(mutate func(*resourceReadiness)) resourceReadiness {
+		r := allReady
+		mutate(&r)
+		return r
+	}
 
-	t.Run("returns pending when optional resources are disabled and core resources are not ready", func(t *testing.T) {
-		gatewayDisabledMCP := &mcpv1alpha1.MCPServer{}
-		phase, allReady := determinePhase(resourceReadiness{
-			Deployment: false,
-			Service:    false,
-			Ingress:    false,
-			Gateway:    false,
-			Policy:     false,
-			Canary:     false,
-		}, gatewayDisabledMCP)
-		assertEqual(t, "phase", phase, "Pending")
-		assertEqual(t, "allReady", allReady, false)
-	})
+	tests := []struct {
+		name      string
+		server    *mcpv1alpha1.MCPServer
+		readiness resourceReadiness
+		wantPhase string
+		wantReady bool
+	}{
+		{name: "everything ready", server: plain, readiness: allReady, wantPhase: "Ready", wantReady: true},
+		{name: "nothing ready", server: plain, readiness: resourceReadiness{}, wantPhase: "Pending", wantReady: false},
+		{name: "deployment not ready", server: plain, readiness: without(func(r *resourceReadiness) { r.Deployment = false }), wantPhase: "PartiallyReady", wantReady: false},
+		{name: "service not ready", server: plain, readiness: without(func(r *resourceReadiness) { r.Service = false }), wantPhase: "PartiallyReady", wantReady: false},
+		{name: "ingress not ready", server: plain, readiness: without(func(r *resourceReadiness) { r.Ingress = false }), wantPhase: "PartiallyReady", wantReady: false},
+		{name: "gateway disabled ignores gateway and policy readiness", server: plain, readiness: without(func(r *resourceReadiness) { r.Gateway = false; r.Policy = false; r.Canary = false }), wantPhase: "Ready", wantReady: true},
+		{name: "gateway enabled requires gateway readiness", server: gatewayOn, readiness: without(func(r *resourceReadiness) { r.Gateway = false }), wantPhase: "PartiallyReady", wantReady: false},
+		{name: "gateway enabled requires policy readiness", server: gatewayOn, readiness: without(func(r *resourceReadiness) { r.Policy = false }), wantPhase: "PartiallyReady", wantReady: false},
+		{name: "gateway enabled and all ready", server: gatewayOn, readiness: without(func(r *resourceReadiness) { r.Canary = false }), wantPhase: "Ready", wantReady: true},
+		{name: "canary enabled requires canary readiness", server: canaryOn, readiness: without(func(r *resourceReadiness) { r.Canary = false }), wantPhase: "PartiallyReady", wantReady: false},
+		{name: "canary disabled ignores canary readiness", server: plain, readiness: without(func(r *resourceReadiness) { r.Canary = false }), wantPhase: "Ready", wantReady: true},
+		{name: "only optional resource ready is partial", server: plain, readiness: resourceReadiness{Gateway: true}, wantPhase: "PartiallyReady", wantReady: false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			phase, ready := determinePhase(test.readiness, test.server)
+			assertEqual(t, "phase", phase, test.wantPhase)
+			assertEqual(t, "allReady", ready, test.wantReady)
+		})
+	}
 }
 
 func TestCheckDeploymentReady(t *testing.T) {
