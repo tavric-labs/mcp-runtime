@@ -19,8 +19,11 @@ import (
 )
 
 // contextHashSchemaVersion invalidates every context-image cache entry when
-// the hashing rules below change.
-const contextHashSchemaVersion = "mcp-runtime-context-image-v1"
+// the hashing rules below change. It follows the same bump-on-any-input-change
+// semantics as hashSchemaVersion in hash_inputs.go. v2 added the
+// Dockerfile-adjacent ignore file, presence-tagged ignore bytes and the
+// floating-base freshness epoch.
+const contextHashSchemaVersion = "mcp-runtime-context-image-v2"
 
 // maxContextComponentLen bounds the ctx-<name> repository component.
 const maxContextComponentLen = 64
@@ -32,7 +35,8 @@ var ErrContextUncacheable = errors.New("build context cannot be content-hashed s
 // ContextHash returns a content hash of a Docker build context: the schema
 // version, target platform, sorted build args, the Dockerfile bytes and every
 // file under ctxDir that .dockerignore does not exclude (relative path, mode,
-// size and bytes). Only .git directories are skipped. Symlinks contribute their
+// size and bytes), plus both ignore files' bytes and, for a floating base image,
+// the weekly base epoch. Only .git directories are skipped. Symlinks contribute their
 // link text and are never followed; a symlink resolving outside ctxDir returns
 // ErrContextUncacheable.
 func ContextHash(ctxDir, dockerfile string, buildArgs map[string]string, platform string) (string, error) {
@@ -63,10 +67,31 @@ func ContextHash(ctxDir, dockerfile string, buildArgs map[string]string, platfor
 		return "", fmt.Errorf("read Dockerfile: %w", err)
 	}
 	writeField(h, string(dfBytes))
+	// Floating base tags change upstream without any repository change, so
+	// they rotate weekly (shared with the component hashes). An unreadable
+	// Dockerfile cannot get here, but would count as floating.
+	if dockerfileHasFloatingBase("", dockerfile) {
+		writeField(h, "base-epoch")
+		writeField(h, baseEpoch())
+	}
 
-	var ignoreText string
-	if b, err := os.ReadFile(filepath.Join(root, ".dockerignore")); err == nil { // #nosec G304 -- reads files of the explicit Docker build context being hashed, from a directory walk rooted at it.
-		ignoreText = string(b)
+	// BuildKit uses <Dockerfile>.dockerignore instead of the context
+	// .dockerignore when it exists. Both files' bytes always enter the hash
+	// (presence-tagged, so absent differs from empty); only the one BuildKit
+	// would use drives exclusion.
+	ctxIgnore, ctxIgnoreFound, err := readOptional(filepath.Join(root, ".dockerignore"))
+	if err != nil {
+		return "", fmt.Errorf("read .dockerignore: %w", err)
+	}
+	adjIgnore, adjIgnoreFound, err := readOptional(dockerfile + ".dockerignore")
+	if err != nil {
+		return "", fmt.Errorf("read Dockerfile ignore file: %w", err)
+	}
+	writeOptionalField(h, "ctx-dockerignore", ctxIgnore, ctxIgnoreFound)
+	writeOptionalField(h, "dockerfile-dockerignore", adjIgnore, adjIgnoreFound)
+	ignoreText := ctxIgnore
+	if adjIgnoreFound {
+		ignoreText = adjIgnore
 	}
 	matcher := parseDockerignore(ignoreText)
 
@@ -139,14 +164,35 @@ func ContextHash(ctxDir, dockerfile string, buildArgs map[string]string, platfor
 	return fmt.Sprintf("%x", h.Sum(nil))[:hashHexLen], nil
 }
 
+func readOptional(p string) (string, bool, error) {
+	b, err := os.ReadFile(p) // #nosec G304 -- reads files of the explicit Docker build context being hashed.
+	if err == nil {
+		return string(b), true, nil
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", false, nil
+	}
+	return "", false, err
+}
+
+func writeOptionalField(h hash.Hash, name, body string, found bool) {
+	if !found {
+		writeField(h, name+":absent")
+		return
+	}
+	writeField(h, name+":present")
+	writeField(h, body)
+}
+
 func writeField(h hash.Hash, s string) {
 	_, _ = fmt.Fprintf(h, "%d:%s\x00", len(s), s)
 }
 
 // alwaysIncluded keeps ignore files in the hash even when a pattern names
-// them: they change what Docker sends as the build context.
+// them: they change what Docker sends as the build context. That covers the
+// root .dockerignore and any <Dockerfile>.dockerignore file in the context.
 func alwaysIncluded(rel string) bool {
-	return strings.HasSuffix(rel, ".dockerignore") && !strings.Contains(rel, "/")
+	return strings.HasSuffix(rel, ".dockerignore")
 }
 
 func symlinkEscapes(resolvedRoot, linkPath, target string) bool {

@@ -408,3 +408,61 @@ func TestSpecsDockerfilesExistAndDoctorSmokeMapped(t *testing.T) {
 		t.Fatal("doctor-smoke spec missing")
 	}
 }
+
+func TestContextHashDockerfileAdjacentIgnoreIsHonored(t *testing.T) {
+	dir, df := newContext(t)
+	mustWrite(t, filepath.Join(dir, "gen", "out.txt"), "generated-v1")
+	// BuildKit prefers Dockerfile.dockerignore over the context .dockerignore,
+	// so only its patterns decide what is sent: gen/ is excluded, notes/ is not.
+	mustWrite(t, df+".dockerignore", "gen/\n")
+	base := hashOf(t, dir, df, nil, "linux/amd64")
+
+	mustWrite(t, filepath.Join(dir, "gen", "out.txt"), "generated-v2")
+	if got := hashOf(t, dir, df, nil, "linux/amd64"); got != base {
+		t.Fatalf("file excluded by Dockerfile.dockerignore changed hash: %s vs %s", got, base)
+	}
+	// notes/ is excluded only by ctx/.dockerignore, which BuildKit ignores here.
+	mustWrite(t, filepath.Join(dir, "notes", "README.md"), "now relevant")
+	if got := hashOf(t, dir, df, nil, "linux/amd64"); got == base {
+		t.Fatal("file excluded only by the shadowed ctx/.dockerignore must be hashed")
+	}
+}
+
+func TestContextHashHashesBothIgnoreFilesVerbatim(t *testing.T) {
+	dir, df := newContext(t)
+	mustWrite(t, df+".dockerignore", "gen/\n")
+	base := hashOf(t, dir, df, nil, "linux/amd64")
+
+	// A comment-only edit changes no matcher behavior but must change the hash.
+	mustWrite(t, df+".dockerignore", "gen/\n# comment\n")
+	afterAdjacent := hashOf(t, dir, df, nil, "linux/amd64")
+	if afterAdjacent == base {
+		t.Fatal("editing Dockerfile.dockerignore did not change the hash")
+	}
+	mustWrite(t, filepath.Join(dir, ".dockerignore"), "# docs\n\nnotes/\n*.log\n# comment\n")
+	if got := hashOf(t, dir, df, nil, "linux/amd64"); got == afterAdjacent {
+		t.Fatal("editing the shadowed ctx/.dockerignore did not change the hash")
+	}
+}
+
+func TestContextHashAdjacentIgnoreOutsideContextAndAbsence(t *testing.T) {
+	ctx := t.TempDir()
+	mustWrite(t, filepath.Join(ctx, "app"), "bin")
+	dfDir := t.TempDir()
+	df := filepath.Join(dfDir, "Dockerfile")
+	mustWrite(t, df, "FROM scratch\nCOPY app /app\n")
+	base := hashOf(t, ctx, df, nil, "linux/amd64")
+	mustWrite(t, df+".dockerignore", "app\n")
+	if got := hashOf(t, ctx, df, nil, "linux/amd64"); got == base {
+		t.Fatal("adding an adjacent ignore file outside the context did not change the hash")
+	}
+	// An empty ignore file differs from an absent one.
+	mustWrite(t, df+".dockerignore", "")
+	empty := hashOf(t, ctx, df, nil, "linux/amd64")
+	if err := os.Remove(df + ".dockerignore"); err != nil {
+		t.Fatal(err)
+	}
+	if got := hashOf(t, ctx, df, nil, "linux/amd64"); got != base || got == empty {
+		t.Fatalf("absent vs empty ignore file not distinguished (base %s empty %s got %s)", base, empty, got)
+	}
+}
