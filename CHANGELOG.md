@@ -73,6 +73,18 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
   only needs a sign-in, and no longer says the platform host did not answer when the
   profile simply is not signed in.
 
+- Usability pass 2 (reviewed by an agent swarm, each commit re-checked against the code):
+  clearer wording, states and next steps across the console (agents, teams, workspace,
+  API keys, platform overview, access control, requests, servers, sign-in), the CLI
+  (server publish/status/logs, access, agent, auth, cluster and adapter hints) and the
+  macOS adapter, plus docs fixes. User-visible behavior changes beyond wording, all
+  UI-side: the gateway-decision table sorts by time, server and decision; load errors
+  there and on a linked access record show the specific reason; sign-in errors tell an
+  unreachable platform from a rejected credential; the signed-out sidebar has a Sign in
+  button; the compact menu shows page descriptions; touch targets are larger.
+  CLI help, error and hint text changed; stdout formats scripts may parse, flags,
+  defaults and exit codes did not.
+
 ### Security
 
 - Update Go to 1.27.5 and golang.org/x/net to 0.65.0 to address the HTTP parsing,

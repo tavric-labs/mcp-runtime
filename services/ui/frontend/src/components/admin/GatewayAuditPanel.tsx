@@ -43,7 +43,7 @@ export function GatewayAuditPanel() {
   const teamNames = new Map((teamsQuery.data ?? []).map((team) => [team.id, team.name || team.slug]));
   const team = (id: string) => id ? <span title={id}>{actorLabel(id, teamNames)}</span> : "Not recorded";
   const columns = buildColumns<GatewayEvent>([
-    { id: "time", header: "Time", rowHeader: true, sortValue: (event) => Date.parse(event.timestamp) || 0, cell: (event) => <span title={formatAbsolute(event.timestamp)}>{formatTimestamp(event.timestamp)}</span> },
+    { id: "time", header: "Time", rowHeader: true, sortValue: (event) => Date.parse(event.timestamp ?? "") || 0, cell: (event) => <span title={formatAbsolute(event.timestamp)}>{formatTimestamp(event.timestamp)}</span> },
     { id: "server", header: "Server", sortValue: (event) => event.server ? `${event.namespace || "?"}/${event.server}` : "", cell: (event) => event.server ? `${event.namespace || "?"}/${event.server}` : "Not recorded" },
     { id: "tool", header: "Tool / method", cell: (event) => event.tool_name || String(event.payload?.rpc_method || "—") },
     { id: "decision", header: "Decision", sortValue: (event) => decisionLabel(event.decision), cell: (event) => <Decision event={event} /> },

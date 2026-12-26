@@ -478,7 +478,7 @@ func loginStatusMessage(status int) string {
 	case status == http.StatusUnauthorized:
 		return "email or password was not accepted (HTTP 401)"
 	case status == http.StatusTooManyRequests:
-		return "too many login attempts (HTTP 429); wait a moment and retry later"
+		return "too many login attempts (HTTP 429); retry later"
 	case status >= 500:
 		return fmt.Sprintf("the platform is unavailable (HTTP %d); retry later or check with the platform administrator", status)
 	default:

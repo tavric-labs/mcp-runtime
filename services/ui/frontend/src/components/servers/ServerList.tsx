@@ -159,7 +159,7 @@ export function ServerList({
                     {ready ? (
                       <StatusBadge tone="ready">Ready</StatusBadge>
                     ) : (
-                      <span title={`Kubernetes reports: ${server.status || "Not ready"}. Open View details for events.`}>
+                      <span title={`Status: ${server.status || "Not ready"}. Open View details for more.`}>
                         <StatusBadge tone="attention">{server.status || "Not ready"}</StatusBadge>
                       </span>
                     )}

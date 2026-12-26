@@ -63,7 +63,7 @@ enum ProfileDraftTests {
         expect(AdapterState.label("brand_new") == "Unknown (brand_new)", "unrecognised states show the raw value")
         expect(AdapterState.nextStep("renewal_failed").contains("Sign in again with \(AdapterCommands.signInHint)"), "renewal hint tells the user to sign in")
         expect(AdapterState.nextStep("other").contains("adapter service") && !AdapterState.nextStep("other").contains("daemon"), "default hint avoids daemon jargon")
-        expect(AdapterState.nextStep("sign_in_required").contains("remove this profile and add it again"), "wrong Agent ID recovery")
+        expect(!AdapterState.nextStep("sign_in_required").contains("remove this profile"), "no unproven Agent ID advice")
         expect(AdapterState.nextStep("enrolled").contains("local URL"), "enrolled hint")
         draft.server = ""
         expect(draft.validationMessage == "Enter the server's platform name.", "server name message")

@@ -219,7 +219,7 @@ enum ControlClient {
         if lower.contains("foreground") && lower.contains("running") {
             friendly = "The adapter is running in a Terminal window. Close it there, then try again."
         } else if lower.contains("has not stopped") {
-            friendly = "The service is still shutting down. Wait a few seconds and choose Stop again."
+            friendly = "The service has not stopped yet. Choose Stop again, or open Logs."
         } else if lower.contains("did not become ready") {
             friendly = notReadyMessage
         }

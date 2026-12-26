@@ -688,7 +688,6 @@ describe("ServersWorkspace connect config, protocol inventory, and observability
     await user.click(screen.getAllByTestId("server-card-details")[0]);
     expect(screen.queryByTestId("server-detail-install")).not.toBeInTheDocument();
     expect(screen.getByTestId("server-detail-no-config")).toHaveTextContent("mcp-runtime server status");
-    expect(screen.getByTestId("server-detail-no-config")).toHaveTextContent("Ready");
   });
 
   it("states the gateway prerequisite and the Claude Desktop config location", async () => {

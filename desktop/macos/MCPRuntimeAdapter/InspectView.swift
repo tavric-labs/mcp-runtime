@@ -18,7 +18,7 @@ struct InspectView: View {
                 detail("Server", profile.server)
                 detail("State", AdapterState.label(profile.authState))
                 detail("OAuth", profile.oauthRequired.map { $0 ? "Required in your MCP client" : "Not required by server configuration" } ?? "Unknown; reconnect to refresh server metadata")
-                detail("Local URL (use in your MCP client)", profile.localUrl)
+                detail("Local URL", profile.localUrl)
                 detail("Platform MCP", profile.runtimeUrl)
                 detail("Platform API", profile.platformUrl)
                 detail("Namespace", profile.namespace)

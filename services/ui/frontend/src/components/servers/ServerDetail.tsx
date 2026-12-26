@@ -361,7 +361,7 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
       ) : (
         <p className="section-note" data-testid="server-detail-no-config">
           The runtime did not resolve a public connect endpoint for this server, so there is no client
-          config to copy. Check that the server is Ready and has a public host, then run{" "}
+          config to copy. Run{" "}
           <code>mcp-runtime server status {server.name} --namespace {server.namespace}</code>.
         </p>
       )}
