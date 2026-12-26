@@ -73,8 +73,8 @@ func TestReconcileCreatesResources(t *testing.T) {
 		s.Spec.Port = 80
 		s.Spec.ServicePort = 80
 		s.Spec.Replicas = &replicas
-		s.Spec.IngressHost = "test.example.com"
-		s.Spec.IngressPath = "/test"
+		s.Spec.IngressHost = ns + ".example.com"
+		s.Spec.IngressPath = "/" + ns + "/test"
 		s.Spec.IngressClass = "nginx"
 	})
 	if err := c.Create(context.Background(), mcpServer); err != nil {
@@ -105,8 +105,8 @@ func TestReconcileHandlesDeletion(t *testing.T) {
 		s.Spec.Port = 80
 		s.Spec.ServicePort = 80
 		s.Spec.Replicas = &replicas
-		s.Spec.IngressHost = "delete.example.com"
-		s.Spec.IngressPath = "/delete"
+		s.Spec.IngressHost = ns + ".example.com"
+		s.Spec.IngressPath = "/" + ns + "/delete"
 		s.Spec.IngressClass = "nginx"
 	})
 	if err := c.Create(ctx, mcpServer); err != nil {
@@ -133,8 +133,8 @@ func TestReconcileUsesDefaultsWithoutPersistingSpec(t *testing.T) {
 	ctx := context.Background()
 
 	mcpServer := harness.MCPServer(ns, "defaults-test", func(s *mcpv1alpha1.MCPServer) {
-		s.Spec.IngressHost = "defaults.example.com"
-		s.Spec.IngressPath = "/defaults-test/mcp"
+		s.Spec.IngressHost = ns + ".example.com"
+		s.Spec.IngressPath = "/" + ns + "/defaults-test/mcp"
 	})
 	if err := c.Create(ctx, mcpServer); err != nil {
 		t.Fatalf("failed to create MCPServer: %v", err)

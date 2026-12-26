@@ -9,14 +9,17 @@ import (
 // ServerOption mutates an MCPServer fixture.
 type ServerOption func(*mcpv1alpha1.MCPServer)
 
-// MCPServer builds a minimal valid MCPServer in ns.
+// MCPServer builds a minimal valid MCPServer in ns. The ingress host and path
+// include the namespace: envtest never finishes deleting namespaces, so routes
+// must be unique across tests and -count iterations or the operator reports a
+// public route conflict.
 func MCPServer(ns, name string, opts ...ServerOption) *mcpv1alpha1.MCPServer {
 	s := &mcpv1alpha1.MCPServer{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
 		Spec: mcpv1alpha1.MCPServerSpec{
 			Image:       "nginx",
-			IngressHost: name + ".example.com",
-			IngressPath: "/" + name + "/mcp",
+			IngressHost: ns + ".example.com",
+			IngressPath: "/" + ns + "/" + name + "/mcp",
 		},
 	}
 	for _, o := range opts {
