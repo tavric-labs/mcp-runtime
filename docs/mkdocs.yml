@@ -100,6 +100,7 @@ nav:
       - Core Concepts: core-concepts.md
       - Identity and Authorization: identity-and-authorization.md
       - SPIFFE Agent Identity: spiffe-agent-identity.md
+      - Scoped Credential Broker: credential-broker.md
       - Architecture: architecture.md
   - CLI and API Reference:
       - Overview: reference-overview.md
@@ -118,6 +119,7 @@ nav:
       - Verification:
           - MCP Runtime Tests: contributor/runtime-mcp-testing.md
           - Staging End-to-End Tests: contributor/staging-e2e.md
+          - Gateway Session Sync: contributor/gateway-session-sync.md
           - Bundled MCP Auth Pin: contributor/mcp-auth-pin.md
           - Release Gate: contributor/release-gate.md
           - Gateway Session Sync: contributor/gateway-session-sync.md
@@ -134,6 +136,7 @@ nav:
           - CLI Entrypoint: internals/cli-entrypoint.md
           - CLI Implementation: internals/cli.md
           - Operator: internals/operator.md
+          - MCPServer Port Transitions: internals/operator-port-transitions.md
           - Component Inventory: internals/component-inventory.md
           - MCPServer Port Transitions: internals/operator-port-transitions.md
       - Security and Lifecycle:

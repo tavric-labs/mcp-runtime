@@ -58,6 +58,7 @@
 - Concepts: https://docs.mcpruntime.org/core-concepts/ — MCPServer, grants, sessions, trust levels, tool effects, the gateway, and the adapter.
 - Identity and authorization: https://docs.mcpruntime.org/identity-and-authorization/ — Platform principals, managed agents, grants, sessions, gateway decisions, and Kubernetes workload identity.
 - SPIFFE agent identity: https://docs.mcpruntime.org/spiffe-agent-identity/ — How session-bound SPIFFE certificates are issued, validated with go-spiffe and checked at the gateway.
+- Scoped credential broker: https://docs.mcpruntime.org/credential-broker/ — Bind approved upstream credentials to a server, tools, human, agent and team without returning values to the caller.
 - Architecture: https://docs.mcpruntime.org/architecture/ — Control, runtime, policy, and observability planes.
 
 ## CLI and API reference
@@ -78,6 +79,7 @@
 - Runtime MCP testing: https://docs.mcpruntime.org/contributor/runtime-mcp-testing/ — Test deployment, catalog, and gateway behavior locally.
 - Production audit fixture: https://docs.mcpruntime.org/prod-audit/ — Use the dedicated bounded MCP fixture and shared development auditor for hosted acceptance.
 - Staging E2E: https://docs.mcpruntime.org/contributor/staging-e2e/ — Run and inspect the disposable VM test suite.
+- Gateway session sync: https://docs.mcpruntime.org/contributor/gateway-session-sync/ — Platform-owned session persistence, gateway sync, revocation and database-restore contract.
 - Bundled MCP Auth pin: https://docs.mcpruntime.org/contributor/mcp-auth-pin/ — Where the default MCP Auth image is pinned and how Dependabot bumps it.
 - Release gate: https://docs.mcpruntime.org/contributor/release-gate/ — Required release combinations, completion criteria and exact-commit publication checks.
 - Gateway session sync: https://docs.mcpruntime.org/contributor/gateway-session-sync/ — Session persistence, the dedicated sync port, workload identity, revocation and database restore.
