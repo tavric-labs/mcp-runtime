@@ -876,18 +876,12 @@ adapter_call_add_for() {
     return 1
   fi
 
-  sleep 10
-
   local status deadline wait_reason last_wait_log
   wait_reason=""
   last_wait_log=0
-  status="$(
-    curl -sS -o "$notify_body" -w '%{http_code}' \
-      -H "content-type: application/json" \
-      -H "Mcp-Session-Id: ${mcp_session_id}" \
-      --data '{"jsonrpc":"2.0","method":"notifications/initialized","params":{}}' \
-      "$adapter_url"
-  )"
+  # Condition wait (was sleep 10): retry until the adapter accepts the
+  # notification; a final non-2xx still takes the failure path below.
+  status="$(mcpruntime_adapter_wait_initialized_accepted "$adapter_url" "$mcp_session_id" "$notify_body" 30)" || true
   if [[ "$status" != "200" && "$status" != "202" && "$status" != "204" ]]; then
     echo "notifications/initialized returned HTTP ${status} for profile ${profile}" >&2
     cat "$notify_body" >&2
@@ -1072,6 +1066,9 @@ verify_events
 
 echo "=== verify: ${TECHCORP_SLUG} adapter call to ${ACME_SLUG}/${ACME_SERVER} ==="
 precreate_adapter_session "$TECHCORP_PROFILE" "$TECHCORP_AGENT_ID"
+# Retained fixed settle delay: the platform API has no read endpoint for adapter
+# session readiness, so there is no condition to wait on here (adapter_call_add_for
+# then bounds the real propagation with its own initialize and tools/call waits).
 sleep 10
 TECHCORP_ADAPTER_LISTEN="${TECHCORP_ADAPTER_LISTEN:-127.0.0.1:8300}"
 adapter_call_add_for "$TECHCORP_PROFILE" "$TECHCORP_ADAPTER_LISTEN" \

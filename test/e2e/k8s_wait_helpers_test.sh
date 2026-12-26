@@ -176,4 +176,37 @@ if wait_for_named_server_ready demo ns 60 2>/dev/null; then fail "never-ready se
 ((VCLOCK_MS >= 120000 && VCLOCK_MS <= 121000)) || fail "readiness deadline changed: virtual ${VCLOCK_MS}ms, want 120s (60 tries x 2s)"
 [[ "$(sort -u "${TMP}/sleeps")" == 1.000 ]] || fail "readiness polled at a non-1s interval"
 
+# 8. multitenancy `sleep 10` after the adapter initialize: replaced by retrying
+# notifications/initialized until it is accepted (200/202/204). It must not
+# return before acceptance, must not stop retrying before 10s of virtual time,
+# and must report the last status when the deadline passes.
+# shellcheck source=../../hack/lib/adapter-readiness.sh
+source "${SCRIPT_DIR}/../../hack/lib/adapter-readiness.sh"
+cat >"${TMP}/bin/curl" <<'SH'
+#!/usr/bin/env bash
+echo "curl" >>"${FAKE_LOG}"
+n="$(grep -c '^curl$' "${FAKE_LOG}")"
+IFS=, read -r -a seq <<<"${FAKE_NOTIFY_STATUSES}"
+idx=$((n - 1)); ((idx < ${#seq[@]})) || idx=$((${#seq[@]} - 1))
+printf '%s' "${seq[idx]}"
+SH
+chmod +x "${TMP}/bin/curl"
+reset; VCLOCK_MS=0; : >"${TMP}/sleeps"
+status="$(FAKE_NOTIFY_STATUSES=503,404,202 mcpruntime_adapter_wait_initialized_accepted http://x sess "${TMP}/notify.body" 30 2>/dev/null)" || fail "accepted notification reported as failure"
+[[ "${status}" == 202 ]] || fail "wrong status returned: ${status}"
+[[ "$(grep -c '^curl$' "${FAKE_LOG}")" == 3 ]] || fail "notification wait returned before acceptance (calls: $(grep -c '^curl$' "${FAKE_LOG}"))"
+reset; VCLOCK_MS=0; : >"${TMP}/sleeps"
+status="$(FAKE_NOTIFY_STATUSES=200 mcpruntime_adapter_wait_initialized_accepted http://x sess "${TMP}/notify.body" 30 2>/dev/null)" || fail "first-try acceptance failed"
+[[ "${status}" == 200 && ! -s "${TMP}/sleeps" ]] || fail "an immediately accepted notification must not sleep"
+reset; VCLOCK_MS=0; : >"${TMP}/sleeps"
+# Never accepted: fails with the last status, but only after at least the old 10s.
+# The poll runs in the current shell (no command substitution) so VCLOCK_MS persists.
+if FAKE_NOTIFY_STATUSES=503 mcpruntime_adapter_wait_initialized_accepted http://x sess "${TMP}/notify.body" 30 >"${TMP}/status.out" 2>/dev/null; then fail "never-accepted notification passed"; fi
+[[ "$(cat "${TMP}/status.out")" == 503 ]] || fail "last status not reported"
+((VCLOCK_MS >= 10000)) || fail "gave up after ${VCLOCK_MS}ms, less than the replaced sleep 10"
+((VCLOCK_MS >= 30000 && VCLOCK_MS <= 31000)) || fail "notification deadline is not the requested 30s: ${VCLOCK_MS}ms"
+# A non-2xx that the old single call treated as fatal still ends in a failing status.
+reset; VCLOCK_MS=0
+if FAKE_NOTIFY_STATUSES=401 mcpruntime_adapter_wait_initialized_accepted http://x sess "${TMP}/notify.body" 12 >/dev/null 2>&1; then fail "401 forever passed"; fi
+
 echo "[pass] kubernetes state wait helpers"
