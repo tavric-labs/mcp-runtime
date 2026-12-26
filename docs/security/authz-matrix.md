@@ -1,5 +1,11 @@
 # API authn/authz matrix
 
+**Audience:** security reviewers, maintainers changing routes or roles, and
+operators running the drift check. **Prerequisites:** familiarity with the
+platform roles below. For the live check, a disposable Kind cluster (see
+[Open follow-ups](#open-follow-ups)). Read [Roles](#roles) and the expected
+codes first, then the endpoint tables, then [Drift check](#drift-check).
+
 This is the **source of truth** for which roles can call which endpoint on
 `mcp-platform-api`, `mcp-runtime-api`, and `mcp-analytics-api`. The `security-audit` skill mode `platform` (see
 `.codex/skills/security-audit/references/platform.md`) compares the live
@@ -33,8 +39,8 @@ user-owned credential or activity operations even when its role is admin.
 `admin-role` is enforced by `passport.Authenticator.RequireRole` wraps in
 each split service's `routes.go`. `user-cookie` and `user-key` distinguish which
 calls require browser identity vs accept a bearer-style key.
-When `ADMIN_API_KEYS` is unset, static `API_KEYS` authenticate as `user`
-unless the explicit legacy dev/test fallback is enabled.
+A static `API_KEYS` entry authenticates as `user`; it is `admin` only when the
+same key is also listed in `ADMIN_API_KEYS` (`pkg/passport/middleware.go`).
 
 Expected codes:
 
@@ -48,7 +54,7 @@ Expected codes:
 
 | Path                | Methods | anon | user-cookie | user-key | admin-key | ingest-key | Notes |
 |---------------------|---------|------|-------------|----------|-----------|------------|-------|
-| `/health`           | GET     | 200  | 200         | 200      | 200       | 200        | Returns 503 when `runtimeInit != ""`. |
+| `/health`           | GET     | 200  | 200         | 200      | 200       | 200        | On `mcp-runtime-api`, returns 503 when runtime initialization failed. |
 | `/api/v1/auth/login`   | POST    | 200  | 200         | 200      | 200       | 200        | Local password login when `PLATFORM_DEV_*` enabled. |
 | `/api/v1/auth/oidc`    | POST    | 200  | 200         | 200      | 200       | 200        | OIDC code exchange. |
 | `/api/v1/auth/signup`  | POST    | 200  | 200         | 200      | 200       | 200        | Disabled in prod when configured; verify before deploy. |
@@ -63,7 +69,7 @@ Expected codes:
 |-------------------------------------------------------|---------------|------|-------------|----------|-----------|------------|-------|
 | `/api/v1/auth/me`                                        | GET           | 401  | 200         | 200      | 200       | 401/403    | Returns identity claims; ingest-only keys are not API auth identities. |
 | `/api/v1/user/registry-credentials`                      | GET, POST     | 401  | 200         | 200      | 401       | 401/403    | Ingest-only key must NOT manage user creds. Verify rejection. |
-| `/api/v1/user/registry-credentials/{id}`                 | DELETE        | 401  | 200         | 200      | 401       | 401/403    | Revoke an owned credential. Legacy POST uses `{id}/revoke`. |
+| `/api/v1/user/registry-credentials/{id}`                 | DELETE        | 401  | 200         | 200      | 401       | 401/403    | Revoke an owned credential. |
 | `/api/v1/user/activity/image-publish`                    | POST          | 401  | 202         | 202      | 401       | 401/403    | Record an image publication for the authenticated user. |
 | `/api/v1/user/api-keys`                                  | GET, POST     | 401  | 200         | 200      | 401       | 401/403    | Lifecycle for user-owned keys. |
 | `/api/v1/user/api-keys/{id}`                             | DELETE        | 401  | 200         | 200      | 401       | 401/403    | |
@@ -122,6 +128,17 @@ Expected codes:
 | `/api/v1/runtime/components`         | GET           | 401  | 403                     | 403      | 200       | 403        | Cluster component/workload health and errors. |
 | `/api/v1/runtime/actions/restart`    | POST          | 401  | 403                     | 403      | 200       | 403        | Cluster-affecting. |
 
+## Routes not yet in this table
+
+These routes exist in the per-service `routes.go` files but have no row yet;
+add rows and verify the expected status before relying on this page for them:
+`/api/v1/user/analytics/usage`, `/api/v1/registry/*`,
+`/api/v1/runtime/workspace/*`, `/api/v1/runtime/tools`,
+`/api/v1/runtime/adapter/*`, `/api/v1/runtime/registry/push`,
+`/api/v1/runtime/observability/grafana/`, `/api/v1/admin/overview/*` and
+`/api/v1/runtime/servers/{...}` sub-paths. `/internal/*` routes are not part of
+the public `/api/v1/*` surface.
+
 ## Method gating
 
 `http.NewServeMux` does not enforce HTTP methods; the handler does. For each
@@ -143,16 +160,19 @@ service load that file via `pkg/authzmatrix`. Expand the JSON toward full table
 parity over time. Each row object looks like:
 
 ```json
-{ "path": "/api/v1/events", "method": "GET", "role": "ingest", "expect": 403 }
+{ "path": "/api/v1/events", "method": "GET", "role": "ingest-key", "expect": 403 }
 ```
 
-Keep the JSON and the markdown in sync; the markdown is canonical for
+Rows may also use JWT roles (for example `platform-jwt`) and
+`expect_authenticated` (see `docs/security/authz-matrix.json`). Keep the JSON and the markdown in sync; the markdown is canonical for
 review, the JSON is canonical for the harness.
 
 ## Open follow-ups
 
 - Expand `docs/security/authz-matrix.json` toward full parity with the markdown
-  table; run `bash hack/qa/validate-authz-matrix.sh` against Kind for drift. Set an
+  table; run `bash hack/qa/validate-authz-matrix.sh` against Kind for drift (the script
+  reads the admin and ingest keys with `kubectl`, so only point it at a Kind
+  cluster). Set an
   explicit `KUBECONFIG`, loopback `AUTHZ_PLATFORM_URL`, `AUTHZ_RUNTIME_URL`,
   `AUTHZ_ANALYTICS_URL`, and a real non-admin `AUTHZ_USER_KEY`. Start/stop your
   own service port-forwards; the harness never creates or kills them. Rows with

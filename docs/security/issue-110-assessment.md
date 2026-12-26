@@ -1,5 +1,9 @@
 # In-cluster communication audit (issue #110): current-source assessment
 
+**Audience:** security reviewers and maintainers. **Prerequisites:** none; the
+item IDs (C, H, M, L) refer to the historical audit. Read the live-proof
+section first, then the item map, then the two deliberate contracts.
+
 This maps each item of the historical in-cluster communication audit to the
 current source. The original audit was static and sanitized; file and line
 references in it are obsolete. This page records what each item was, whether it
