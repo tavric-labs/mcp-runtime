@@ -566,7 +566,7 @@ ssh devbox1 'docker ps --filter name=demo-keycloak; docker logs demo-keycloak --
 ```
 
 For the `mcpruntime.org` demo, use the tracked
-[`connector file`](https://github.com/mcp-runtime/mcp-runtime/blob/main/config/deployments/mcpruntime-org-keycloak-connectors.json)
+[`connector file`](https://github.com/tavric-labs/mcp-runtime/blob/main/config/deployments/mcpruntime-org-keycloak-connectors.json)
 and set `MCP_SETUP_MCP_AUTH_CONNECTORS_FILE=config/deployments/mcpruntime-org-keycloak-connectors.json`
 in the private deployment env file. It references the Keycloak issuer and client
 but never stores the client secret. The relevant fields are:
@@ -609,12 +609,11 @@ its credential Secret or other platform configuration:
 The command updates the ConfigMap only. MCP Auth reads the connectors file when it
 starts, so roll the Deployment (`kubectl -n mcp-platform rollout restart
 deployment/mcp-auth-server`, with an explicit `--context`) for the change to take
-effect. Entries named
-`gateway-login-*` stay in place when the file does not mention them, so
-refreshing the identity connector does not remove a credential gateway's
-resource login. Connector configuration
-selects the identity provider; MCP scope policy belongs in each server's
-`auth.scopes`, which the operator passes to MCP Auth per resource.
+effect. Entries named `gateway-login-*` stay in place when the file does not
+mention them, so refreshing the identity connector does not remove a credential
+gateway's resource login. Connector configuration selects the identity provider;
+MCP scope policy belongs in each server's `auth.scopes`, which the operator
+passes to MCP Auth per resource.
 
 Deploy the optional bundled server through normal setup:
 
@@ -662,8 +661,14 @@ backup scripts do not include Keycloak realm data or Caddy state; see
 [Identity provider](#identity-provider) for that boundary. Before reinstalling
 an existing platform, review the backup coverage and recovery steps below.
 
+Prerequisites for every `hack/deploy/reference/` helper below: a private
+deployment env file (default `config/deployments/mcpruntime-org.env`, copied from
+`config/deployments/mcpruntime-org.env.example`) that sets `MCP_KUBE_CONTEXT`
+and `MCP_EXPECTED_CLUSTER_UID`. A `--full` backup also needs
+`MCP_PRODUCTION_SSH_HOST` and non-interactive SSH access to that host.
+
 Preview-specific deployment notes are maintained in
-[`hack/deploy/reference/`](https://github.com/mcp-runtime/mcp-runtime/tree/main/hack/deploy/reference).
+[`hack/deploy/reference/`](https://github.com/tavric-labs/mcp-runtime/tree/main/hack/deploy/reference).
 
 ### Production backups
 
@@ -675,7 +680,8 @@ copy live volume contents because setup does not delete claims or their data:
 hack/deploy/reference/backup.sh --setup
 ```
 
-The command requires the isolated `prod-mcp-runtime` context. It creates a
+The command requires the isolated production context named by
+`MCP_KUBE_CONTEXT` (`prod-mcp-runtime` in the example profile). It creates a
 timestamped snapshot under
 `~/.mcpruntime/backups/mcpruntime-org/` and updates `latest` only after all
 parts validate. The snapshot directory is mode `0700`; files containing
@@ -706,7 +712,7 @@ For destructive cleanup or full node recovery, create a full backup:
 hack/deploy/reference/backup.sh --full --online-copy
 ```
 
-The full snapshot also requires the configured SSH host and captures K3s
+The full snapshot also requires the SSH host in `MCP_PRODUCTION_SSH_HOST` and captures K3s
 control-plane state and local-path volume files without stopping workloads.
 
 A full snapshot includes namespaced and cluster-scoped Kubernetes objects,
@@ -718,7 +724,7 @@ observability, and registry data. It also contains the TLS and platform
 config/Secret files used by the existing setup restore path, plus a SHA-256
 manifest.
 
-The demo Keycloak database and Caddy certificate now live on `devbox1`, so
+The demo Keycloak database and Caddy certificate live on `devbox1`, so
 this K3s backup does not cover them. Stop `demo-keycloak` for a consistent
 backup of `/opt/keycloak/data`; back up the Caddy config and `/opt/workspace/caddy_data`
 on that VM separately.
@@ -753,6 +759,8 @@ TLS/config/bootstrap material, not the full node or PVC data.
 |----------|---------|---------|
 | `MCP_TLS_BACKUP_DIR` | `~/.mcpruntime/backups/mcpruntime-org` | Root directory for timestamped setup or full snapshots. |
 | `MCP_EXPECTED_CLUSTER_UID` | required | Actual `kube-system` namespace UID; all reference helpers verify it. |
+| `MCP_KUBE_CONTEXT` | required | Explicit production kubectl context the helpers target. |
+| `MCP_PRODUCTION_SSH_HOST` | required for `--full` | Host the full backup reaches over SSH as `root`; its `kube-system` UID must match `MCP_EXPECTED_CLUSTER_UID`. |
 | `MCP_DEPLOY_ENV` | `config/deployments/mcpruntime-org.env` | Env file path for all hack scripts. |
 
 The `reset.sh` snapshot covers TLS, cert-manager, OIDC, and bootstrap secrets.
@@ -809,7 +817,7 @@ control plane to trigger full reconciliation from
 `/var/lib/rancher/k3s/server/manifests/`:
 
 ```bash
-ssh root@103.181.176.28 "systemctl restart k3s"
+ssh root@<k3s-control-plane-host> "systemctl restart k3s"
 # Wait for CoreDNS, Traefik, and svclb pods to come up
 kubectl wait pod -n kube-system \
   -l app.kubernetes.io/name=traefik \
@@ -819,7 +827,7 @@ kubectl wait pod -n kube-system \
 Verify port 80 is reachable before running setup with TLS:
 
 ```bash
-curl -sm5 http://registry.mcpruntime.org/ && echo "port 80 OK"
+curl -sm5 http://registry.<domain>/ && echo "port 80 OK"
 # Expected: "404 page not found" from Traefik
 ```
 
@@ -852,7 +860,7 @@ prints a dry-run plan, builds and rolls changed Runtime images, and leaves
 Secrets and PVCs in place. It leaves MCP Auth on its current image unless an
 operator passes `mcp_auth_version` for a manual Auth upgrade. The workflow uses
 GitHub's `production` environment and
-updates the README's live-version badge only after platform health and a
+updates the README's live-version badge only after platform health and
 the persistent `prod-audit` fixture pass their post-deploy checks. Publishing a
 release never triggers the production deploy automatically.
 
@@ -1023,7 +1031,7 @@ passwords, or MCP tool payloads merely to improve debugging.
 For each concrete maintainability or debuggability gap, search existing
 repository issues before creating a ticket. Include redacted evidence,
 affected components, scope, and acceptance checks; attach the new or existing
-issue to [Maintainability and Debuggability Improvement](https://github.com/orgs/mcp-runtime/projects/1).
+issue to [Maintainability and Debuggability Improvement](https://github.com/orgs/tavric-labs/projects/1).
 
 For a Grafana 401, distinguish the platform admin gate from Grafana's login.
 A configured `GF_SECURITY_ADMIN_PASSWORD` matching the saved Secret does
@@ -1109,11 +1117,15 @@ done
 
 ### Let's Encrypt rate limit hit
 
-Restore the backed-up TLS secrets (Step 0). Do not re-request certs:
+Restore the backed-up TLS secrets from a snapshot taken in
+[Step 0](#step-0-back-up-platform-runtime-state-before-any-wipe) or by
+`backup.sh --setup`; do not re-request certs. The snapshot holds
+`registry-tls.yaml` and `mcp-platform-tls.yaml`, and `restore.sh` reapplies them
+with the other selected configuration:
 
 ```bash
-kubectl apply -f /tmp/registry-tls-backup.yaml
-kubectl apply -f /tmp/platform-tls-backup.yaml
+hack/deploy/reference/restore.sh --snapshot /protected/recovery/snapshot --dry-run
+hack/deploy/reference/restore.sh --snapshot /protected/recovery/snapshot --yes
 ```
 
 Check current usage at <https://crt.sh/?q=mcpruntime.org>.
