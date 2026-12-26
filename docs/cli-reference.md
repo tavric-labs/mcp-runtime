@@ -1,5 +1,17 @@
 # CLI reference
 
+**Audience:** developers and operators who use the `mcp-runtime` CLI. Read
+[Quick reference](#quick-reference) to find a command, then the section for it.
+Read the [end-to-end example](#end-to-end-example) first for the whole flow
+from sign-in to an allowed and a denied tool call. For a guided first
+deployment, see [Publish an MCP server](publish-mcp-server.md).
+
+**Prerequisites:** the `mcp-runtime` CLI on your PATH (source builds use
+`./bin/mcp-runtime`) and the URL of a running platform. Commands for users and
+team owners need only a platform login (`auth login`). **[Admin]** and
+**[Operator]** commands also need cluster access through your kubeconfig. The
+`server build image` step needs Docker.
+
 Examples on this page use the example servers in the repository.
 Access and adapter examples show a sample managed agent ID
 (`agt_01arz3ndektsv4rrffq69g5fav`). For live commands, replace it with an
@@ -73,8 +85,9 @@ Call `echo` (granted) and `upper` (not granted) from the MCP client. With
 the decisions and the traffic:
 
 ```bash
-# Find the adapter's session. Pass its name as --session and its human (and
-# team, if set) as --human and --team; the session's subject must match
+# Find the adapter's session. Pass its ID as --session and its human (and
+# team ID, not the slug, if set) as --human and --team; the session's subject
+# must match
 mcp-runtime access session list --namespace mcp-team-acme
 mcp-runtime access explain --server workspace-demo --namespace mcp-team-acme \
   --human <user-id> --agent agt_01arz3ndektsv4rrffq69g5fav \
@@ -141,6 +154,8 @@ mcp-runtime auth login \
   --api-url https://platform.example.com \
   --email alice@acme.com \
   --profile alice
+# Omit --password to be asked with hidden input; the flag value is visible in
+# shell history and the process list
 
 # Switch the active profile
 mcp-runtime auth use alice
@@ -199,8 +214,7 @@ mcp-runtime auth login \
   --api-url https://platform.example.com \
   --token-stdin < token.txt
 
-# Email + password
-# you are asked for the password (hidden input)
+# Email + password (omit --password to be asked with hidden input)
 mcp-runtime auth login \
   --api-url https://platform.example.com \
   --email alice@acme.com \
@@ -233,14 +247,18 @@ See [MCP authorization](mcp-oauth.md) for the full provider flow.
 **[User]** (saved platform login required)
 
 ```bash
-mcp-runtime status                                         # quick platform API check
-mcp-runtime registry status                               # registry pod + endpoint
-KUBECONFIG=~/.kube/config mcp-runtime ops status     # platform stack
+mcp-runtime status    # quick platform API check
 ```
+
+For cluster-side checks, an operator with admin cluster access can run
+`mcp-runtime registry status` (registry pod and endpoint) and
+`mcp-runtime ops status` (bundled platform workloads). Both use the current
+kube context.
 
 `status` checks whether the platform API is reachable and accepts your saved
 login, with a five-second timeout. It prints the platform URL and `READY`,
-`NOT READY`, `LOGIN REQUIRED`, or `NOT CONFIGURED`; a failed check exits nonzero.
+`NOT READY`, `LOGIN REQUIRED`, or `NOT CONFIGURED`. The result line goes to
+stdout and the cause to stderr; any result other than `READY` exits with status 1.
 `READY` means the authenticated API request succeeded. Use `server list` for
 servers and `cluster status` or `ops status` for cluster and workload health.
 The command does not query Kubernetes or list servers.
@@ -268,6 +286,21 @@ and `cluster status`, print human text only; do not parse them.
 stdout (as JSON with `--json`), then `Error: policy denied: ...` is printed on
 stderr and the exit code is `1`. An actual failure, such as a bad policy file or
 an unreachable platform, prints only the `Error:` line and no decision.
+
+## catalog
+
+**[User]** platform API only
+
+```bash
+mcp-runtime catalog tools
+mcp-runtime catalog tools --query invoice --risk high
+mcp-runtime catalog tools --namespace mcp-team-acme --side-effect write
+mcp-runtime catalog tool refund_invoice --server payments --output json
+```
+
+The catalog is read-only. It shows tools from visible servers with trust,
+side effect, computed or declared risk, drift (`declared`, `ungoverned`,
+`missing`), and copyable connect config.
 
 ## server
 
@@ -367,7 +400,7 @@ mcp-runtime server build image workspace-demo --tag v1
 
 The command prints the exact image ref and the matching push command:
 
-```
+```text
 Built image registry.example.com/acme/workspace-demo:v1
 Push it with: mcp-runtime server push --image registry.example.com/acme/workspace-demo:v1 --scope tenant
 ```
@@ -379,6 +412,7 @@ profile (the registry host saved at login), then `MCP_REGISTRY_INGRESS_HOST`,
 Builds target `linux/amd64` by default, including on Apple Silicon. Use
 `--platform` (or `MCP_DOCKER_PLATFORM`) for another architecture. Without
 `--tag`, the tag is the git SHA or `latest`.
+
 For a user in multiple teams, select the team repository when initializing
 the server:
 
@@ -386,6 +420,7 @@ the server:
 mcp-runtime server init workspace-demo --scope tenant \
   --image registry.example.com/acme/workspace-demo
 ```
+
 The build keeps that repository, prints it before Docker runs, and rejects an
 unscoped tenant repository when the team choice is ambiguous. Use the printed
 image ref for `server push` and `server deploy` in the same team.
@@ -515,21 +550,6 @@ mcp-runtime server generate --metadata-dir .mcp --output manifests/
 formatted (`text`, `json` or `yaml`; default `text`). They are independent:
 `--client vscode` selects the client, `--output yaml` selects the encoding.
 
-## catalog
-
-**[User]** platform API only
-
-```bash
-mcp-runtime catalog tools
-mcp-runtime catalog tools --query invoice --risk high
-mcp-runtime catalog tools --namespace mcp-team-acme --side-effect write
-mcp-runtime catalog tool refund_invoice --server payments --output json
-```
-
-The catalog is read-only. It shows tools from visible servers with trust,
-side effect, computed or declared risk, drift (`declared`, `ungoverned`,
-`missing`), and copyable connect config.
-
 ### Server status, logs and metrics [User]
 
 Use your platform login to inspect a single server and its authorized telemetry:
@@ -583,8 +603,8 @@ Deploy the bounded-log API before using the new CLI log options. The CLI rejects
 a response missing the resolved window/limit contract rather than printing data
 from an older server that silently ignored the requested options.
 
-`server metrics` uses the platform API's gateway metric summary and authorized
-links. It displays the actual measurement window and units; missing samples
+`server metrics` uses the platform API's gateway metric summary (the last hour)
+and authorized links. It displays the actual measurement window and units; missing samples
 remain unavailable. Use `--output json` for scripts or `--links-only` when only
 dashboard/query links are needed. These commands do not provide Kubernetes
 CPU/memory metrics. Metrics and Grafana links require a gateway-enabled server;
