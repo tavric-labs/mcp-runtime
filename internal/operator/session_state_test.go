@@ -39,13 +39,21 @@ func TestPolicyUsesPlatformSessionsWithoutSessionCRD(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if old != updated || before.Revision != after.Revision || len(after.Sessions) != 0 {
-		t.Fatal("session change altered the rendered policy")
+	if old != updated {
+		t.Error("re-rendering ConfigMap data after a session change altered the rendered policy bytes")
+	}
+	if before.Revision != after.Revision {
+		t.Errorf("policy revision changed from %q to %q after a session change", before.Revision, after.Revision)
+	}
+	if len(after.Sessions) != 0 {
+		t.Errorf("policy embeds %d sessions, want 0", len(after.Sessions))
 	}
 	var payload map[string]any
-	_ = json.Unmarshal([]byte(updated), &payload)
+	if err := json.Unmarshal([]byte(updated), &payload); err != nil {
+		t.Fatalf("rendered policy is not valid JSON: %v", err)
+	}
 	if _, ok := payload["sessions"]; ok {
-		t.Fatal("sessions embedded in policy")
+		t.Error("rendered policy JSON contains a sessions key")
 	}
 }
 
