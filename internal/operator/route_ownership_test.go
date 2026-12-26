@@ -99,3 +99,54 @@ func TestReconcileBundledOAuthResourcesSkipsRouteConflicts(t *testing.T) {
 		t.Fatalf("MCP_AUTH_RESOURCES = %q, want only the route owner's audience", got)
 	}
 }
+
+// TestPublicRouteOwnerTiebreak pins which of two servers claiming the same
+// public route keeps it. The result must not depend on list order, so the same
+// server wins every reconcile and tokens never cross namespaces.
+func TestPublicRouteOwnerTiebreak(t *testing.T) {
+	t0 := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name   string
+		a, b   mcpv1alpha1.MCPServer
+		winner string // namespace/name expected to keep the route
+	}{
+		{
+			name:   "equal timestamp lower namespace wins",
+			a:      routedServer("team-b", "foo", "foo", "", t0),
+			b:      routedServer("team-a", "zzz", "foo", "", t0),
+			winner: "team-a/zzz",
+		},
+		{
+			name:   "equal timestamp and namespace lower name wins",
+			a:      routedServer("team-a", "bbb", "foo", "", t0),
+			b:      routedServer("team-a", "aaa", "foo", "", t0),
+			winner: "team-a/aaa",
+		},
+		{
+			name:   "older timestamp wins despite later namespace and name",
+			a:      routedServer("team-z", "zzz", "foo", "", t0),
+			b:      routedServer("team-a", "aaa", "foo", "", t0.Add(time.Second)),
+			winner: "team-z/zzz",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			orderings := [][]mcpv1alpha1.MCPServer{{tc.a, tc.b}, {tc.b, tc.a}}
+			for i, all := range orderings {
+				for _, server := range []mcpv1alpha1.MCPServer{tc.a, tc.b} {
+					key := server.Namespace + "/" + server.Name
+					got := publicRouteOwner(&server, all)
+					if key == tc.winner {
+						if got != nil {
+							t.Fatalf("ordering %d: %s should own the route, got owner %s/%s", i, key, got.Namespace, got.Name)
+						}
+						continue
+					}
+					if got == nil || got.Namespace+"/"+got.Name != tc.winner {
+						t.Fatalf("ordering %d: %s should lose the route to %s, got %v", i, key, tc.winner, got)
+					}
+				}
+			}
+		})
+	}
+}
