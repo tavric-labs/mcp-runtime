@@ -86,7 +86,7 @@ func buildImage(ctx context.Context, logger *zap.Logger, serverName, dockerfile,
 	buildCmd.SetStdout(os.Stdout)
 	buildCmd.SetStderr(os.Stderr)
 
-	if err := buildCmd.Run(); err != nil {
+	if err := maybeCachedBuild(ctx, fullImage, dockerfile, contextDir, platform, buildCmd.Run); err != nil {
 		wrappedErr := core.WrapWithBaseAndContext(
 			core.ErrBuildImageFailed,
 			err,
