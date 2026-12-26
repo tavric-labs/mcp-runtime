@@ -510,3 +510,93 @@ func TestReconcileNonAdapterServerGatesMTLSDeletesOnExistence(t *testing.T) {
 		}
 	})
 }
+
+func TestReconcileMTLSIngressWaitsForCompleteBackendSecrets(t *testing.T) {
+	clientSecret := func(server *mcpv1alpha1.MCPServer, data map[string][]byte) client.Object {
+		return &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: traefikClientCertSecretName(server), Namespace: server.Namespace},
+			Data:       data,
+		}
+	}
+	bundle := func(server *mcpv1alpha1.MCPServer, data map[string][]byte) client.Object {
+		return &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: mtlsTrustBundleSecretName(server), Namespace: server.Namespace},
+			Data:       data,
+		}
+	}
+	goodClient := map[string][]byte{"tls.crt": []byte("crt"), "tls.key": []byte("key")}
+	tests := []struct {
+		name      string
+		objects   func(server *mcpv1alpha1.MCPServer) []client.Object
+		wantRoute bool
+	}{
+		{
+			name: "client secret missing",
+			objects: func(s *mcpv1alpha1.MCPServer) []client.Object {
+				return []client.Object{bundle(s, map[string][]byte{"tls.ca": []byte("ca")})}
+			},
+		},
+		{
+			name: "client secret without tls.crt",
+			objects: func(s *mcpv1alpha1.MCPServer) []client.Object {
+				return []client.Object{clientSecret(s, map[string][]byte{"tls.key": []byte("key")}), bundle(s, map[string][]byte{"tls.ca": []byte("ca")})}
+			},
+		},
+		{
+			name: "client secret without tls.key",
+			objects: func(s *mcpv1alpha1.MCPServer) []client.Object {
+				return []client.Object{clientSecret(s, map[string][]byte{"tls.crt": []byte("crt")}), bundle(s, map[string][]byte{"tls.ca": []byte("ca")})}
+			},
+		},
+		{
+			name:    "trust bundle missing",
+			objects: func(s *mcpv1alpha1.MCPServer) []client.Object { return []client.Object{clientSecret(s, goodClient)} },
+		},
+		{
+			name: "trust bundle has neither tls.ca nor ca.crt",
+			objects: func(s *mcpv1alpha1.MCPServer) []client.Object {
+				return []client.Object{clientSecret(s, goodClient), bundle(s, map[string][]byte{"tls.ca": {}, "other": []byte("x")})}
+			},
+		},
+		{
+			name: "trust bundle has ca.crt only",
+			objects: func(s *mcpv1alpha1.MCPServer) []client.Object {
+				return []client.Object{clientSecret(s, goodClient), bundle(s, map[string][]byte{"ca.crt": []byte("ca")})}
+			},
+			wantRoute: true,
+		},
+		{
+			name: "trust bundle has tls.ca only",
+			objects: func(s *mcpv1alpha1.MCPServer) []client.Object {
+				return []client.Object{clientSecret(s, goodClient), bundle(s, map[string][]byte{"tls.ca": []byte("ca")})}
+			},
+			wantRoute: true,
+		},
+		{
+			name:      "everything present",
+			objects:   func(s *mcpv1alpha1.MCPServer) []client.Object { return mtlsBackendSecretObjects(s) },
+			wantRoute: true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			scheme := traefikScheme(t)
+			server := mtlsServer()
+			c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(append([]client.Object{server}, tc.objects(server)...)...).Build()
+			r := MCPServerReconciler{
+				GatewayProxyImage: "example.com/mcp-gateway:test", Client: c, Scheme: scheme, AdapterCertificatesEnabled: true, AdapterTrustDomain: "example.org", MTLSClusterIssuer: "mcp-runtime-ca"}
+			if err := r.reconcileMTLSIngress(context.Background(), server); err != nil {
+				t.Fatalf("reconcileMTLSIngress: %v", err)
+			}
+			route := &unstructured.Unstructured{}
+			route.SetGroupVersionKind(ingressRouteGVK)
+			err := c.Get(context.Background(), types.NamespacedName{Name: server.Name, Namespace: server.Namespace}, route)
+			if tc.wantRoute && err != nil {
+				t.Fatalf("IngressRoute should be created once backend secrets are usable: %v", err)
+			}
+			if !tc.wantRoute && !apierrors.IsNotFound(err) {
+				t.Fatalf("IngressRoute must not be created before backend secrets are usable, got %v", err)
+			}
+		})
+	}
+}
