@@ -263,9 +263,61 @@ describe("App", () => {
     await user.click(screen.getByTestId("login-submit"));
 
     expect(await screen.findByTestId("login-error")).toHaveTextContent(
-      "That email, password, or API key was not accepted."
+      "That email or password was not accepted."
     );
     expect(screen.getByTestId("login-form")).toBeInTheDocument();
+  });
+
+  it("names the API key when the key sign-in is rejected, and clears it on a tab switch", async () => {
+    const user = userEvent.setup();
+    stubRoutes({
+      "/auth/status": SIGNED_OUT,
+      "/auth/login": { status: 401, body: { error: "unauthorized" } },
+    });
+
+    renderApp();
+    await openAccountSignIn(user);
+    await user.click(screen.getByTestId("signin-mode-api-key"));
+    await user.type(screen.getByTestId("login-api-key"), "bad");
+    await user.click(screen.getByTestId("login-submit"));
+    expect(await screen.findByTestId("login-error")).toHaveTextContent("That API key was not accepted.");
+
+    await user.click(screen.getByTestId("signin-mode-account"));
+    expect(screen.queryByTestId("login-error")).not.toBeInTheDocument();
+  });
+
+  it("distinguishes a gateway failure from a server-side sign-in failure", async () => {
+    const user = userEvent.setup();
+    stubRoutes({
+      "/auth/status": SIGNED_OUT,
+      "/auth/login": { status: 502, body: { error: "bad_gateway" } },
+    });
+
+    renderApp();
+    await openAccountSignIn(user);
+    await user.type(screen.getByTestId("login-email"), "a@example.com");
+    await user.type(screen.getByTestId("login-password"), "x");
+    await user.click(screen.getByTestId("login-submit"));
+
+    expect(await screen.findByTestId("login-error")).toHaveTextContent("Could not reach the platform");
+  });
+
+  it("does not claim the platform was unreachable for a 500", async () => {
+    const user = userEvent.setup();
+    stubRoutes({
+      "/auth/status": SIGNED_OUT,
+      "/auth/login": { status: 500, body: { error: "internal" } },
+    });
+
+    renderApp();
+    await openAccountSignIn(user);
+    await user.type(screen.getByTestId("login-email"), "a@example.com");
+    await user.type(screen.getByTestId("login-password"), "x");
+    await user.click(screen.getByTestId("login-submit"));
+
+    const err = await screen.findByTestId("login-error");
+    expect(err).toHaveTextContent("The platform had a problem signing you in.");
+    expect(err).not.toHaveTextContent("Could not reach");
   });
 
   it("explains that API key sign-in is not enabled instead of asking to retry", async () => {

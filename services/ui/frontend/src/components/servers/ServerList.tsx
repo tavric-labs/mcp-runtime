@@ -81,9 +81,9 @@ export function ServerList({
             "Widen the namespace, status, or search filters to see more servers."
           ) : (
             <>
-              Publish one from the CLI: <code>mcp-runtime server init &lt;name&gt;</code>, then{" "}
-              <code>server validate</code>, <code>server build image</code>, <code>server push</code> and{" "}
-              <code>server deploy</code>. Or pick a namespace that has a server.
+              Publish one from the CLI: <code>mcp-runtime server init &lt;name&gt;</code>, then <code>server validate</code>,{" "}
+              <code>server build image</code>, <code>server push</code> and <code>server deploy</code>.
+              Or pick a namespace that has a server.
             </>
           )
         }
@@ -95,7 +95,7 @@ export function ServerList({
             </Button>
           ) : (
             <a className="quiet-link" href={docsPath()} target="_blank" rel="noreferrer">
-              Publishing guide <Icon name="external" size={11} />
+              Platform docs <Icon name="external" size={11} />
             </a>
           )
         }
@@ -156,9 +156,13 @@ export function ServerList({
                   <div className="server-card-badges">
                     {/* Kubernetes readiness only: it says the replicas are up, not
                         that the MCP endpoint answered. */}
-                    <StatusBadge tone={ready ? "ready" : "attention"}>
-                      {ready ? "Ready" : server.status || "Not ready"}
-                    </StatusBadge>
+                    {ready ? (
+                      <StatusBadge tone="ready">Ready</StatusBadge>
+                    ) : (
+                      <span title={`Kubernetes reports: ${server.status || "Not ready"}. Open View details for events.`}>
+                        <StatusBadge tone="attention">{server.status || "Not ready"}</StatusBadge>
+                      </span>
+                    )}
                     {/* What a client must present to reach this server. */}
                     {auth.label ? (
                       <StatusBadge tone={auth.tone} label={auth.detail}>
@@ -297,6 +301,11 @@ export function ServerList({
                     variant={scoped ? "primary" : "ghost"}
                     size="sm"
                     aria-pressed={scoped}
+                    title={
+                      scoped
+                        ? "Showing only this server's tools in the Tools table. Select again to show all tools."
+                        : "Show only this server's tools in the Tools table."
+                    }
                     data-testid="server-card-select"
                     onClick={() => onScope(scoped ? "" : key)}
                   >

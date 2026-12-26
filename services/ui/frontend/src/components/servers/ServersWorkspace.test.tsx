@@ -169,7 +169,9 @@ describe("ServersWorkspace", () => {
 
     renderWorkspace({ authenticated: true });
 
-    expect(await screen.findByTestId("server-list-empty")).toBeInTheDocument();
+    const empty = await screen.findByTestId("server-list-empty");
+    expect(empty).toHaveTextContent("mcp-runtime server init");
+    expect(within(empty).getByRole("link", { name: /Platform docs/ })).toBeInTheDocument();
     expect(screen.getByTestId("tool-table-empty")).toHaveTextContent(
       "No tools are published in this scope."
     );
@@ -685,7 +687,23 @@ describe("ServersWorkspace connect config, protocol inventory, and observability
     await screen.findByTestId("server-list");
     await user.click(screen.getAllByTestId("server-card-details")[0]);
     expect(screen.queryByTestId("server-detail-install")).not.toBeInTheDocument();
-    expect(screen.getByTestId("server-detail-no-config")).toBeInTheDocument();
+    expect(screen.getByTestId("server-detail-no-config")).toHaveTextContent("mcp-runtime server status");
+    expect(screen.getByTestId("server-detail-no-config")).toHaveTextContent("Ready");
+  });
+
+  it("states the gateway prerequisite and the Claude Desktop config location", async () => {
+    const user = userEvent.setup();
+    stubCatalog({
+      servers: { servers: [{ ...SERVERS.servers[0], gatewayEnabled: true, access_json: { mcpServers: { a: { url: "http://x/mcp" } } } }] },
+    });
+    renderWorkspace({ authenticated: true });
+    await screen.findByTestId("server-list");
+    await user.click(screen.getAllByTestId("server-card-details")[0]);
+
+    expect(screen.getByTestId("server-detail-session-note")).toHaveTextContent(
+      "This server is behind the runtime gateway. The config below is denied unless your client connects through an agent session"
+    );
+    expect(screen.getByTestId("server-detail")).toHaveTextContent("~/Library/Application Support/Claude/claude_desktop_config.json");
   });
 
   it("copies the connect config to the clipboard and offers it only when access_json is present", async () => {
@@ -958,9 +976,11 @@ describe("ServersWorkspace usability cues", () => {
     await user.click(select);
     await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
     expect(select).toHaveTextContent("Show all tools");
+    expect(select).toHaveAttribute("aria-pressed", "true");
 
     await user.click(select);
     expect(select).toHaveTextContent("Show tools");
+    expect(select).toHaveAttribute("aria-pressed", "false");
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
     delete (Element.prototype as Partial<Element>).scrollIntoView;
   });

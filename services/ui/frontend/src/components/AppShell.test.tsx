@@ -68,6 +68,23 @@ describe("AppShell", () => {
     expect(document.title).toBe("Agents · MCP Runtime");
   });
 
+  it("offers sign-in from the sidebar when signed out", async () => {
+    const user = userEvent.setup();
+    const onSignIn = vi.fn();
+    render(shell({ auth: { authenticated: false }, onSignIn }));
+
+    await user.click(screen.getByTestId("sidebar-signin-button"));
+    expect(onSignIn).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows page descriptions as visible text in the compact menu", async () => {
+    const user = userEvent.setup();
+    render(shell({}));
+
+    await user.click(screen.getByTestId("nav-toggle"));
+    expect(screen.getByTestId("mobile-tab-access").querySelector(".nav-item-desc")).not.toBeEmptyDOMElement();
+  });
+
   it("filters pages by description as well as name", async () => {
     const user = userEvent.setup();
     render(shell({}));

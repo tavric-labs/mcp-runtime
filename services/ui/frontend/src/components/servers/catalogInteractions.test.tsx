@@ -172,6 +172,8 @@ describe("catalog search semantics", () => {
     await user.selectOptions(screen.getByTestId("tool-drift-filter"), "missing");
     expect(screen.getAllByTestId("tool-row")).toHaveLength(1);
     expect(screen.getByTestId("tool-table")).toHaveTextContent("refund_invoice");
+    // The chip shows the option label, not the raw filter value.
+    expect(screen.getByTestId("catalog-summary")).toHaveTextContent(/Drift:\s*Missing/);
   });
 
   it("counts tools with drift rather than calling everything healthy", async () => {

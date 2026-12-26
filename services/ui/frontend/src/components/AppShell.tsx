@@ -3,6 +3,7 @@ import { Component, useEffect, useRef, useState, type MouseEvent, type ReactNode
 
 import { visibleWorkspaceTabs, WORKSPACE_TABS, type WorkspaceId } from "./WorkspaceNavigation";
 import { AccountMenu } from "./AccountMenu";
+import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { ErrorState } from "../ui/States";
 import { ADMIN_GROUPS, ADMIN_SECTIONS, adminSection, type AdminSectionId } from "./admin/adminSections";
@@ -130,7 +131,9 @@ export function AppShell({
       <button type="button" className="nav-item" aria-current={item.active ? "page" : undefined}
         title={item.description} data-testid={compact ? (item.id.startsWith("admin-") ? `mobile-${testId}` : `mobile-tab-${item.id}`) : testId}
         onClick={() => { setMenuOpen(false); item.select(); }}>
-        <Icon name={item.icon} size={15} />{item.label}
+        <Icon name={item.icon} size={15} />
+        {compact ? <span className="nav-item-text">{item.label}
+          <small className="nav-item-desc" aria-hidden="true">{item.description}</small></span> : item.label}
       </button>
     </li>;
   }
@@ -164,6 +167,11 @@ export function AppShell({
           </div>)}
           {!filteredGroups.length ? <p className="sidebar-empty" role="status">No matching pages.</p> : null}
         </nav>
+        {!auth.authenticated ? <div className="sidebar-callout" data-testid="sidebar-signin-callout">
+          <p>Sign in to see what your account can access.</p>
+          <Button variant="primary" size="sm" icon="login" block onClick={onSignIn}
+            data-testid="sidebar-signin-button">Sign in</Button>
+        </div> : null}
         <div className="sidebar-footer">
           <a className="sidebar-docs" href={docsPath()} target="_blank"
             rel="noreferrer" aria-label="Documentation (opens in a new tab)" data-testid="docs-link">
