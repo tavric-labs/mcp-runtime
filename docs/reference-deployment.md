@@ -85,6 +85,9 @@ kubectl --kubeconfig "$PROD_KUBECONFIG" --context prod-mcp-runtime get nodes
 
 ## Prerequisites
 
+You need a source checkout of the selected Runtime ref, Go and `make` to build the
+CLI, and the isolated production kubeconfig from the previous section.
+
 ```bash
 # Keep the default kubeconfig on test; use the production file explicitly.
 PROD_KUBECONFIG="$HOME/.kube/prod-mcp-runtime-config"
@@ -132,12 +135,10 @@ default. Override the path with `MCP_DEPLOY_ENV=/path/to/other.env`. See
 
 | Variable | Required | Used by | Purpose |
 |----------|----------|---------|---------|
-| `MCP_IMAGE_PLATFORM` | strongly recommended | setup, rollout | Target OS/arch for platform images (for example `linux/amd64` when nodes are amd64). |
-| `MCP_REGISTRY_ENDPOINT` | yes (`bundled-https`) | setup, rollout (via configmap patch) | Hostname nodes use to **pull** platform and tenant images. With public TLS, set to `registry.<domain>`; **do not** use the registry Service ClusterIP. |
-| `MCP_REGISTRY_INGRESS_HOST` | optional | rollout, CLI build/push | Public registry hostname for `docker push` / `server push`. Defaults from `MCP_PLATFORM_DOMAIN` when unset. |
+| `MCP_IMAGE_PLATFORM` | strongly recommended | setup (`update` takes `--image-platform`) | Target OS/arch for platform images (for example `linux/amd64` when nodes are amd64). |
+| `MCP_REGISTRY_ENDPOINT` | yes (`bundled-https`) | setup | Hostname nodes use to **pull** platform and tenant images. With public TLS, set to `registry.<domain>`; **do not** use the registry Service ClusterIP. |
+| `MCP_REGISTRY_INGRESS_HOST` | optional | setup, CLI build/push | Public registry hostname for `docker push` / `server push`. Defaults from `MCP_PLATFORM_DOMAIN` when unset. |
 | `MCP_REGISTRY_HOST` | do not set | — | Public ingress hostname; derived from `MCP_PLATFORM_DOMAIN`. Do not use as the internal pull URL. |
-| `MCP_REGISTRY_INTERNAL` | optional | rollout | Override registry ClusterIP:port for **build/push** inside rollout script only. Pull path still uses `MCP_REGISTRY_ENDPOINT` in configmap. |
-| `MCP_REGISTRY_PUSH_MODE` | `internal` | rollout | `public` pushes directly to `registry.<domain>` using the workstation's selected Docker daemon. |
 | `MCP_REGISTRY_PUSH_MAX_CONCURRENT` | `4` | runtime API | Maximum simultaneous `server push` uploads spooled to the runtime API pod's 2Gi upload volume (each capped at 512 MiB). Extra pushes get `429`; raise it only together with the `emptyDir` `sizeLimit` in `k8s/08-runtime-api.yaml`. |
 
 MCP Auth updates use a separately reviewed release manifest and
@@ -276,7 +277,11 @@ before a setup rerun or cleanup. First-time installs can proceed below.
 
 ```bash
 cp config/deployments/mcpruntime-org.env.example config/deployments/mcpruntime-org.env
-# add GOOGLE_CLIENT_ID to mcpruntime-org.env when browser sign-in is required
+# add GOOGLE_CLIENT_ID to mcpruntime-org.env when browser sign-in is required.
+# The example profile sets MCP_SETUP_TLS_CLUSTER_ISSUER and
+# MCP_SETUP_SKIP_CERT_MANAGER_INSTALL for reruns; comment both out first, because
+# --acme-email is mutually exclusive with a ClusterIssuer and a first install
+# needs cert-manager.
 
 export MCP_PLATFORM_ADMIN_EMAIL=admin@example.com
 
@@ -365,13 +370,13 @@ Full setup is separate and must be deliberate:
 
 ```bash
 hack/deploy/reference/backup.sh --setup
-./bin/mcp-runtime setup --env-file "$MCP_DEPLOY_ENV" \
+./bin/mcp-runtime setup --env-file config/deployments/mcpruntime-org.env \
   --kubeconfig "$MCP_SETUP_KUBECONFIG" --context "$MCP_KUBE_CONTEXT" \
   --expect-cluster-id "$MCP_EXPECTED_CLUSTER_UID" \
   --strict-prod --with-tls --mtls-cluster-issuer "$MCP_SETUP_MTLS_CLUSTER_ISSUER" \
   --skip-cert-manager-install --registry-mode bundled-https \
   --platform-mode public --ingress none \
-  --with-mcp-auth-server --mcp-auth-server-image "$MCP_AUTH_SERVER_IMAGE"
+  --with-mcp-auth-server --mcp-auth-server-image "$MCP_SETUP_MCP_AUTH_SERVER_IMAGE"
 ```
 
 Choose the TLS flags to match how the installation issues certificates. An
@@ -382,8 +387,9 @@ which cannot be combined with an issuer. Use `--provided-tls-secrets` only when
 you supply the registry/platform TLS Secrets yourself. Strict production also
 requires `--mtls-cluster-issuer` to name a dedicated workload issuer with its
 own signing root; setup rejects the bundled `mcp-runtime-ca`. Pass the image the
-installation currently runs with `--mcp-auth-server-image` (the setup default
-may differ from the installed image), and export the connector client secret, for example
+installation currently runs with `--mcp-auth-server-image` or
+`MCP_SETUP_MCP_AUTH_SERVER_IMAGE` (the setup default may differ from the installed
+image), and export the connector client secret, for example
 `KEYCLOAK_CLIENT_SECRET`, from the protected store before running. Setup's
 preflight refuses a cluster whose ID differs from `--expect-cluster-id` and
 refuses to drop or swap an installed MCP Auth server: select it with
@@ -492,6 +498,7 @@ Reviewed 2026-10-03: [supported releases](https://cert-manager.io/docs/releases/
 and [upgrade guidance](https://cert-manager.io/docs/installation/upgrade/).
 The compatibility check currently recognizes supported 1.20 and 1.21 series;
 update that reviewed table when adopting a new upstream minor.
+
 ## Identity provider
 
 The reference deployment uses Keycloak as its external identity provider and
