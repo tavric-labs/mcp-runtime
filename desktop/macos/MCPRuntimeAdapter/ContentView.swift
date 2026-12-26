@@ -377,9 +377,11 @@ struct ContentView: View {
                 Label(frontLine(profile), systemImage: "checkmark.seal")
                     .font(.callout)
                     .foregroundStyle(certTone(profile))
-                Label(upstreamLine(profile), systemImage: "network")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                if let upstream = upstreamLine(profile) {
+                    Label(upstream, systemImage: "network")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
                 Text(nextStep(profile))
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -498,12 +500,8 @@ struct ContentView: View {
         return .primary
     }
 
-    private func upstreamLine(_ profile: ProfileStatus) -> String {
-        switch profile.upstreamReachable {
-        case true: return "Platform host answered the last check"
-        case false: return "Platform host did not answer the last check"
-        default: return "Platform host has not been checked yet"
-        }
+    private func upstreamLine(_ profile: ProfileStatus) -> String? {
+        ProfileCopy.upstreamLine(upstreamReachable: profile.upstreamReachable, authState: profile.authState)
     }
 
     private func nextStep(_ profile: ProfileStatus) -> String {
@@ -520,7 +518,7 @@ struct ContentView: View {
     }
 
     private func shortProblem(_ profile: ProfileStatus) -> String? {
-        redacted(profile.renewalError ?? profile.lastError)
+        ProfileCopy.problemLine(authState: profile.authState, problem: redacted(profile.renewalError ?? profile.lastError))
     }
 
     private func redacted(_ raw: String?) -> String? {
@@ -598,7 +596,7 @@ struct ContentView: View {
                     daemonUp = false
                     listenerReady = false
                     login = installed
-                    statusError = serviceAction.isEmpty ? message : ""
+                    statusError = serviceAction.isEmpty ? (ProfileCopy.statusError(raw: message, installed: installed) ?? "") : ""
                 }
             }
         }

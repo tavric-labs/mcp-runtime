@@ -36,6 +36,24 @@ enum ProfileDraftTests {
         expect(AdapterCommands.signIn().contains("--api-url https://"), "copied sign-in command includes the platform URL")
         expect(AdapterCommands.signIn(platformURL: " http://localhost:18080 ").hasSuffix("--api-url http://localhost:18080"), "custom platform URL is trimmed")
         expect(AdapterCommands.signIn(platformURL: "").contains("https://platform.mcpruntime.org"), "blank URL falls back to the hosted platform")
+
+        // A profile that only needs a sign-in must not also claim the platform
+        // host is down, and must not repeat the sign-in instruction as a raw error.
+        expect(ProfileCopy.upstreamLine(upstreamReachable: false, authState: "sign_in_required") == nil, "no outage claim when sign-in is the cause")
+        expect(ProfileCopy.upstreamLine(upstreamReachable: false, authState: "renewal_failed") == "Platform host did not answer the last check", "outage still reported for other states")
+        expect(ProfileCopy.upstreamLine(upstreamReachable: true, authState: "enrolled") == "Platform host answered the last check", "reachable wording kept")
+        expect(ProfileCopy.upstreamLine(upstreamReachable: nil, authState: "not_enrolled") == "Platform host has not been checked yet", "unchecked wording kept")
+        expect(ProfileCopy.problemLine(authState: "sign_in_required", problem: "sign-in required; run mcp-runtime auth login --api-url <platform-url>") == nil, "sign-in instruction is not repeated as an error")
+        expect(ProfileCopy.problemLine(authState: "sign_in_required", problem: "agent not found") == "agent not found", "other problems still shown")
+        expect(ProfileCopy.problemLine(authState: "renewal_failed", problem: "sign-in required; x") == "sign-in required; x", "only suppressed while the next step already says it")
+        expect(ProfileCopy.problemLine(authState: "enrolled", problem: nil) == nil, "nothing to show")
+
+        // A socket path is not a message for a first-run user.
+        let socketError = "could not connect to /Users/x/.mcpruntime/run/adapterd.sock: No such file or directory"
+        expect(ProfileCopy.statusError(raw: socketError, installed: false) == nil, "not installed: the empty state already explains it")
+        expect(ProfileCopy.statusError(raw: socketError, installed: true)?.contains("not answering") == true, "installed but silent: say so, no socket path")
+        expect(ProfileCopy.statusError(raw: socketError, installed: true)?.contains("adapterd.sock") == false, "socket path hidden")
+        expect(ProfileCopy.statusError(raw: "unexpected response", installed: false) == "unexpected response", "other errors pass through")
         expect(AdapterCommands.signInHint.contains("--api-url <platform-url>"), "on-screen hint shows the placeholder")
         print("Profile form and timestamp checks passed")
     }

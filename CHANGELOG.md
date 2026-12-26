@@ -66,6 +66,11 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
   usable grant, granted but not connected, or connected) and the next step. Warning
   notices, such as the cross-team grant banner, now have warning styling.
 
+- The macOS adapter no longer shows a raw control-socket path on a fresh, not-yet-installed
+  window, no longer repeats the sign-in instruction as a red error under a profile that
+  only needs a sign-in, and no longer says the platform host did not answer when the
+  profile simply is not signed in.
+
 ### Security
 
 - Update Go to 1.27.5 and golang.org/x/net to 0.65.0 to address the HTTP parsing,
