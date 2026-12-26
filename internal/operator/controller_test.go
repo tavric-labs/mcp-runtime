@@ -2,6 +2,7 @@ package operator
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -2088,6 +2089,142 @@ func TestReconcile(t *testing.T) {
 			t.Fatalf("expected stored replicas to stay nil, got %v", *stored.Spec.Replicas)
 		}
 	})
+}
+
+// reconcileTestScheme registers every type Reconcile reads or writes.
+func reconcileTestScheme(t *testing.T) *runtime.Scheme {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	for _, add := range []func(*runtime.Scheme) error{
+		mcpv1alpha1.AddToScheme,
+		appsv1.AddToScheme,
+		corev1.AddToScheme,
+		networkingv1.AddToScheme,
+		discoveryv1.AddToScheme,
+	} {
+		if err := add(scheme); err != nil {
+			t.Fatalf("failed to add scheme: %v", err)
+		}
+	}
+	return scheme
+}
+
+// reconcileStored runs Reconcile for one MCPServer against a fake client that
+// holds the given objects and returns the result, the stored server afterwards
+// and the Reconcile error.
+func reconcileStored(t *testing.T, r MCPServerReconciler, key types.NamespacedName, objs ...client.Object) (ctrl.Result, *mcpv1alpha1.MCPServer, error) {
+	t.Helper()
+	scheme := reconcileTestScheme(t)
+	r.Client = fake.NewClientBuilder().
+		WithScheme(scheme).
+		WithStatusSubresource(&mcpv1alpha1.MCPServer{}).
+		WithIndex(&mcpv1alpha1.MCPAccessGrant{}, grantTargetServerIndex, grantTargetServerKeys).
+		WithObjects(objs...).
+		Build()
+	r.Scheme = scheme
+	result, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: key})
+	var stored mcpv1alpha1.MCPServer
+	if getErr := r.Get(context.Background(), key, &stored); getErr != nil {
+		t.Fatalf("failed to fetch stored MCPServer: %v", getErr)
+	}
+	return result, &stored, err
+}
+
+func TestReconcileRejectsMissingGatewayImageAndAnalyticsURL(t *testing.T) {
+	gatewayOff := &mcpv1alpha1.GatewayConfig{Enabled: mcpv1alpha1.BoolPtr(false)}
+	tests := []struct {
+		name        string
+		reconciler  MCPServerReconciler
+		spec        func(*mcpv1alpha1.MCPServerSpec)
+		wantMessage string // empty means reconcile must succeed
+	}{
+		{
+			name:        "gateway enabled without any gateway image",
+			reconciler:  MCPServerReconciler{},
+			spec:        func(*mcpv1alpha1.MCPServerSpec) {},
+			wantMessage: "gateway.image is required when gateway.enabled is true",
+		},
+		{
+			name:       "gateway disabled needs no gateway image",
+			reconciler: MCPServerReconciler{},
+			spec:       func(s *mcpv1alpha1.MCPServerSpec) { s.Gateway = gatewayOff },
+		},
+		{
+			name:       "per-server gateway image satisfies the requirement",
+			reconciler: MCPServerReconciler{},
+			spec: func(s *mcpv1alpha1.MCPServerSpec) {
+				s.Gateway = &mcpv1alpha1.GatewayConfig{Image: "example.com/proxy:1"}
+			},
+		},
+		{
+			name:       "analytics without any ingest URL",
+			reconciler: MCPServerReconciler{GatewayProxyImage: "example.com/mcp-gateway:test"},
+			spec: func(s *mcpv1alpha1.MCPServerSpec) {
+				s.Analytics = &mcpv1alpha1.AnalyticsConfig{Source: "test"}
+			},
+			wantMessage: "analytics.ingestURL is required when spec.analytics is set",
+		},
+		{
+			name:       "analytics with only whitespace URLs is still missing",
+			reconciler: MCPServerReconciler{GatewayProxyImage: "example.com/mcp-gateway:test", DefaultAnalyticsIngestURL: "  "},
+			spec: func(s *mcpv1alpha1.MCPServerSpec) {
+				s.Analytics = &mcpv1alpha1.AnalyticsConfig{IngestURL: " "}
+			},
+			wantMessage: "analytics.ingestURL is required when spec.analytics is set",
+		},
+		{
+			name:       "analytics disabled needs no ingest URL",
+			reconciler: MCPServerReconciler{GatewayProxyImage: "example.com/mcp-gateway:test"},
+			spec: func(s *mcpv1alpha1.MCPServerSpec) {
+				s.Analytics = &mcpv1alpha1.AnalyticsConfig{Disabled: true}
+			},
+		},
+		{
+			name:       "operator default ingest URL satisfies analytics",
+			reconciler: MCPServerReconciler{GatewayProxyImage: "example.com/mcp-gateway:test", DefaultAnalyticsIngestURL: "http://analytics.example.com/ingest"},
+			spec: func(s *mcpv1alpha1.MCPServerSpec) {
+				s.Analytics = &mcpv1alpha1.AnalyticsConfig{}
+			},
+		},
+		{
+			name:       "spec ingest URL satisfies analytics without operator default",
+			reconciler: MCPServerReconciler{GatewayProxyImage: "example.com/mcp-gateway:test"},
+			spec: func(s *mcpv1alpha1.MCPServerSpec) {
+				s.Analytics = &mcpv1alpha1.AnalyticsConfig{IngestURL: "http://analytics.example.com/ingest"}
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			server := &mcpv1alpha1.MCPServer{
+				ObjectMeta: metav1.ObjectMeta{Name: "test-server", Namespace: "default"},
+				Spec: mcpv1alpha1.MCPServerSpec{
+					Image:       "test-image",
+					IngressHost: "example.com",
+					IngressPath: "/test-server/mcp",
+				},
+			}
+			test.spec(&server.Spec)
+			_, stored, err := reconcileStored(t, test.reconciler, client.ObjectKeyFromObject(server), server)
+
+			if test.wantMessage == "" {
+				if err != nil {
+					t.Fatalf("Reconcile() error = %v, want nil", err)
+				}
+				if stored.Status.Phase == "Error" {
+					t.Fatalf("status.phase = Error (%q), want a non-error phase", stored.Status.Message)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), test.wantMessage) {
+				t.Fatalf("Reconcile() error = %v, want it to contain %q", err, test.wantMessage)
+			}
+			assertEqual(t, "status.phase", stored.Status.Phase, "Error")
+			if !strings.Contains(stored.Status.Message, test.wantMessage) {
+				t.Errorf("status.message = %q, want it to contain %q", stored.Status.Message, test.wantMessage)
+			}
+		})
+	}
 }
 
 func TestSetupWithManager(t *testing.T) {
