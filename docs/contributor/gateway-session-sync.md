@@ -1,11 +1,17 @@
 # Gateway session sync
 
+**Audience:** maintainers and operators changing or debugging how agent
+sessions reach MCP gateways. **Prerequisites:** familiarity with
+[Teams and Access](../teams-and-access.md) (grants and sessions). **Reading
+order:** storage, then audiences and routes, then consistency and failure
+behavior, then verification.
+
 Platform-api owns session persistence and the agent directory in Postgres.
 Runtime-api writes through its authenticated control-plane client. Gateways
 read only their MCPServer generation and hold no database credentials or shared
 internal token. The storage/sync implementation is tracked in
-[#718](https://github.com/mcp-runtime/mcp-runtime/issues/718) and
-[#659](https://github.com/mcp-runtime/mcp-runtime/issues/659).
+[#718](https://github.com/tavric-labs/mcp-runtime/issues/718) and
+[#659](https://github.com/tavric-labs/mcp-runtime/issues/659).
 
 ## Session storage
 
