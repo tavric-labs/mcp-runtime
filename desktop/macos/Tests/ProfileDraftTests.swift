@@ -55,6 +55,18 @@ enum ProfileDraftTests {
         expect(ProfileCopy.statusError(raw: socketError, installed: true)?.contains("adapterd.sock") == false, "socket path hidden")
         expect(ProfileCopy.statusError(raw: "unexpected response", installed: false) == "unexpected response", "other errors pass through")
         expect(AdapterCommands.signInHint.contains("--api-url <platform-url>"), "on-screen hint shows the placeholder")
+        expect(AdapterState.label("enrolled") == "Enrolled", "enrolled label")
+        expect(AdapterState.label("sign_in_required") == "Authorization required", "sign-in label")
+        expect(AdapterState.label("renewal_failed") == "Renewal failed", "renewal label")
+        expect(AdapterState.label("enrolling") == "Not enrolled", "daemon-emitted states keep the Not enrolled label")
+        expect(AdapterState.label("listener_conflict") == "Not enrolled", "listener conflict keeps its label")
+        expect(AdapterState.label("brand_new") == "Unknown (brand_new)", "unrecognised states show the raw value")
+        expect(AdapterState.nextStep("renewal_failed").contains("Sign in again with \(AdapterCommands.signInHint)"), "renewal hint tells the user to sign in")
+        expect(AdapterState.nextStep("other").contains("adapter service") && !AdapterState.nextStep("other").contains("daemon"), "default hint avoids daemon jargon")
+        expect(AdapterState.nextStep("sign_in_required").contains("remove this profile and add it again"), "wrong Agent ID recovery")
+        expect(AdapterState.nextStep("enrolled").contains("local URL"), "enrolled hint")
+        draft.server = ""
+        expect(draft.validationMessage == "Enter the server's platform name.", "server name message")
         print("Profile form and timestamp checks passed")
     }
 

@@ -3,38 +3,46 @@ import SwiftUI
 struct InspectView: View {
     let profileID: String
     @State private var profile: ProfileStatus?
-    @State private var message = "Loading profile"
+    @State private var message = ""
+    @State private var loading = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Inspect")
                 .font(.title3.weight(.semibold))
-            Text("This window shows connection and certificate metadata. Private keys and local credentials stay in the credential store and are not displayed.")
+            Text("This window shows connection and certificate metadata. Private keys and local credentials stay in the credential store and are not displayed. UUIDs and bearer tokens in error text are redacted.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let profile {
                 detail("Server", profile.server)
-                detail("State", label(profile.authState))
+                detail("State", AdapterState.label(profile.authState))
                 detail("OAuth", profile.oauthRequired.map { $0 ? "Required in your MCP client" : "Not required by server configuration" } ?? "Unknown; reconnect to refresh server metadata")
-                detail("Local URL", profile.localUrl)
+                detail("Local URL (use in your MCP client)", profile.localUrl)
                 detail("Platform MCP", profile.runtimeUrl)
                 detail("Platform API", profile.platformUrl)
                 detail("Namespace", profile.namespace)
                 detail("Team", profile.team)
                 detail("Signed-in user ID", profile.human)
                 detail("Agent ID", profile.agent)
-                detail("Certificate from", profile.certNotBefore)
+                detail("Certificate valid from", profile.certNotBefore)
                 detail("Certificate expires", profile.certExpires)
                 detail("Session expires", profile.sessionExpires)
                 detail("Session identity", profile.certSpiffe)
-                detail("Upstream", upstream(profile))
+                detail("Platform reachability", upstream(profile))
                 if let problem = redacted(profile.renewalError ?? profile.lastError) {
                     Text(problem)
                         .font(.caption)
                         .textSelection(.enabled)
                         .foregroundStyle(.red)
+                    Text(AdapterState.nextStep(profile.authState))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+            } else if loading {
+                ProgressView("Loading profile")
+                    .controlSize(.small)
             } else {
                 Text(message)
                     .foregroundStyle(.secondary)
@@ -57,29 +65,22 @@ struct InspectView: View {
                         .textSelection(.enabled)
                 }
                 .font(.callout)
+                .accessibilityElement(children: .combine)
             }
         }
     }
 
     private func load() async {
+        defer { loading = false }
         do {
             let status = try ControlClient.status()
             profile = status.profiles.first { $0.id == profileID }
             if profile == nil {
-                message = "That profile is no longer on the daemon."
+                message = "This connection was removed. Close this window."
             }
         } catch {
             profile = nil
-            message = error.localizedDescription
-        }
-    }
-
-    private func label(_ state: String) -> String {
-        switch state {
-        case "enrolled": return "Enrolled"
-        case "sign_in_required": return "Authorization required"
-        case "renewal_failed": return "Renewal failed"
-        default: return "Not enrolled"
+            message = "Could not reach the adapter service: \(error.localizedDescription). Start or restart it from the main window, then reopen this window."
         }
     }
 

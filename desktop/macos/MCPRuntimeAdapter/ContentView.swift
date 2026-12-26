@@ -82,7 +82,7 @@ struct ContentView: View {
         } message: {
             Text("This removes the login item and stops the service. Saved profiles and credentials will remain on this Mac.")
         }
-        .confirmationDialog("Remove this local profile?", isPresented: Binding(
+        .confirmationDialog(removeTitle, isPresented: Binding(
             get: { profileToRemove != nil },
             set: { if !$0 { profileToRemove = nil } }
         ), titleVisibility: .visible) {
@@ -91,8 +91,13 @@ struct ContentView: View {
                 profileToRemove = nil
             }
         } message: {
-            Text("This removes the profile, local token, and certificate from this Mac. It does not revoke the platform session.")
+            Text("This removes the profile, local token and certificate for \(profileToRemove?.server ?? "this server") from this Mac. It does not revoke the platform session.")
         }
+    }
+
+    private var removeTitle: String {
+        if let server = profileToRemove?.server, !server.isEmpty { return "Remove the \(server) profile?" }
+        return "Remove this local profile?"
     }
 
     private var header: some View {
@@ -220,6 +225,16 @@ struct ContentView: View {
         .padding(18)
     }
 
+    private var listenerStartingNote: some View {
+        Group {
+            if daemonUp && !listenerReady {
+                Text("The adapter is starting its local listener.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 8) {
@@ -250,7 +265,7 @@ struct ContentView: View {
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .top, spacing: 10) {
-                        setupStep("1", title: "Sign in", detail: "Paste the copied command into Terminal. Self-hosting? Replace the URL with your platform's.")
+                        setupStep("1", title: "Sign in", detail: "Click Copy command, then paste it into Terminal. Self-hosting? Replace the URL with your platform's.")
                         Spacer(minLength: 8)
                         Button(signInCommandCopied ? "Copied" : "Copy command") {
                             copySignInCommand()
@@ -259,8 +274,8 @@ struct ContentView: View {
                         .controlSize(.small)
                         .accessibilityIdentifier("adapter.copy-sign-in-command")
                     }
-                    setupStep("2", title: "Add a profile", detail: "Enter the server name and the active Agent ID from your platform's Agents page.")
-                    setupStep("3", title: "Connect your agent", detail: "Choose Cursor, Codex, Claude Code, or VS Code. MCP Runtime writes the right config for that client.")
+                    setupStep("2", title: "Add a profile", detail: "Enter the server name and the active Agent ID from your platform's Agents page. Self-hosting? Set the Platform MCP URL under Advanced connection settings.")
+                    setupStep("3", title: "Connect your agent", detail: "On the profile card, open Connect your agent and choose Cursor, Codex, Claude Code, or VS Code. MCP Runtime writes the config for that client.")
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -276,6 +291,7 @@ struct ContentView: View {
                 .tint(sea)
                 .controlSize(.large)
                 .disabled(busy || !listenerReady)
+                listenerStartingNote
             }
             Spacer(minLength: 0)
         }
@@ -505,16 +521,7 @@ struct ContentView: View {
     }
 
     private func nextStep(_ profile: ProfileStatus) -> String {
-        switch profile.authState {
-        case "enrolled":
-            return "Connect your agent to the local URL. Reconnect refreshes this profile’s connection."
-        case "sign_in_required":
-            return "Sign in with \(AdapterCommands.signInHint) and verify this agent has a matching access grant, then choose Reconnect."
-        case "renewal_failed":
-            return "The session certificate could not be renewed. Inspect shows the safe details."
-        default:
-            return "Use Reconnect to ask the daemon to enroll this profile."
-        }
+        AdapterState.nextStep(profile.authState)
     }
 
     private func shortProblem(_ profile: ProfileStatus) -> String? {
@@ -549,12 +556,7 @@ struct ContentView: View {
     }
 
     private func authLabel(_ state: String) -> String {
-        switch state {
-        case "enrolled": return "Enrolled"
-        case "sign_in_required": return "Authorization required"
-        case "renewal_failed": return "Renewal failed"
-        default: return "Not enrolled"
-        }
+        AdapterState.label(state)
     }
 
     private func authColor(_ state: String) -> Color {
@@ -769,10 +771,17 @@ struct ContentView: View {
                         Text("Use your current mcp-runtime sign-in. Your password is never stored by the adapter.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
+                        Text("Not signed in yet? Run \(AdapterCommands.signInHint) in Terminal first.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button(signInCommandCopied ? "Copied" : "Copy sign-in command") { copySignInCommand() }
+                            .buttonStyle(.link)
+                            .controlSize(.small)
                     }
                     VStack(alignment: .leading, spacing: 10) {
                         field("Server name", text: $addServer, focus: .server)
-                        Text("Required · for example, cully")
+                        Text("Required · the server name on your platform, for example my-server. Run mcp-runtime server list to see names.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .padding(.top, -6)
@@ -780,6 +789,10 @@ struct ContentView: View {
                         Text("Required · use an active agt_… ID from the platform's Agents page.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                        Text("Self-hosting? Set the Platform MCP URL under Advanced connection settings. The default is https://mcp.mcpruntime.org.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     if !addServer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         VStack(alignment: .leading, spacing: 5) {
@@ -836,6 +849,17 @@ struct ContentView: View {
                 .padding(22)
             }
             Divider()
+            VStack(alignment: .leading, spacing: 4) {
+                listenerStartingNote
+                if draft.serverName.isEmpty || draft.agentID.isEmpty {
+                    Text(draft.validationMessage ?? "Enter a server name and Agent ID to continue.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
             HStack {
                 Button("Cancel") { showAdd = false }
                     .keyboardShortcut(.cancelAction)
@@ -901,7 +925,7 @@ struct ContentView: View {
                     addAgent = ""
                     addRuntime = "https://mcp.mcpruntime.org"
                     addRuntimeIsFullEndpoint = false
-                    banner = "Profile saved. Check its authorization status below; sign-in or Reconnect may be needed."
+                    banner = "Profile saved. If its card shows Authorization required, run \(AdapterCommands.signInHint), then choose Reconnect; otherwise use Connect your agent on the card."
                     bannerIsError = false
                     refresh()
                 }

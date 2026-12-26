@@ -34,7 +34,7 @@ struct ProfileDraft {
     }
 
     var validationMessage: String? {
-        if serverName.isEmpty { return "Enter the platform server name." }
+        if serverName.isEmpty { return "Enter the server's platform name." }
         if localSlug.isEmpty || localSlug == "mcp" { return "Choose a server name that can be used in a local MCP path." }
         if serverName.contains(where: { "/?#".contains($0) }) { return "Enter the server name separately from its MCP URL." }
         if agentID.isEmpty { return "Enter the active Agent ID from your platform's Agents page." }
@@ -82,6 +82,34 @@ enum ProfileCopy {
         guard let problem = problem, !problem.isEmpty else { return nil }
         if authState == "sign_in_required" && problem.lowercased().hasPrefix("sign-in required") { return nil }
         return problem
+    }
+}
+
+/// One mapping from the daemon's authentication state to the label and
+/// next-step hint shown in both the main window and Inspect.
+enum AdapterState {
+    static func label(_ state: String) -> String {
+        switch state {
+        case "enrolled": return "Enrolled"
+        case "sign_in_required": return "Authorization required"
+        case "renewal_failed": return "Renewal failed"
+        case "", "not_enrolled", "enrolling", "certificate_ready", "request_accepted", "denied", "listener_conflict":
+            return "Not enrolled"
+        default: return "Unknown (\(state))"
+        }
+    }
+
+    static func nextStep(_ state: String) -> String {
+        switch state {
+        case "enrolled":
+            return "Connect your agent to the local URL. Reconnect refreshes this profile’s connection."
+        case "sign_in_required":
+            return "Sign in with \(AdapterCommands.signInHint) and verify this agent has a matching access grant, then choose Reconnect."
+        case "renewal_failed":
+            return "The session certificate could not be renewed. Sign in again with \(AdapterCommands.signInHint), then choose Reconnect. Inspect shows the safe details."
+        default:
+            return "Choose Reconnect to enroll this profile with the adapter service."
+        }
     }
 }
 
