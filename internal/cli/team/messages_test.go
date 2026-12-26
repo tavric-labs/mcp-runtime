@@ -2,6 +2,7 @@ package team
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -55,8 +56,8 @@ func TestEmptyListsHintOnStderrOnly(t *testing.T) {
 		stdout string
 		hint   string
 	}{
-		{mgr.ListTeams, "SLUG  NAME  NAMESPACE\n", "No teams yet. Create one: mcp-runtime team create <team-slug>"},
-		{func() error { return mgr.ListTeamUsers("acme") }, "EMAIL  USER ID  ROLE  TEAM  NAMESPACE\n", "No members yet. Add one: mcp-runtime team user create acme --email <email>"},
+		{func() error { return mgr.ListTeams("") }, "SLUG  NAME  NAMESPACE\n", "No teams yet. Create one: mcp-runtime team create <team-slug>"},
+		{func() error { return mgr.ListTeamUsers("acme", "") }, "EMAIL  USER ID  ROLE  TEAM  NAMESPACE\n", "No members yet. Add one: mcp-runtime team user create acme --email <email>"},
 	} {
 		stdout, stderr := capture(t, tc.run)
 		if stdout != tc.stdout || !strings.Contains(stderr, tc.hint) {
@@ -90,4 +91,39 @@ func capture(t *testing.T, run func() error) (string, string) {
 		t.Fatal(err)
 	}
 	return string(out), string(stderr)
+}
+
+func TestListOutputJSON(t *testing.T) {
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/members") {
+			_, _ = w.Write([]byte(`{"members":[{"team_slug":"acme","team_namespace":"mcp-team-acme","user_id":"u1","email":"a@b.c","role":"owner"}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"teams":[{"id":"t1","slug":"acme","name":"Acme","namespace":"mcp-team-acme"}]}`))
+	}))
+	t.Cleanup(api.Close)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MCP_PLATFORM_API_TOKEN", "test-key")
+	t.Setenv("MCP_PLATFORM_API_URL", api.URL)
+	mgr := NewManager(zap.NewNop())
+
+	stdout, stderr := capture(t, func() error { return mgr.ListTeams("json") })
+	var teams []map[string]string
+	if err := json.Unmarshal([]byte(stdout), &teams); err != nil || len(teams) != 1 ||
+		teams[0]["slug"] != "acme" || teams[0]["name"] != "Acme" || teams[0]["namespace"] != "mcp-team-acme" {
+		t.Fatalf("teams JSON = %q, err = %v", stdout, err)
+	}
+	stdout, stderr2 := capture(t, func() error { return mgr.ListTeamUsers("acme", "json") })
+	var members []map[string]string
+	if err := json.Unmarshal([]byte(stdout), &members); err != nil || len(members) != 1 ||
+		members[0]["email"] != "a@b.c" || members[0]["user_id"] != "u1" || members[0]["role"] != "owner" ||
+		members[0]["team"] != "acme" || members[0]["namespace"] != "mcp-team-acme" {
+		t.Fatalf("members JSON = %q, err = %v", stdout, err)
+	}
+	if stderr != "" || stderr2 != "" {
+		t.Fatalf("unexpected stderr: %q %q", stderr, stderr2)
+	}
+	if err := mgr.ListTeams("yaml"); err == nil {
+		t.Fatal("yaml must be rejected")
+	}
 }

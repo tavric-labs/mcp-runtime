@@ -28,7 +28,27 @@ type InitOptions struct {
 	Slug string
 }
 
-func (m *Manager) ListTeams() error {
+// teamRow is one team in "team list --output json"; it carries the table's columns.
+type teamRow struct {
+	Slug      string `json:"slug"`
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
+}
+
+// memberRow is one member in "team user list --output json"; it carries the table's columns.
+type memberRow struct {
+	Email     string `json:"email"`
+	UserID    string `json:"user_id"`
+	Role      string `json:"role"`
+	Team      string `json:"team"`
+	Namespace string `json:"namespace"`
+}
+
+func (m *Manager) ListTeams(output string) error {
+	asJSON, err := core.ParseListOutput(output)
+	if err != nil {
+		return err
+	}
 	client, err := platformapi.NewPlatformClient()
 	if err != nil {
 		return err
@@ -38,6 +58,13 @@ func (m *Manager) ListTeams() error {
 		return err
 	}
 
+	if asJSON {
+		rows := make([]teamRow, 0, len(teams))
+		for _, team := range teams {
+			rows = append(rows, teamRow{Slug: team.Slug, Name: team.Name, Namespace: team.Namespace})
+		}
+		return core.WriteJSON(os.Stdout, rows)
+	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(tw, "SLUG\tNAME\tNAMESPACE")
 	for _, team := range teams {
@@ -69,7 +96,11 @@ func (m *Manager) CreateTeam(slug, name string) error {
 	return nil
 }
 
-func (m *Manager) ListTeamUsers(slug string) error {
+func (m *Manager) ListTeamUsers(slug, output string) error {
+	asJSON, err := core.ParseListOutput(output)
+	if err != nil {
+		return err
+	}
 	client, err := platformapi.NewPlatformClient()
 	if err != nil {
 		return err
@@ -79,6 +110,13 @@ func (m *Manager) ListTeamUsers(slug string) error {
 		return err
 	}
 
+	if asJSON {
+		rows := make([]memberRow, 0, len(members))
+		for _, member := range members {
+			rows = append(rows, memberRow{Email: member.Email, UserID: member.UserID, Role: member.Role, Team: member.TeamSlug, Namespace: member.TeamNamespace})
+		}
+		return core.WriteJSON(os.Stdout, rows)
+	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(tw, "EMAIL\tUSER ID\tROLE\tTEAM\tNAMESPACE")
 	for _, member := range members {

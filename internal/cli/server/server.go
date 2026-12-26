@@ -121,6 +121,7 @@ Next step: server validate, then server build image <name>.`,
 
 	var namespace string
 	var team string
+	var listOutput string
 	listCmd := &cobra.Command{
 		Use:   "list",
 		Short: "List MCP servers",
@@ -138,12 +139,14 @@ mcp-servers-org); --team is unavailable.
 
 Requires mcp-runtime auth login. In the console: Servers.`,
 		Example: `  mcp-runtime server list
-  mcp-runtime server list --team acme`,
+  mcp-runtime server list --team acme
+  mcp-runtime server list --output json`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return mgr.ListServers(namespace, team)
+			return mgr.ListServers(namespace, team, listOutput)
 		},
 	}
 	listCmd.Flags().StringVar(&namespace, "namespace", "", "Catalog or personal namespace filter; Kubernetes namespace with --use-kube")
+	listCmd.Flags().StringVarP(&listOutput, "output", "o", "text", "Output format: text or json (platform API only)")
 	listCmd.Flags().StringVar(&team, "team", "", "Filter to an authorized team slug (for example, acme; platform API only)")
 
 	var getNamespace string

@@ -81,7 +81,7 @@ In the console: Agents.`,
 }
 
 func newListCmd() *cobra.Command {
-	var status, query, cursor string
+	var status, query, cursor, output string
 	var limit int
 	cmd := &cobra.Command{
 		Use:   "list <team-slug>",
@@ -91,6 +91,10 @@ func newListCmd() *cobra.Command {
   mcp-runtime agent list acme --status active --limit 50`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			asJSON, err := core.ParseListOutput(output)
+			if err != nil {
+				return err
+			}
 			client, err := platformapi.NewPlatformClient()
 			if err != nil {
 				return err
@@ -99,7 +103,14 @@ func newListCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+			if asJSON {
+				rows := make([]agentRow, 0, len(page.Agents))
+				for _, item := range page.Agents {
+					rows = append(rows, agentRow{ID: item.ID, Name: item.Name, Status: item.Status, Team: item.TeamSlug})
+				}
+				return core.WriteJSON(cmd.OutOrStdout(), agentListJSON{Agents: rows, NextCursor: page.NextCursor})
+			}
+			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
 			_, _ = fmt.Fprintln(w, "ID\tNAME\tSTATUS\tTEAM")
 			for _, item := range page.Agents {
 				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", item.ID, item.Name, item.Status, item.TeamSlug)
@@ -124,7 +135,21 @@ func newListCmd() *cobra.Command {
 	cmd.Flags().StringVar(&query, "query", "", "Show only agents whose name contains this text (case-insensitive)")
 	cmd.Flags().StringVar(&cursor, "cursor", "", "Continue from the token printed after a previous list (\"More agents are available; pass --cursor ...\")")
 	cmd.Flags().IntVar(&limit, "limit", 50, "Maximum records (1-200)")
+	cmd.Flags().StringVarP(&output, "output", "o", "text", "Output format: text or json")
 	return cmd
+}
+
+// agentRow is one agent in "agent list --output json"; it carries the table's columns.
+type agentRow struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	Team   string `json:"team"`
+}
+
+type agentListJSON struct {
+	Agents     []agentRow `json:"agents"`
+	NextCursor string     `json:"next_cursor,omitempty"`
 }
 
 func newGetCmd() *cobra.Command {

@@ -967,6 +967,7 @@ and sessions. Deactivation retains history and revokes active sessions.
 ```bash
 mcp-runtime agent create acme --name "Build assistant"
 mcp-runtime agent list acme --status active --limit 50
+mcp-runtime agent list acme --output json
 mcp-runtime agent get agt_01arz3ndektsv4rrffq69g5fav
 mcp-runtime agent rename agt_01arz3ndektsv4rrffq69g5fav --name "Release assistant"
 mcp-runtime agent deactivate agt_01arz3ndektsv4rrffq69g5fav --yes
@@ -980,6 +981,10 @@ manage all teams; team owners manage their own agents; team members can list
 and view active agents covered by an applicable grant or their own active
 session. The administration workspace includes an
 **Agents** directory page.
+`agent list --output json` prints `{"agents": [{id, name, status, team}], "next_cursor": ...}`;
+`next_cursor` is present only when more pages exist. `server list`, `team list`
+and `team user list` accept `--output json` and print an array of the columns
+the table shows (`server list --output json` is not available with `--use-kube`).
 Agent subjects must be selected from the active directory for the subject's
 team. The API rejects unknown, malformed, inactive, and wrong-team agent IDs.
 
@@ -1779,6 +1784,7 @@ mcp-runtime agent get <agent-id> [flags]
 mcp-runtime agent list <team-slug> [flags]
       --cursor string   Continue from the token printed after a previous list ("More agents are available; pass --cursor ...")
       --limit int       Maximum records (1-200) (default 50)
+  -o, --output string   Output format: text or json (default "text")
       --query string    Show only agents whose name contains this text (case-insensitive)
       --status string   Show only agents with this status: active or inactive
 
@@ -1910,6 +1916,7 @@ mcp-runtime server get <name> [flags]
 # List MCP servers
 mcp-runtime server list [flags]
       --namespace string   Catalog or personal namespace filter; Kubernetes namespace with --use-kube
+  -o, --output string      Output format: text or json (platform API only) (default "text")
       --team string        Filter to an authorized team slug (for example, acme; platform API only)
 
 # View server logs
@@ -2043,6 +2050,7 @@ mcp-runtime team create <team-slug> [flags]
 
 # List teams
 mcp-runtime team list [flags]
+  -o, --output string   Output format: text or json (default "text")
 
 # Add an existing user to a team or change their role
 mcp-runtime team user add <team-slug> <user-id> [flags]
@@ -2057,6 +2065,7 @@ mcp-runtime team user create <team-slug> [flags]
 
 # List the members of a team
 mcp-runtime team user list <team-slug> [flags]
+  -o, --output string   Output format: text or json (default "text")
 
 # Remove a member from a team
 mcp-runtime team user remove <team-slug> <user-id> [flags]

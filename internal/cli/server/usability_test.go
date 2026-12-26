@@ -60,7 +60,7 @@ func TestListServersEmptyHint(t *testing.T) {
 	} {
 		var stdout string
 		stderr, err := captureStderr(t, func() error {
-			stdout = captureStdout(t, func() error { return mgr.ListServers(namespace, "") })
+			stdout = captureStdout(t, func() error { return mgr.ListServers(namespace, "", "") })
 			return nil
 		})
 		if err != nil {

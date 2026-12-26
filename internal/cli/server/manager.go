@@ -322,8 +322,21 @@ func (m *ServerManager) Logger() *zap.Logger {
 	return m.logger
 }
 
+// serverRow is one server in "server list --output json"; it carries the table's columns.
+type serverRow struct {
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
+	Ready     string `json:"ready"`
+	Status    string `json:"status"`
+	Age       string `json:"age"`
+}
+
 // ListServers lists visible MCP servers, optionally filtered by namespace or team slug.
-func (m *ServerManager) ListServers(namespace, team string) error {
+func (m *ServerManager) ListServers(namespace, team, output string) error {
+	asJSON, err := core.ParseListOutput(output)
+	if err != nil {
+		return err
+	}
 	namespace = strings.TrimSpace(namespace)
 	team = strings.TrimSpace(team)
 	if namespace != "" && team != "" {
@@ -335,6 +348,9 @@ func (m *ServerManager) ListServers(namespace, team string) error {
 	}
 	if useK && team != "" {
 		return core.NewWithBase(nil, "cannot use --team with --use-kube")
+	}
+	if useK && asJSON {
+		return core.NewWithBase(nil, "--output json is not available with --use-kube; use kubectl get mcpserver -o json")
 	}
 	if !useK {
 		if team != "" {
@@ -356,6 +372,13 @@ func (m *ServerManager) ListServers(namespace, team string) error {
 		items, err := plat.ListRuntimeServers(context.Background(), namespace)
 		if err != nil {
 			return err
+		}
+		if asJSON {
+			rows := make([]serverRow, 0, len(items))
+			for _, s := range items {
+				rows = append(rows, serverRow{Name: s.Name, Namespace: s.Namespace, Ready: s.Ready, Status: s.Status, Age: s.Age})
+			}
+			return core.WriteJSON(os.Stdout, rows)
 		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 		_, _ = fmt.Fprintln(tw, "NAME\tNAMESPACE\tREADY\tSTATUS\tAGE")

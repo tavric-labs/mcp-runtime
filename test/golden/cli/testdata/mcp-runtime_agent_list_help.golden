@@ -13,6 +13,7 @@ Flags:
       --cursor string   Continue from the token printed after a previous list ("More agents are available; pass --cursor ...")
   -h, --help            help for list
       --limit int       Maximum records (1-200) (default 50)
+  -o, --output string   Output format: text or json (default "text")
       --query string    Show only agents whose name contains this text (case-insensitive)
       --status string   Show only agents with this status: active or inactive
 

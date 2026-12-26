@@ -78,6 +78,7 @@ Next: mcp-runtime team user create <team-slug> --email <email> --role owner`,
   mcp-runtime team user list <team-slug>`,
 	}
 
+	var listOutput string
 	listCmd := &cobra.Command{
 		Use:   "list",
 		Short: "List teams",
@@ -85,11 +86,12 @@ Next: mcp-runtime team user create <team-slug> --email <email> --role owner`,
 other users see their own teams.
 
 In the console: Teams`,
-		Example: "  mcp-runtime team list",
+		Example: "  mcp-runtime team list\n  mcp-runtime team list --output json",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return mgr.ListTeams()
+			return mgr.ListTeams(listOutput)
 		},
 	}
+	listCmd.Flags().StringVarP(&listOutput, "output", "o", "text", "Output format: text or json")
 
 	var name string
 	createCmd := &cobra.Command{
@@ -185,6 +187,7 @@ In the console: Teams`,
 	}
 	userAddCmd.Flags().StringVar(&existingRole, "role", "member", "Team role for the user: member or owner")
 
+	var userListOutput string
 	userListCmd := &cobra.Command{
 		Use:   "list <team-slug>",
 		Short: "List the members of a team",
@@ -192,12 +195,13 @@ In the console: Teams`,
 administrator or a member of the team.
 
 In the console: Teams`,
-		Example: "  mcp-runtime team user list <team-slug>",
+		Example: "  mcp-runtime team user list <team-slug>\n  mcp-runtime team user list <team-slug> --output json",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return mgr.ListTeamUsers(args[0])
+			return mgr.ListTeamUsers(args[0], userListOutput)
 		},
 	}
+	userListCmd.Flags().StringVarP(&userListOutput, "output", "o", "text", "Output format: text or json")
 	var confirmLastOwner bool
 	userRemoveCmd := &cobra.Command{
 		Use:   "remove <team-slug> <user-id>",
