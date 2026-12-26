@@ -5,6 +5,16 @@
 Pick a Kubernetes target and install shape for MCP Runtime on common
 self-managed and managed distributions.
 
+**Audience:** platform operators choosing where and how to install.
+**Prerequisites:** cluster-admin access to a Kubernetes cluster (or permission
+to create one), `kubectl`, and the `mcp-runtime` CLI. Commands below use
+`./bin/mcp-runtime` (a source build, see `make build`); with a release install,
+use `mcp-runtime` on PATH.
+**Reading order:** [Tested public reference](#tested-public-reference), the
+[common model](#common-deployment-model), then your target in
+[Choose a Target](#choose-a-target) and its section, and finally
+[After Setup](#after-setup).
+
 - [Getting Started](self-hosting.md) has the step-by-step install flow.
 - [Cluster Requirements](cluster-readiness.md) has the detailed registry,
   container runtime, DNS, ingress, TLS, and failure-mode checks.
@@ -32,7 +42,7 @@ Every distribution follows the same steps:
 2. Configure `kubectl` for that cluster.
 3. Make sure nodes can pull the registry host that MCP Runtime will use.
 4. Decide ingress, DNS, TLS, storage, and image credential ownership.
-5. Run `./bin/mcp-runtime bootstrap`.
+5. Run `./bin/mcp-runtime bootstrap` (read-only unless `--apply` is passed).
 6. Run `./bin/mcp-runtime cluster doctor` as the pre-setup readiness check.
 7. Run `./bin/mcp-runtime setup` with the registry and TLS mode that matches
    the cluster.
@@ -65,7 +75,8 @@ kubectl get nodes
 ```
 
 Use `--context <context-name>` or `MCP_KUBE_CONTEXT` when running setup from a
-multi-context kubeconfig. For the public k3s scripts, set both `KUBECONFIG`
+multi-context kubeconfig. `cluster doctor` has no `--context` flag; it uses the
+current context, so run `kubectl config use-context` first. For the public k3s scripts, set both `KUBECONFIG`
 and `MCP_SETUP_KUBECONFIG`; those scripts also accept `MCP_KUBE_CONTEXT`.
 
 ### Cluster-specific configuration to decide
@@ -139,8 +150,9 @@ For an existing external registry:
 | AKS | Azure managed Kubernetes | ACR | Use AKS/ACR integration or pull secrets, Azure DNS or equivalent DNS, and a supported ingress/TLS path. |
 
 OpenShift and other Kubernetes distributions have no documented install path
-yet. They work only if the cluster satisfies the same Kubernetes contracts: CRDs, Deployments, Services, Ingress, storage, image pulls, TLS
-secrets, and pod security requirements. Review the generated manifests and
+yet. They work only if the cluster satisfies the same Kubernetes contracts:
+CRDs, Deployments, Services, Ingress, storage, image pulls, TLS secrets, and
+pod security requirements. Review the generated manifests and
 platform security policy before using those clusters.
 
 ## Self-Managed Clusters
@@ -210,7 +222,8 @@ production.
    ```
 
    `bootstrap --apply --provider k3s` is the only automated prerequisite apply
-   path today. It installs the bundled CoreDNS and local-path manifests when
+   path today. Run it on the k3s server node, because it applies manifests under
+   `/var/lib/rancher/k3s/server/manifests`. It installs the bundled CoreDNS and local-path manifests when
    they are missing.
 
 4. Install the platform:
@@ -221,7 +234,9 @@ production.
      ./bin/mcp-runtime setup
    ```
 
-5. Validate the rollout:
+5. Validate the rollout. `status` checks the platform API with your saved
+   sign-in (run `mcp-runtime auth login` first); `cluster diagnostics` checks
+   the cluster:
 
    ```bash
    ./bin/mcp-runtime status
@@ -247,15 +262,14 @@ already runs Traefik in `kube-system`. Pass `--ingress none`, set
 `PLATFORM_TEAM_TRAEFIK_WATCH=disabled` so setup does not install a second
 ingress stack and team create does not patch k3s Traefik.
 
-Set `MCP_REGISTRY_ENDPOINT=registry.<domain>` (the TLS-covered hostname) before
-setup so pod pulls match the certificate. Using the registry Service ClusterIP
-causes `ImagePullBackOff` with `x509: ... doesn't contain any IP SANs`.
+Set `MCP_REGISTRY_ENDPOINT=registry.<domain>` before setup, as described
+above.
 
 Copy `config/deployments/mcpruntime-org.env.example` to
 `mcpruntime-org.env`, then follow **[Public Reference Deployment](reference-deployment.md)**
-for first install (`--acme-email`), reruns (`mcp-runtime setup --env-file <profile> --expect-cluster-id <uid> ...` (see the reference deployment guide)
-intentionally omits `--acme-email` and uses `--tls-cluster-issuer` instead),
-safe clean+restore, rollout-only updates, the full environment variable reference,
+for first install (`--acme-email`), reruns (`mcp-runtime setup --env-file <profile>
+--expect-cluster-id <uid> ...`, which omits `--acme-email` and uses
+`--tls-cluster-issuer` instead), safe clean+restore, rollout-only updates, the full environment variable reference,
 and multitenancy validation.
 
 #### Option B: external registry
@@ -415,7 +429,7 @@ If you bring your own ingress controller:
 Run the same checks on every distribution:
 
 ```bash
-./bin/mcp-runtime status
+./bin/mcp-runtime status   # after `mcp-runtime auth login`
 ./bin/mcp-runtime cluster diagnostics
 
 kubectl get pods -n mcp-runtime
