@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // ctxRegistry is an in-memory registry and local docker daemon.
@@ -465,4 +466,58 @@ func TestContextHashAdjacentIgnoreOutsideContextAndAbsence(t *testing.T) {
 	if got := hashOf(t, ctx, df, nil, "linux/amd64"); got != base || got == empty {
 		t.Fatalf("absent vs empty ignore file not distinguished (base %s empty %s got %s)", base, empty, got)
 	}
+}
+
+func ctxHashAt(t *testing.T, at time.Time, dir, df string) string {
+	t.Helper()
+	old := now
+	now = func() time.Time { return at }
+	t.Cleanup(func() { now = old })
+	return hashOf(t, dir, df, nil, "linux/amd64")
+}
+
+func TestContextHashBaseEpoch(t *testing.T) {
+	t.Setenv(baseEpochEnv, "")
+	week1 := time.Date(2026, 3, 2, 10, 0, 0, 0, time.UTC) // Monday, ISO week 10
+	sameWeek := time.Date(2026, 3, 8, 23, 0, 0, 0, time.UTC)
+	week2 := time.Date(2026, 3, 9, 1, 0, 0, 0, time.UTC)
+
+	t.Run("floating base rotates weekly", func(t *testing.T) {
+		dir, df := newContext(t)
+		mustWrite(t, df, "FROM alpine:3.20\nCOPY app /app\n")
+		a := ctxHashAt(t, week1, dir, df)
+		if b := ctxHashAt(t, sameWeek, dir, df); b != a {
+			t.Fatalf("hash changed inside a week: %s vs %s", a, b)
+		}
+		if c := ctxHashAt(t, week2, dir, df); c == a {
+			t.Fatal("floating base hash did not change across ISO weeks")
+		}
+	})
+	t.Run("digest pinned base is stable", func(t *testing.T) {
+		dir, df := newContext(t)
+		mustWrite(t, df, "FROM alpine:3.20@sha256:"+strings.Repeat("a", 64)+"\nCOPY app /app\n")
+		if a, c := ctxHashAt(t, week1, dir, df), ctxHashAt(t, week2, dir, df); a != c {
+			t.Fatalf("pinned hash changed across weeks: %s vs %s", a, c)
+		}
+	})
+	t.Run("env override replaces the week", func(t *testing.T) {
+		dir, df := newContext(t)
+		mustWrite(t, df, "FROM python:3.12-alpine\n")
+		t.Setenv(baseEpochEnv, "pinned-1")
+		a, c := ctxHashAt(t, week1, dir, df), ctxHashAt(t, week2, dir, df)
+		if a != c {
+			t.Fatalf("override should freeze the epoch: %s vs %s", a, c)
+		}
+		t.Setenv(baseEpochEnv, "pinned-2")
+		if d := ctxHashAt(t, week1, dir, df); d == a {
+			t.Fatal("changing the override did not change the hash")
+		}
+	})
+	t.Run("unresolved ARG base counts as floating", func(t *testing.T) {
+		dir, df := newContext(t)
+		mustWrite(t, df, "ARG BASE=alpine\nFROM ${BASE}\n")
+		if a, c := ctxHashAt(t, week1, dir, df), ctxHashAt(t, week2, dir, df); a == c {
+			t.Fatal("ARG-substituted base must be treated as floating")
+		}
+	})
 }
