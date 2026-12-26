@@ -1,16 +1,33 @@
 package operator
 
 import (
+	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	mcpv1alpha1 "mcp-runtime/api/v1alpha1"
+	"mcp-runtime/pkg/kubeworkload"
 )
 
 func int32Ptr(v int32) *int32 { return &v }
+
+func ptrValue(v *int32) any {
+	if v == nil {
+		return "nil"
+	}
+	return *v
+}
 
 func TestDesiredStableReplicas(t *testing.T) {
 	tests := []struct {
@@ -316,6 +333,233 @@ func TestGatewayAndAnalyticsEnabled(t *testing.T) {
 			r := &MCPServerReconciler{DefaultAnalyticsIngestURL: tc.defaultIngest}
 			if got := r.analyticsEnabled(tc.server); got != tc.wantAnalytics {
 				t.Errorf("analyticsEnabled() = %v, want %v", got, tc.wantAnalytics)
+			}
+		})
+	}
+}
+
+func newDeploymentTestReconciler(t *testing.T, registry *RegistryConfig, objs ...client.Object) (*MCPServerReconciler, client.Client) {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	for _, add := range []func(*runtime.Scheme) error{mcpv1alpha1.AddToScheme, appsv1.AddToScheme, corev1.AddToScheme} {
+		if err := add(scheme); err != nil {
+			t.Fatalf("scheme: %v", err)
+		}
+	}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
+	return &MCPServerReconciler{Client: c, Scheme: scheme, ProvisionedRegistry: registry}, c
+}
+
+func canaryTestServer(rollout *mcpv1alpha1.RolloutConfig) *mcpv1alpha1.MCPServer {
+	disabled := false
+	return &mcpv1alpha1.MCPServer{
+		ObjectMeta: metav1.ObjectMeta{Name: "demo", Namespace: "team", UID: types.UID("uid-demo")},
+		Spec: mcpv1alpha1.MCPServerSpec{
+			Image: "example.com/org/demo", ImageTag: "v1", Port: 8088,
+			Replicas: int32Ptr(3), Rollout: rollout,
+			Gateway: &mcpv1alpha1.GatewayConfig{Enabled: &disabled},
+		},
+	}
+}
+
+func TestReconcileCanaryDeployment(t *testing.T) {
+	ctx := context.Background()
+	key := types.NamespacedName{Namespace: "team", Name: "demo-canary"}
+	canaryRollout := func(replicas *int32) *mcpv1alpha1.RolloutConfig {
+		return &mcpv1alpha1.RolloutConfig{Strategy: mcpv1alpha1.RolloutStrategyCanary, CanaryReplicas: replicas}
+	}
+
+	t.Run("enabled creates a canary track deployment", func(t *testing.T) {
+		r, c := newDeploymentTestReconciler(t, nil)
+		server := canaryTestServer(canaryRollout(int32Ptr(1)))
+		if err := r.reconcileCanaryDeployment(ctx, server); err != nil {
+			t.Fatalf("reconcileCanaryDeployment() error = %v", err)
+		}
+		got := &appsv1.Deployment{}
+		if err := c.Get(ctx, key, got); err != nil {
+			t.Fatalf("canary deployment not created: %v", err)
+		}
+		if got.Spec.Replicas == nil || *got.Spec.Replicas != 1 {
+			t.Errorf("replicas = %v, want 1", ptrValue(got.Spec.Replicas))
+		}
+		if got.Labels["mcpruntime.org/rollout-track"] != "canary" || got.Labels["app"] != "demo" {
+			t.Errorf("labels = %v, want app=demo and track=canary", got.Labels)
+		}
+		if got.Spec.Selector.MatchLabels["mcpruntime.org/rollout-track"] != "canary" {
+			t.Errorf("selector = %v, want canary track", got.Spec.Selector.MatchLabels)
+		}
+		if got.Spec.Template.Labels["mcpruntime.org/rollout-track"] != "canary" {
+			t.Errorf("pod labels = %v, want canary track", got.Spec.Template.Labels)
+		}
+		if len(got.Spec.Template.Spec.Containers) != 1 || got.Spec.Template.Spec.Containers[0].Image != "example.com/org/demo:v1" {
+			t.Errorf("containers = %+v, want single container with image example.com/org/demo:v1", got.Spec.Template.Spec.Containers)
+		}
+		if len(got.OwnerReferences) != 1 || got.OwnerReferences[0].Name != "demo" {
+			t.Errorf("ownerReferences = %+v, want controller owner demo", got.OwnerReferences)
+		}
+		sa := &corev1.ServiceAccount{}
+		if err := c.Get(ctx, types.NamespacedName{Namespace: "team", Name: kubeworkload.ServiceAccount("team").Name}, sa); err != nil {
+			t.Errorf("workload service account not ensured: %v", err)
+		}
+	})
+
+	t.Run("canaryReplicas unset runs zero canary pods", func(t *testing.T) {
+		r, c := newDeploymentTestReconciler(t, nil)
+		if err := r.reconcileCanaryDeployment(ctx, canaryTestServer(canaryRollout(nil))); err != nil {
+			t.Fatalf("reconcileCanaryDeployment() error = %v", err)
+		}
+		got := &appsv1.Deployment{}
+		if err := c.Get(ctx, key, got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Spec.Replicas == nil || *got.Spec.Replicas != 0 {
+			t.Errorf("replicas = %v, want 0", ptrValue(got.Spec.Replicas))
+		}
+	})
+
+	t.Run("changed canaryReplicas updates the existing deployment", func(t *testing.T) {
+		r, c := newDeploymentTestReconciler(t, nil)
+		if err := r.reconcileCanaryDeployment(ctx, canaryTestServer(canaryRollout(int32Ptr(1)))); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.reconcileCanaryDeployment(ctx, canaryTestServer(canaryRollout(int32Ptr(2)))); err != nil {
+			t.Fatal(err)
+		}
+		got := &appsv1.Deployment{}
+		if err := c.Get(ctx, key, got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Spec.Replicas == nil || *got.Spec.Replicas != 2 {
+			t.Errorf("replicas = %v, want 2", ptrValue(got.Spec.Replicas))
+		}
+	})
+
+	t.Run("disabled deletes a leftover canary deployment", func(t *testing.T) {
+		stale := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "demo-canary", Namespace: "team"}}
+		r, c := newDeploymentTestReconciler(t, nil, stale)
+		rolling := &mcpv1alpha1.RolloutConfig{Strategy: mcpv1alpha1.RolloutStrategyRollingUpdate}
+		if err := r.reconcileCanaryDeployment(ctx, canaryTestServer(rolling)); err != nil {
+			t.Fatalf("reconcileCanaryDeployment() error = %v", err)
+		}
+		if err := c.Get(ctx, key, &appsv1.Deployment{}); !apierrors.IsNotFound(err) {
+			t.Fatalf("canary deployment still present, Get error = %v", err)
+		}
+	})
+
+	t.Run("disabled without a canary deployment is a no-op", func(t *testing.T) {
+		r, c := newDeploymentTestReconciler(t, nil)
+		if err := r.reconcileCanaryDeployment(ctx, canaryTestServer(nil)); err != nil {
+			t.Fatalf("reconcileCanaryDeployment() error = %v", err)
+		}
+		list := &appsv1.DeploymentList{}
+		if err := c.List(ctx, list); err != nil || len(list.Items) != 0 {
+			t.Fatalf("deployments = %v (err %v), want none", list.Items, err)
+		}
+	})
+
+	t.Run("invalid resource quantity surfaces as an error and creates nothing", func(t *testing.T) {
+		r, c := newDeploymentTestReconciler(t, nil)
+		server := canaryTestServer(canaryRollout(int32Ptr(1)))
+		server.Spec.Resources.Requests = &mcpv1alpha1.ResourceList{CPU: "not-a-quantity"}
+		if err := r.reconcileCanaryDeployment(ctx, server); err == nil {
+			t.Fatal("reconcileCanaryDeployment() error = nil, want invalid CPU request error")
+		}
+		if err := c.Get(ctx, key, &appsv1.Deployment{}); !apierrors.IsNotFound(err) {
+			t.Fatalf("canary deployment exists after failed reconcile, Get error = %v", err)
+		}
+	})
+}
+
+func TestEnsureRegistryPullSecret(t *testing.T) {
+	ctx := context.Background()
+	type dockerConfig struct {
+		Auths map[string]struct {
+			Username string `json:"username"`
+			Password string `json:"password"`
+			Auth     string `json:"auth"`
+		} `json:"auths"`
+	}
+	cfg := func(mutate func(*RegistryConfig)) *RegistryConfig {
+		c := &RegistryConfig{URL: "reg.example.com", Username: "bot", Password: "fake-password-1"}
+		mutate(c)
+		return c
+	}
+
+	t.Run("creates a dockerconfigjson secret under the default name", func(t *testing.T) {
+		r, c := newDeploymentTestReconciler(t, cfg(func(*RegistryConfig) {}))
+		if err := r.ensureRegistryPullSecret(ctx, "team"); err != nil {
+			t.Fatalf("ensureRegistryPullSecret() error = %v", err)
+		}
+		secret := &corev1.Secret{}
+		if err := c.Get(ctx, types.NamespacedName{Namespace: "team", Name: "mcp-runtime-registry-pull"}, secret); err != nil {
+			t.Fatalf("pull secret not created: %v", err)
+		}
+		if secret.Type != corev1.SecretTypeDockerConfigJson {
+			t.Errorf("type = %q, want %q", secret.Type, corev1.SecretTypeDockerConfigJson)
+		}
+		var parsed dockerConfig
+		if err := json.Unmarshal(secret.Data[corev1.DockerConfigJsonKey], &parsed); err != nil {
+			t.Fatalf("invalid docker config JSON: %v", err)
+		}
+		entry, ok := parsed.Auths["reg.example.com"]
+		if !ok || entry.Username != "bot" || entry.Password != "fake-password-1" {
+			t.Fatalf("auths = %+v, want credentials for reg.example.com", parsed.Auths)
+		}
+		// base64("bot:fake-password-1")
+		if entry.Auth != "Ym90OmZha2UtcGFzc3dvcmQtMQ==" {
+			t.Errorf("auth = %q, want Ym90OmZha2UtcGFzc3dvcmQtMQ==", entry.Auth)
+		}
+	})
+
+	t.Run("honours a custom secret name", func(t *testing.T) {
+		r, c := newDeploymentTestReconciler(t, cfg(func(c *RegistryConfig) { c.SecretName = "custom-pull" }))
+		if err := r.ensureRegistryPullSecret(ctx, "team"); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Get(ctx, types.NamespacedName{Namespace: "team", Name: "custom-pull"}, &corev1.Secret{}); err != nil {
+			t.Fatalf("custom-named secret not created: %v", err)
+		}
+	})
+
+	t.Run("rotated password overwrites the existing secret", func(t *testing.T) {
+		old := &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: "mcp-runtime-registry-pull", Namespace: "team"},
+			Data:       map[string][]byte{corev1.DockerConfigJsonKey: []byte(`{"auths":{}}`)},
+		}
+		r, c := newDeploymentTestReconciler(t, cfg(func(*RegistryConfig) {}), old)
+		if err := r.ensureRegistryPullSecret(ctx, "team"); err != nil {
+			t.Fatal(err)
+		}
+		secret := &corev1.Secret{}
+		if err := c.Get(ctx, types.NamespacedName{Namespace: "team", Name: "mcp-runtime-registry-pull"}, secret); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(secret.Data[corev1.DockerConfigJsonKey]), "fake-password-1") {
+			t.Errorf("secret data was not refreshed")
+		}
+		if secret.Type != corev1.SecretTypeDockerConfigJson {
+			t.Errorf("type = %q, want %q", secret.Type, corev1.SecretTypeDockerConfigJson)
+		}
+	})
+
+	noop := []struct {
+		name     string
+		registry *RegistryConfig
+	}{
+		{name: "no registry configured", registry: nil},
+		{name: "missing URL", registry: cfg(func(c *RegistryConfig) { c.URL = "" })},
+		{name: "missing username", registry: cfg(func(c *RegistryConfig) { c.Username = "" })},
+		{name: "missing password", registry: cfg(func(c *RegistryConfig) { c.Password = "" })},
+	}
+	for _, tc := range noop {
+		t.Run("no-op with "+tc.name, func(t *testing.T) {
+			r, c := newDeploymentTestReconciler(t, tc.registry)
+			if err := r.ensureRegistryPullSecret(ctx, "team"); err != nil {
+				t.Fatalf("ensureRegistryPullSecret() error = %v", err)
+			}
+			list := &corev1.SecretList{}
+			if err := c.List(ctx, list); err != nil || len(list.Items) != 0 {
+				t.Fatalf("created %d secrets (list err %v), want none", len(list.Items), err)
 			}
 		})
 	}
