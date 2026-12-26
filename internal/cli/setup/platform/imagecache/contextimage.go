@@ -58,14 +58,14 @@ func ContextHash(ctxDir, dockerfile string, buildArgs map[string]string, platfor
 	for _, name := range names {
 		writeField(h, name+"="+buildArgs[name])
 	}
-	dfBytes, err := os.ReadFile(dockerfile)
+	dfBytes, err := os.ReadFile(dockerfile) // #nosec G304 -- reads files of the explicit Docker build context being hashed, from a directory walk rooted at it.
 	if err != nil {
 		return "", fmt.Errorf("read Dockerfile: %w", err)
 	}
 	writeField(h, string(dfBytes))
 
 	var ignoreText string
-	if b, err := os.ReadFile(filepath.Join(root, ".dockerignore")); err == nil {
+	if b, err := os.ReadFile(filepath.Join(root, ".dockerignore")); err == nil { // #nosec G304 -- reads files of the explicit Docker build context being hashed, from a directory walk rooted at it.
 		ignoreText = string(b)
 	}
 	matcher := parseDockerignore(ignoreText)
@@ -119,7 +119,7 @@ func ContextHash(ctxDir, dockerfile string, buildArgs map[string]string, platfor
 			writeField(h, link)
 		case info.Mode().IsRegular():
 			writeField(h, fmt.Sprintf("%d", info.Size()))
-			f, err := os.Open(abs)
+			f, err := os.Open(abs) // #nosec G304 -- reads files of the explicit Docker build context being hashed, from a directory walk rooted at it.
 			if err != nil {
 				return "", err
 			}

@@ -44,7 +44,7 @@ func dockerfileHasFloatingBase(root, rel string) bool {
 	if rel == "" {
 		return true
 	}
-	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel))) // #nosec G304 -- path is a fixed repository-relative build input joined to the checkout root.
 	if err != nil {
 		return true
 	}
@@ -175,7 +175,7 @@ func moduleHashLines(repoRoot string, modules []goModuleInfo) (lines []string, o
 // goModDirectiveLines returns the `go` and `toolchain` lines of a go.mod. ok is
 // false when the file cannot be read.
 func goModDirectiveLines(root, rel string) (lines []string, ok bool) {
-	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel))) // #nosec G304 -- path is a fixed repository-relative build input joined to the checkout root.
 	if err != nil {
 		return nil, false
 	}
