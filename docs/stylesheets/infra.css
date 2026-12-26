@@ -837,3 +837,12 @@ body {
     animation: none !important;
   }
 }
+
+/* Seven section tabs plus Home: keep them on one row on laptop widths. */
+.md-tabs__item {
+  padding-left: 0.4rem;
+  padding-right: 0.4rem;
+}
+.md-tabs__link {
+  font-size: 0.68rem;
+}

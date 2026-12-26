@@ -23,10 +23,13 @@ theme:
   favicon: assets/brand/mcp-runtime-icon.png
   font: false
   features:
+    - navigation.tabs
     - navigation.sections
     - navigation.expand
     - navigation.top
     - navigation.tracking
+    - navigation.footer
+    - toc.follow
     - search.highlight
     - search.suggest
     - content.code.copy
@@ -67,11 +70,14 @@ nav:
           - Multi-Team Access: learn/03-multi-team-access.md
   - Server and Client Guides:
       - Overview: usage-overview.md
-      - Server Publishing: publish-mcp-server.md
-      - Teams and Access: teams-and-access.md
-      - Credential Broker: credential-broker.md
-      - Client Connections: connect-clients.md
-      - MCP OAuth: mcp-oauth.md
+      - Publish and Deploy:
+          - Server Publishing: publish-mcp-server.md
+      - Access and Credentials:
+          - Teams and Access: teams-and-access.md
+          - Credential Broker: credential-broker.md
+      - Connect Clients:
+          - Client Connections: connect-clients.md
+          - MCP OAuth: mcp-oauth.md
       - MCP Implementation Reference:
           - Overview: mcp-implementation/README.md
           - Session Lifecycle: mcp-implementation/session-lifecycle.md
@@ -100,7 +106,6 @@ nav:
       - Core Concepts: core-concepts.md
       - Identity and Authorization: identity-and-authorization.md
       - SPIFFE Agent Identity: spiffe-agent-identity.md
-      - Scoped Credential Broker: credential-broker.md
       - Architecture: architecture.md
   - CLI and API Reference:
       - Overview: reference-overview.md
@@ -122,9 +127,10 @@ nav:
           - Gateway Session Sync: contributor/gateway-session-sync.md
           - Bundled MCP Auth Pin: contributor/mcp-auth-pin.md
           - Release Gate: contributor/release-gate.md
-          - Gateway Session Sync: contributor/gateway-session-sync.md
           - Production Audit Fixture: prod-audit.md
           - Regression Coverage: contributor/regression-index.md
+          - UI Design Review: contributor/ui-design-review.md
+          - UI Overview QA: contributor/ui-overview-qa.md
   - Implementation Details:
       - Overview: internals/README.md
       - Contracts and Flows:
@@ -138,15 +144,14 @@ nav:
           - Operator: internals/operator.md
           - MCPServer Port Transitions: internals/operator-port-transitions.md
           - Component Inventory: internals/component-inventory.md
-          - MCPServer Port Transitions: internals/operator-port-transitions.md
       - Security and Lifecycle:
           - Credential Ownership: internals/credential-consumers.md
           - Operator Secret Access: internals/operator-secret-access.md
           - Dependency Rollouts: internals/dependency-rollouts.md
+          - Registry Authentication: internals/registry-auth.md
           - Log Collector Admission: internals/log-collector-admission.md
       - Developer References:
           - Package Docs Hosting: internals/pkgsite.md
           - Design Background: internals/gateway-platform-inspirations.md
           - Tool Call Idempotency ADR: internals/gateway-idempotency.md
           - Tests and Coverage: internals/testing.md
-      - Registry Authentication: internals/registry-auth.md
