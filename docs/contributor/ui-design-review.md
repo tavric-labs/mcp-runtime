@@ -3,6 +3,11 @@
 Reviewed 2026-10-25 for the workspace, agent, platform, access and analytics changes in
 [PR #859](https://github.com/tavric-labs/mcp-runtime/pull/859).
 
+Audience: contributors changing console layout or reviewing UI work. This page
+records the design research behind the console and what the review checked; the
+test evidence is in [Console UI verification](ui-overview-qa.md). It assumes no
+setup. Read the research first, then the review checks.
+
 ## Research and application
 
 - [IBM Carbon dashboard guidance](https://www.carbondesignsystem.com/building-blocks/data-visualization/dashboards)

@@ -5,9 +5,12 @@ their tools. A server describes what runs, a grant says what an agent may do,
 and a session records time-limited access. The gateway checks each tool call.
 The adapter helps an MCP client connect with the right identity.
 
-The sections below explain the resources behind these ideas. For the full
-authorization model, see
-[Identity and authorization](identity-and-authorization.md).
+This page is for anyone new to MCP Runtime: server authors, team owners and
+operators. It needs no prior setup. The sections below explain the resources
+behind these ideas, from the platform trust model through each resource to the
+`.mcp/servers.yaml` file. For the full authorization model, see
+[Identity and authorization](identity-and-authorization.md); for a hands-on
+workflow, see [Server and Client Guides](usage-overview.md).
 
 ## The whole thing, as a building
 
@@ -116,7 +119,7 @@ When you run `mcp-runtime server deploy`, the operator reconciles an `MCPServer`
 a Kubernetes `Deployment`, `Service`, and `Ingress`. If you delete one of them, the
 operator recreates it.
 
-```yaml
+```text
 # What the operator creates from one MCPServer
 Deployment  → runs your server image
 Service     → exposes it inside the cluster
@@ -141,7 +144,8 @@ Team ownership lets the platform check that an agent is being granted access by
 and for the right team. The directory is governance metadata; the ID alone does
 not authenticate a process or prove what software made a request.
 
-Create or list records through the platform API using the CLI:
+Create or list records with the CLI, which calls the platform API (sign in
+first):
 
 ```bash
 mcp-runtime agent create acme --name "Release assistant"
@@ -171,7 +175,7 @@ Grants are scoped to a server and match a human, agent, team, or combination of
 those identities. With allow-list policy and the default deny decision, a
 caller without a matching grant cannot call tools.
 
-```
+```text
 MCPAccessGrant
   serverRef: payments          ← which server
   subject:
@@ -194,7 +198,8 @@ Grants are created with `mcp-runtime access grant init` and applied with
 
 A session is a platform-owned Postgres record for a human, agent, and team
 identity on one server for a fixed period. It is not a Kubernetes CRD.
-`MCPAgentSession` is retained as the YAML input kind for admin platform apply. The grant is separate standing policy; an adapter-issued session is
+`MCPAgentSession` is retained only as the YAML input kind for admin platform
+apply. The grant is separate standing policy; an adapter-issued session is
 created only when the platform finds a matching enabled grant. A session carries:
 
 - `consentedTrust`: the trust ceiling the user consented to
@@ -205,7 +210,7 @@ When `session.required: true`, the gateway checks for a matching active session
 on each tool call. A missing, expired, or revoked required session denies the
 call. When sessions are optional, trust falls back to the grant's `maxTrust`.
 
-```
+```text
 MCPAgentSession
   serverRef: payments
   subject:
@@ -362,7 +367,7 @@ agent process). It:
 
 The adapter does not make authorization decisions; the gateway does.
 
-```
+```text
 Your MCP client → adapter proxy (localhost:8099) → gateway → MCP server
 ```
 

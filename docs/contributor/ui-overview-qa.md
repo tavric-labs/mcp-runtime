@@ -1,5 +1,11 @@
 # Console UI verification
 
+Audience: contributors and release reviewers. This page is a point-in-time
+record of the browser fixture evidence for a console change; it is not a
+runbook. For the research behind the design, see
+[the design review](ui-design-review.md). To re-run live checks, start from
+[Local Cluster Setup](local-kind.md).
+
 Evidence for the console changes based on `492fc2fe`, including the follow-up
 workspace, agent, analytics and access redesign. Browser data is explicitly
 fixture-backed: it verifies presentation and request contracts, not live server
