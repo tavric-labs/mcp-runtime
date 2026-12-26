@@ -263,6 +263,11 @@ namespace and 150 seconds, and a namespace that cannot be read is recorded in
 `bash test/e2e/rollout_diagnostics_test.sh` checks failure preservation,
 redaction, and collection before cleanup without contacting a cluster.
 
+`bash test/e2e/k8s_wait_helpers_test.sh` checks the event-driven Kubernetes
+waits (`test/e2e/lib/k8s-wait.sh`) with fake tools: delete-wait and readiness
+timeouts must fail rather than be masked, and an unauthenticated public registry
+catalog answering 2xx fails on its first attempt.
+
 For the component-level request paths behind each scenario, see [Request Flows](request-flows.md).
 
 Useful local runs (first prepare the cluster with

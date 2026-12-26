@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Loaded only by the guarded Kind QA adapter-certificates scenario.
 
+# shellcheck source=../lib/poll.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/poll.sh"
+
 cross_team_cli() {
   local actor_token="$1"
   shift
@@ -118,7 +121,7 @@ PY
   credentials_b="$(parse_adapter_enroll_credential_dir "${enrollment}")"
   session_b="$(printf '%s\n' "${enrollment}" | sed -n 's#.*issued spiffe://[^ ]*/session/\([^ ]*\).*#\1#p')"
   [[ -n "${session_b}" ]] || { echo "cross-team enrollment did not report its session" >&2; return 1; }
-  local host url status mcp_session deadline initialize_body
+  local host url status mcp_session initialize_body
   host="$(kubectl get mcpserver "${server_name}" -n "${namespace_a}" -o jsonpath='{.spec.ingressHost}')"
   url="https://127.0.0.1:${TRAEFIK_TLS_PORT}/${server_name}/mcp"
   initialize_body="$(CROSS_PROTOCOL="${MCP_PROTOCOL_VERSION}" python3 -c 'import json,os; print(json.dumps({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":os.environ["CROSS_PROTOCOL"],"capabilities":{},"clientInfo":{"name":"cross-team-e2e","version":"1"}}}))')"
@@ -139,14 +142,13 @@ PY
   python3 "${PROJECT_ROOT}/test/e2e/cross_team_assertions.py" revoked --url "${url}" \
     --credentials "${credentials_b}" --host "${host}" --protocol "${MCP_PROTOCOL_VERSION}" --mcp-session "${mcp_session}"
 
-  deadline=$((SECONDS+120))
-  while true; do
+  cross_team_attribution_arrived() {
     curl -fsS -H "Authorization: Bearer ${admin_token}" \
-      "http://127.0.0.1:${PLATFORM_PORT}/api/v1/events?namespace=${namespace_a}&server=${server_name}&limit=100" >"${WORKDIR}/cross-team-events.json"
-    if python3 "${PROJECT_ROOT}/test/e2e/cross_team_assertions.py" attribution --server "${server_name}" --session "${session_b}" \
-      --subject-team "${team_b_id}" --resource-team "${team_a_id}" <"${WORKDIR}/cross-team-events.json"; then break; fi
-    ((SECONDS<deadline)) || { echo "cross-team actor/authority analytics did not arrive" >&2; return 1; }
-    sleep 2
-  done
+      "http://127.0.0.1:${PLATFORM_PORT}/api/v1/events?namespace=${namespace_a}&server=${server_name}&limit=100" >"${WORKDIR}/cross-team-events.json" &&
+      python3 "${PROJECT_ROOT}/test/e2e/cross_team_assertions.py" attribution --server "${server_name}" --session "${session_b}" \
+        --subject-team "${team_b_id}" --resource-team "${team_a_id}" <"${WORKDIR}/cross-team-events.json"
+  }
+  # Same 120s ceiling; starts at 0.5s so already-persisted events return at once.
+  poll_until 120 0.5 2 cross_team_attribution_arrived || { echo "cross-team actor/authority analytics did not arrive" >&2; return 1; }
   log_line policy "three-team certificate delegation, denial, revocation and persisted attribution passed"
 )

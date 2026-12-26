@@ -523,6 +523,7 @@ STAGE_LOG_DIR="${WORKDIR}/stage-logs"
 source "${PROJECT_ROOT}/test/e2e/lib/rollout-diagnostics.sh"
 # shellcheck source=lib/poll.sh
 source "${PROJECT_ROOT}/test/e2e/lib/poll.sh"
+source "${PROJECT_ROOT}/test/e2e/lib/k8s-wait.sh"
 KIND_CONFIG="$(mktemp)"
 KUBECONFIG_FILE="$(mktemp)"
 KUBECONFIG_BACKUP_FILE="$(mktemp)"
@@ -3578,7 +3579,7 @@ delete_mcp_server_and_wait() {
   local timeout="${3:-120s}"
 
   ./bin/mcp-runtime server --use-kube delete "${server_name}" --namespace "${namespace}"
-  kubectl wait --for=delete "mcpserver/${server_name}" -n "${namespace}" --timeout="${timeout}" || true
+  e2e_wait_deleted "mcpserver/${server_name}" "${namespace}" "${timeout}"
 }
 
 cleanup_mcp_server_and_wait() {
@@ -3592,7 +3593,7 @@ cleanup_mcp_server_and_wait() {
 
   log_line warn "server delete ${server_name} failed; falling back to kubectl cleanup"
   kubectl delete "mcpserver/${server_name}" -n "${namespace}" --ignore-not-found --wait=false
-  kubectl wait --for=delete "mcpserver/${server_name}" -n "${namespace}" --timeout="${timeout}" || true
+  e2e_wait_deleted "mcpserver/${server_name}" "${namespace}" "${timeout}"
 }
 
 start_local_registry() {
@@ -3642,23 +3643,10 @@ platform_cache_ready() {
   fi
   [[ "$(kubectl get statefulset kafka -n mcp-observability -o jsonpath='{.spec.replicas}' 2>/dev/null)" == "${expected_kafka_replicas}" ]] || return 1
   kubectl get namespace registry mcp-runtime mcp-platform mcp-observability mcp-log-collector mcp-servers-org >/dev/null 2>&1 || return 1
-  kubectl rollout status deploy/registry -n registry --timeout=5s >/dev/null 2>&1 || return 1
-  kubectl rollout status deploy/mcp-runtime-operator-controller-manager -n mcp-runtime --timeout=5s >/dev/null 2>&1 || return 1
-  kubectl rollout status deploy/traefik -n traefik --timeout=5s >/dev/null 2>&1 || return 1
-  kubectl rollout status deploy/mcp-platform-api -n mcp-platform --timeout=5s >/dev/null 2>&1 || return 1
-  kubectl rollout status deploy/mcp-runtime-api -n mcp-platform --timeout=5s >/dev/null 2>&1 || return 1
-  kubectl rollout status deploy/mcp-analytics-api -n mcp-observability --timeout=5s >/dev/null 2>&1 || return 1
-  kubectl rollout status deploy/mcp-platform-gateway -n mcp-platform --timeout=5s >/dev/null 2>&1 || return 1
-  kubectl rollout status deploy/mcp-ui -n mcp-platform --timeout=5s >/dev/null 2>&1 || return 1
-  kubectl rollout status statefulset/mcp-postgres -n mcp-platform --timeout=5s >/dev/null 2>&1 || return 1
-  kubectl rollout status deploy/mcp-ingest -n mcp-observability --timeout=5s >/dev/null 2>&1 || return 1
-  kubectl rollout status deploy/mcp-processor -n mcp-observability --timeout=5s >/dev/null 2>&1 || return 1
-  kubectl rollout status statefulset/clickhouse -n mcp-observability --timeout=5s >/dev/null 2>&1 || return 1
-  kubectl rollout status statefulset/kafka -n mcp-observability --timeout=5s >/dev/null 2>&1 || return 1
-  kubectl wait --for=condition=complete job/kafka-topic-init -n mcp-observability --timeout=5s >/dev/null 2>&1 || return 1
-  kubectl rollout status daemonset/promtail -n mcp-log-collector --timeout=5s >/dev/null 2>&1 || return 1
-  kubectl rollout status statefulset/loki -n mcp-observability --timeout=5s >/dev/null 2>&1 || return 1
-  kubectl rollout status statefulset/tempo -n mcp-observability --timeout=5s >/dev/null 2>&1 || return 1
+  # One list call evaluated once with the rollout-status predicate, instead
+  # of 17 kubectl spawns that each wait up to 5s.
+  kubectl get deploy,statefulset,daemonset,job -A -o json 2>/dev/null |
+    e2e_workloads_ready_from_json "${expected_kafka_replicas}" || return 1
 }
 
 reset_traefik_namespace_watches() {
@@ -4182,7 +4170,7 @@ EOF
     --image docker.io/library/nginx \
     --tag 1.27-alpine
   ./bin/mcp-runtime server --use-kube delete "${TEMP_CLI_SERVER}" --namespace mcp-servers-org
-  kubectl wait --for=delete "mcpserver/${TEMP_CLI_SERVER}" -n mcp-servers-org --timeout=120s || true
+  e2e_wait_deleted "mcpserver/${TEMP_CLI_SERVER}" mcp-servers-org 120s || exit 1
 
   echo "[deploy] using single primary MCP server ${SERVER_NAME} (extra sample servers disabled; budget=$(e2e_mcp_server_budget))"
 
@@ -4629,20 +4617,7 @@ if checkpoint_enabled "oauth"; then
   recover_traefik_port_forward_if_needed || true
   echo "[registry] checking public ingress admin auth"
   REGISTRY_PUBLIC_URL="http://127.0.0.1:${TRAEFIK_PORT}/v2/_catalog"
-  REGISTRY_UNAUTH_STATUS=""
-  for attempt in $(seq 1 12); do
-    recover_traefik_port_forward_if_needed || true
-    REGISTRY_UNAUTH_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' -H "Host: registry.local" "${REGISTRY_PUBLIC_URL}" || true)"
-    if [[ "${REGISTRY_UNAUTH_STATUS}" == "401" || "${REGISTRY_UNAUTH_STATUS}" == "403" ]]; then
-      break
-    fi
-    echo "[registry] unauthenticated public registry catalog returned ${REGISTRY_UNAUTH_STATUS:-empty} on attempt ${attempt}/12; retrying"
-    sleep 2
-  done
-  if [[ "${REGISTRY_UNAUTH_STATUS}" != "401" && "${REGISTRY_UNAUTH_STATUS}" != "403" ]]; then
-    echo "[registry][fail] unauthenticated public registry catalog returned ${REGISTRY_UNAUTH_STATUS}, want 401 or 403" >&2
-    exit 1
-  fi
+  e2e_registry_unauth_denied "${REGISTRY_PUBLIC_URL}" 12 || exit 1
   REGISTRY_ADMIN_STATUS=""
   for attempt in $(seq 1 12); do
     recover_traefik_port_forward_if_needed || true
@@ -4911,15 +4886,9 @@ EOF
     kubectl rollout restart "deploy/${OAUTH_ISSUER_NAME}" -n mcp-servers-org >/dev/null
   fi
   kubectl rollout status "deploy/${OAUTH_ISSUER_NAME}" -n mcp-servers-org --timeout=180s
-  OAUTH_ISSUER_ENDPOINT_READY=0
-  for _oauth_endpoint_try in $(seq 1 60); do
-    if [[ -n "$(kubectl get endpoints "${OAUTH_ISSUER_NAME}" -n mcp-servers-org -o jsonpath='{.subsets[0].addresses[0].ip}' 2>/dev/null || true)" ]]; then
-      OAUTH_ISSUER_ENDPOINT_READY=1
-      break
-    fi
-    sleep 2
-  done
-  if [[ "${OAUTH_ISSUER_ENDPOINT_READY}" != "1" ]]; then
+  # Event-driven: same 120s ceiling as the former 60x2s poll; the endpoint
+  # readiness assertion stays.
+  if ! kubectl wait --for=jsonpath='{.subsets[0].addresses[0].ip}' "endpoints/${OAUTH_ISSUER_NAME}" -n mcp-servers-org --timeout=120s; then
     echo "timed out waiting for OAuth issuer service endpoint" >&2
     kubectl get svc,endpoints,pods -n mcp-servers-org -o wide >&2 || true
     kubectl describe deployment "${OAUTH_ISSUER_NAME}" -n mcp-servers-org >&2 || true

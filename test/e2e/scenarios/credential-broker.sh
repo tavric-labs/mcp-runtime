@@ -26,6 +26,9 @@
 CREDENTIAL_BROKER_ASSERT="${PROJECT_ROOT}/test/e2e/credential_broker_assertions.py"
 CREDENTIAL_BROKER_HEADER="X-Mcp-Credential-Token"
 
+# shellcheck source=../lib/poll.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/poll.sh"
+
 broker_call() {
   # broker_call CREDS URL HOST SESSION OUT HEADERS BODY [extra curl args...]
   local creds="$1" url="$2" host="$3" session="$4" out="$5" headers="$6" body="$7"
@@ -217,13 +220,12 @@ PY
   call no-binding "${creds_bound}" "${url_bound}" "${host_bound}" "${sess_bound}" fingerprint
   "${assert[@]}" denied --status "${CB_STATUS}" --body "${dir}/no-binding.json" --headers "${dir}/no-binding.headers" --secret-file "${secret_file}"
   cross_team_cli "${token}" access grant revoke-sessions "${bound}-grant" --namespace "${namespace}"
-  local deadline=$((SECONDS+60))
-  while true; do
+  credential_broker_revoked_denied() {
     call revoked "${creds_bound}" "${url_bound}" "${host_bound}" "${sess_bound}" fingerprint
-    [[ "${CB_STATUS}" == 401 || "${CB_STATUS}" == 403 ]] && break
-    ((SECONDS<deadline)) || { echo "revoked session still served: HTTP ${CB_STATUS}" >&2; return 1; }
-    sleep 2
-  done
+    [[ "${CB_STATUS}" == 401 || "${CB_STATUS}" == 403 ]]
+  }
+  # Same 60s ceiling; starts at 0.5s because revocation usually lands at once.
+  poll_until 60 0.5 2 credential_broker_revoked_denied || { echo "revoked session still served: HTTP ${CB_STATUS}" >&2; return 1; }
   "${assert[@]}" denied --status "${CB_STATUS}" --body "${dir}/revoked.json" --headers "${dir}/revoked.headers" --secret-file "${secret_file}"
 
   log_line policy "credential broker: audit rows are metadata only; no value in CLI output or logs"

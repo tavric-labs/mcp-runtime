@@ -19,6 +19,7 @@ PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 QA_E2E_SCRIPT="${PROJECT_ROOT}/test/e2e/qa-e2e.sh"
 SELECT_SCRIPT="${PROJECT_ROOT}/test/e2e/select_pr_scenarios.sh"
 bash "${SCRIPT_DIR}/rollout_diagnostics_test.sh"
+bash "${SCRIPT_DIR}/k8s_wait_helpers_test.sh"
 python3 - "${QA_E2E_SCRIPT}" "${SCRIPT_DIR}/scenarios/port-transition.sh" <<'PY'
 from pathlib import Path
 import sys
