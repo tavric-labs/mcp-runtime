@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps, ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -68,6 +68,23 @@ describe("AppShell", () => {
     expect(document.title).toBe("Agents · MCP Runtime");
   });
 
+  it("offers sign-in from the sidebar when signed out", async () => {
+    const user = userEvent.setup();
+    const onSignIn = vi.fn();
+    render(shell({ auth: { authenticated: false }, onSignIn }));
+
+    await user.click(screen.getByTestId("sidebar-signin-button"));
+    expect(onSignIn).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows page descriptions as visible text in the compact menu", async () => {
+    const user = userEvent.setup();
+    render(shell({}));
+
+    await user.click(screen.getByTestId("nav-toggle"));
+    expect(screen.getByTestId("mobile-tab-access").querySelector(".nav-item-desc")).not.toBeEmptyDOMElement();
+  });
+
   it("filters pages by description as well as name", async () => {
     const user = userEvent.setup();
     render(shell({}));
@@ -85,5 +102,38 @@ describe("AppShell", () => {
     expect(screen.getByTestId("account-trigger")).toHaveTextContent("Sign in");
     expect(screen.queryByRole("searchbox", { name: "Filter navigation" })).not.toBeInTheDocument();
     expect(screen.queryByText("Workspace")).not.toBeInTheDocument();
+  });
+
+  describe("compact navigation", () => {
+    it("moves focus into the menu on open and returns it to the toggle on Escape", async () => {
+      const user = userEvent.setup();
+      render(shell({}));
+      const toggle = screen.getByTestId("nav-toggle");
+      await user.click(toggle);
+      expect(screen.getByRole("navigation", { name: "Primary (compact)" }).contains(document.activeElement)).toBe(true);
+      await user.keyboard("{Escape}");
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      expect(toggle).toHaveFocus();
+    });
+
+    it("closes on a click outside the menu and returns focus to the toggle", async () => {
+      const user = userEvent.setup();
+      render(shell({}));
+      const toggle = screen.getByTestId("nav-toggle");
+      await user.click(toggle);
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      await user.click(screen.getByText("Page body"));
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      expect(toggle).toHaveFocus();
+    });
+
+    it("stays open for clicks inside the menu", async () => {
+      const user = userEvent.setup();
+      render(shell({}));
+      const toggle = screen.getByTestId("nav-toggle");
+      await user.click(toggle);
+      await user.click(within(screen.getByRole("navigation", { name: "Primary (compact)" })).getAllByRole("heading")[0]);
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+    });
   });
 });

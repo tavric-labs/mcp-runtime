@@ -43,7 +43,11 @@ export function AdminGuard({ auth, onSignIn, children }: AdminGuardProps) {
         <PageHeader title="Administration" />
         <ErrorState
           title="This workspace is restricted to administrators."
-          detail={`Your account is signed in as "${auth.principal?.role || "unknown"}". Ask a platform administrator if you need access.`}
+          detail={
+            auth.principal?.role
+              ? `Your account is signed in as "${auth.principal.role}". Ask a platform administrator if you need access.`
+              : "Your account does not have an administrator role. Ask a platform administrator if you need access."
+          }
           testId="admin-forbidden"
         />
       </>

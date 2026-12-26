@@ -7,6 +7,15 @@ Model Context Protocol (MCP) client to a server on your platform. The adapter is
 a local proxy that runs beside the client: the client connects to a local URL,
 and the adapter forwards requests to the platform over HTTPS.
 
+**Audience:** developers and agent users who connect a client to a deployed
+server (the first sections), and operators who enable adapter certificates on a
+platform (the Enterprise mTLS and SPIFFE section). **Prerequisites:** the
+`mcp-runtime` CLI on your PATH, a platform account that belongs to the server's
+team, and a published server. **Reading order:** [Connect in three
+steps](#connect-in-three-steps), then [Required grant](#required-grant); the
+later sections are reference for enrollment, the macOS service, header mode and
+platform configuration.
+
 ## Connect in three steps
 
 You need a [published server](publish-mcp-server.md) and an
@@ -14,7 +23,8 @@ You need a [published server](publish-mcp-server.md) and an
 team-owned identity that the client uses.
 
 **1. Create a grant** that lets the agent use the server. See
-[Required grant](#required-grant).
+[Required grant](#required-grant). The server's `<namespace>` is its team
+namespace, `mcp-team-<team-slug>`.
 
 **2. Sign in and start the adapter.**
 
@@ -36,6 +46,11 @@ need more.
 ```json
 {"mcpServers": {"<server>": {"url": "http://127.0.0.1:8099"}}}
 ```
+
+If it does not work, see
+[Adapter will not start or client cannot connect](troubleshooting.md#adapter-will-not-start-or-client-cannot-connect),
+and [no_matching_grant](troubleshooting.md#no_matching_grant) or
+[tool_not_granted](troubleshooting.md#tool_not_granted) for denied calls.
 
 ## How the adapter identifies you
 
@@ -83,6 +98,9 @@ spec:
     - name: add
       decision: allow
 ```
+
+Replace `mcp-team-acme` with `mcp-team-<team-slug>` (the same value you pass as
+`--namespace` in step 2), the server name, and a tool the server lists.
 
 ## In-memory enrollment
 
@@ -294,6 +312,9 @@ expiry and redacted errors. A reachable host does not prove MCP authorization.
 Background renewal stays within the existing session. After signing in,
 choosing **Reconnect** explicitly authorizes a fresh session when the previous
 one has expired or requires authorization.
+To fix a wrong or rotated Agent ID, choose **Edit Agent ID…** from a profile's
+**More actions** menu. It keeps the saved credentials and sign-in; choose
+**Reconnect** afterwards to use the new agent.
 
 ```bash
 mcp-runtime adapter service install
@@ -323,8 +344,7 @@ LaunchAgent starts. The companion targets macOS 13 or later on Apple Silicon and
 authoritative target and Swift 5 language mode are in `hack/release/macos-adapter/package.sh`;
 use Xcode 14 or later from [Apple's Xcode distribution](https://developer.apple.com/xcode/)
 and select its command-line tools (`xcode-select --install` for the standalone
-tools). These requirements were reviewed on 2026-10-17; this change does not
-upgrade a developer's installed toolchain. The package script builds both
+tools). These requirements were reviewed on 2026-10-17. The package script builds both
 architectures without opening the app, starting the daemon or contacting a
 platform:
 
@@ -345,9 +365,11 @@ and [Developer ID guidance](https://developer.apple.com/developer-id/).
 Download `MCPRuntimeAdapter-unsigned-preview.zip` from the
 [GitHub release assets](https://github.com/tavric-labs/mcp-runtime/releases/latest).
 The same release includes the universal CLI and `SHA256SUMS` to verify downloads.
-The desktop archive is an unsigned preview; Developer ID signing and notarization
-are not configured for release automation yet. macOS may require you to allow
-the app in **System Settings → Privacy & Security** after opening it.
+The desktop archive is an unsigned preview.
+
+<a id="allow-the-unsigned-app"></a>
+**Allow the unsigned app.** The app is not Developer ID signed or notarized, so
+macOS may block it. If it does, see **System Settings > Privacy & Security**.
 
 Alternatively, install the CLI and desktop app together without sudo:
 
@@ -358,13 +380,16 @@ curl -fsSL https://raw.githubusercontent.com/mcp-runtime/mcp-runtime/main/instal
 The installer verifies both downloads against the release's `SHA256SUMS`, places
 the CLI in `~/.local/bin` and the app in `~/Applications/MCPRuntimeAdapter.app`.
 Set `MCP_RUNTIME_INSTALL_DIR` or `MCP_RUNTIME_APP_DIR` to choose other writable
-directories, or `MCP_RUNTIME_VERSION=v0.12.0` to choose a release. It preserves
+directories, or `MCP_RUNTIME_VERSION=vX.Y.Z` to choose a release; it must include the macOS preview. It preserves
 existing app bundles: quit and move the old app aside before reinstalling.
 It does not start the app or background service, sign in, or change profiles.
 
-Unzip the companion archive, drag **MCP Runtime Adapter.app** into
-**Applications**, then open it. With no service installed, the empty screen
-offers **Install and start**. Sign in with `mcp-runtime auth login`, choose
+Unzip the companion archive, drag **MCPRuntimeAdapter.app** into
+**Applications**, then open it (skip this if you used the installer above). With no service installed, the empty screen
+offers **Install and start**. The zip install does not put `mcp-runtime` on your
+PATH; sign in with
+`/Applications/MCPRuntimeAdapter.app/Contents/Helpers/mcp-runtime auth login --api-url <platform-url>`
+instead. With `mcp-runtime` on PATH, run `mcp-runtime auth login --api-url <platform-url>`. Then choose
 **Add your first profile**, and enter the server name and active Agent ID from
 the platform's **Agents** page. The team comes from the issued platform session.
 Set **Namespace** in Advanced connection settings only when the server is outside
@@ -408,9 +433,12 @@ CLI copies a stable managed binary and preserves profiles. The app and daemon
 require management protocol version 1. To remove startup
 and stop the daemon, run `mcp-runtime adapter service uninstall`; deleting the app alone does
 not uninstall the daemon. Remove stored profiles only through the explicit CLI
-purge option. Signing/notarization and real macOS sleep/wake, install/update/
-uninstall and two-profile desktop acceptance still need release evidence;
-Linux/headless compilation checks cannot establish those results.
+purge option.
+
+Preview: not yet Developer ID signed or notarized. Signing/notarization and real
+macOS sleep/wake, install/update/uninstall and two-profile desktop acceptance
+still need release evidence; Linux/headless compilation checks cannot establish
+those results.
 
 ## Optional header mode
 
@@ -470,6 +498,9 @@ does not accept a client certificate or `--tls-insecure-skip-verify`.
 | `MCP_RUNTIME_REQUEST_TIMEOUT` | Timeout for adapter to runtime requests. |
 | `MCP_RUNTIME_MAX_INBOUND_BYTES` | JSON-RPC request body limit; defaults to 16 MiB. |
 | `MCP_RUNTIME_LOG_LEVEL` | `info` logs runtime denials to stderr. |
+| `MCP_RUNTIME_ADAPTER_REQUESTED_TRUST` | Default session trust request: `low` (default), `medium` or `high`; capped by the grant. |
+| `MCP_RUNTIME_PROTOCOL_VERSION` | Default MCP protocol version; defaults to `2025-06-18`. The proxy forwards the client's own header. |
+| `MCP_RUNTIME_TLS_INSECURE_SKIP_VERIFY` | Skip runtime TLS verification (local Kind default certificate only). |
 
 Non-HTTPS runtime URLs, missing certificates, invalid key pairs, and
 certificate enrollment failures stop the adapter before it begins listening.
@@ -678,8 +709,8 @@ The command generates `client.key` locally and submits only a CSR. The platform
 checks that the SPIFFE URI identifies a session owned by the signed-in
 principal, then returns short-lived `client.crt` and `ca.crt` under
 `MCP_RUNTIME_CONFIG_DIR/certs` (normally `~/.mcpruntime/certs`).
-`--platform-url` takes scheme and host with no `/api` path, and defaults to the
-URL saved by `auth login` or `$MCP_PLATFORM_API_URL`. Because enrollment is
+`--platform-url` takes scheme and host with no `/api` path. It overrides the
+URL saved by `auth login`; `$MCP_PLATFORM_API_URL` supplies its default. Because enrollment is
 session-bound, the grant prerequisite above applies here too.
 
 ```bash
@@ -726,30 +757,32 @@ certificate renewal preserves the explicit request.
 Adapters authenticate with the session-bound certificate; grant and session
 policy authorize that identity. On OAuth-enabled targets they also forward the
 bearer and the gateway binds the certificate session human to the OAuth
-subject. Existing MCPServer resources using the removed `auth.mode: mtls` must
-omit `spec.auth` for cert-only routes or set `auth.mode: oauth` with
-`issuerURL` and `audience` when OAuth is required. Set platform-wide
-`MCP_TRUST_DOMAIN` and `MCP_MTLS_CLUSTER_ISSUER` to enable adapter enrollment;
-test-mode defaults the issuer to `mcp-runtime-ca`.
+subject. For a cert-only route omit `spec.auth`; set `auth.mode: oauth` with
+`issuerURL` and `audience` when OAuth is required. Enable adapter enrollment
+with `MCP_TRUST_DOMAIN` and `--mtls-cluster-issuer` (or
+`MCP_SETUP_MTLS_CLUSTER_ISSUER`) at setup; test mode defaults the issuer to
+`mcp-runtime-ca`.
 
 The gateway derives adapter governance identity from the verified SPIFFE URI
 and the operator-rendered session binding.
 
-## Next steps
-
-Verify an allowed and a denied tool call, then inspect the gateway decisions in
-[Services and Observability](platform-services.md). For identity or policy
-failures, use [Troubleshooting](troubleshooting.md) and
-[Identity and Authorization](identity-and-authorization.md).
-
-For a server requiring OAuth, follow [MCP OAuth](mcp-oauth.md) for token and
-resource configuration. Return to [Server and Client Guides](usage-overview.md)
-for the complete publishing and access flow.
-
-### Server authentication badges
+## Server authentication badges
 
 The **Servers** page shows **OAuth** when the server reports OAuth support, and
 **Header** when it uses caller-supplied credential headers. Servers without
 reported authentication support have no authentication badge. OAuth support
 does not itself mean every connection requires an OAuth token; use the
 server's connection instructions and adapter requirements.
+
+## Next steps
+
+Verify an allowed and a denied tool call, then inspect the gateway decisions in
+[Services and Observability](platform-services.md). For adapter startup or connection
+problems, use
+[Adapter will not start or client cannot connect](troubleshooting.md#adapter-will-not-start-or-client-cannot-connect).
+For identity or policy failures, use [Troubleshooting](troubleshooting.md) and
+[Identity and Authorization](identity-and-authorization.md).
+
+For a server requiring OAuth, follow [MCP OAuth](mcp-oauth.md) for token and
+resource configuration. Return to [Server and Client Guides](usage-overview.md)
+for the complete publishing and access flow.

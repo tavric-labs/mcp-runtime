@@ -499,3 +499,27 @@ func captureStdout(t *testing.T, fn func() error) string {
 	}
 	return string(out)
 }
+
+func TestMissingIdentityMessageIsKindSpecific(t *testing.T) {
+	_, err := buildAccessManifest(accessManifestInitOptions{Kind: "MCPAgentSession", Name: "s", Namespace: "servers", Server: "demo", Trust: "low"})
+	if err == nil || !strings.Contains(err.Error(), "one of --human-id, --agent-id, or --team-id is required") || strings.Contains(err.Error(), "--subject-from-token-file") {
+		t.Fatalf("session error = %v", err)
+	}
+	_, err = buildAccessManifest(accessManifestInitOptions{Kind: "MCPAccessGrant", Name: "g", Namespace: "servers", Server: "demo", Trust: "low"})
+	if err == nil || !strings.Contains(err.Error(), "--subject-from-token-file") || !strings.Contains(err.Error(), "mcp-runtime agent list <team-slug>") {
+		t.Fatalf("grant error = %v", err)
+	}
+}
+
+func TestTeamResourceCommandsDocumentTeamNamespaces(t *testing.T) {
+	cmd := NewWithManager(NewAccessManager(nil, zap.NewNop()))
+	for _, path := range [][]string{{"grant", "get"}, {"grant", "delete"}, {"grant", "enable"}, {"session", "revoke"}, {"grant", "revoke-sessions"}} {
+		c, _, err := cmd.Find(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if usage := c.Flags().Lookup("namespace").Usage; !strings.Contains(usage, "mcp-team-<team-slug>") {
+			t.Fatalf("%v namespace usage = %q", path, usage)
+		}
+	}
+}

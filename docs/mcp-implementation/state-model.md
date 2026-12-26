@@ -23,4 +23,4 @@ For the persistence and revocation contract, see
 [Gateway Session Sync](../contributor/gateway-session-sync.md). For policy
 inputs and identity mapping, see [Identity and Authorization](../identity-and-authorization.md).
 
-Source: [`services/mcp-gateway/session_sync.go`](https://github.com/mcp-runtime/mcp-runtime/blob/main/services/mcp-gateway/session_sync.go), [`internal/agentadapter/proxy.go`](https://github.com/mcp-runtime/mcp-runtime/blob/main/internal/agentadapter/proxy.go), and [`api/v1alpha1/access_types.go`](https://github.com/mcp-runtime/mcp-runtime/blob/main/api/v1alpha1/access_types.go).
+Source: [`services/mcp-gateway/session_sync.go`](https://github.com/tavric-labs/mcp-runtime/blob/main/services/mcp-gateway/session_sync.go), [`internal/agentadapter/proxy.go`](https://github.com/tavric-labs/mcp-runtime/blob/main/internal/agentadapter/proxy.go), and [`api/v1alpha1/access_types.go`](https://github.com/tavric-labs/mcp-runtime/blob/main/api/v1alpha1/access_types.go).

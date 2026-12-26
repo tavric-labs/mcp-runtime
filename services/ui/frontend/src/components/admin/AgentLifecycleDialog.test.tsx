@@ -38,7 +38,8 @@ it("previews visible sessions and verifies recorded revocations while retaining 
   expect(await axe(container, { rules: { "color-contrast": { enabled: false } } })).toHaveNoViolations();
   await user.click(screen.getByTestId("agent-confirm-yes"));
   const result = await screen.findByTestId("agent-lifecycle-result");
-  expect(result).toHaveTextContent("Final agent status: inactive");
+  expect(result).toHaveTextContent("Final agent status: Inactive.");
+  expect(result).toHaveTextContent("Reactivate this agent to allow new sessions.");
   expect(result).toHaveTextContent("1 visible session newly recorded as revoked by agent deactivation");
   expect(result).toHaveTextContent("Manually revoked");
   expect(within(result).getByRole("link", { name: "team-a/live" })).toHaveAttribute("href", expect.stringContaining("namespace=team-a"));
@@ -51,7 +52,7 @@ it("shows partial failure alongside verified final session states", async () => 
   await screen.findByText(/1 visible active session will lose access/);
   await user.click(screen.getByTestId("agent-confirm-yes"));
   expect(await screen.findByRole("alert")).toHaveTextContent("revocation is incomplete");
-  expect(screen.getByTestId("agent-lifecycle-result")).toHaveTextContent("Final agent status: inactive");
+  expect(screen.getByTestId("agent-lifecycle-result")).toHaveTextContent("Final agent status: Inactive");
   await user.click(screen.getByRole("button", { name: "Retry deactivation" }));
   expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(2);
 });
@@ -69,6 +70,7 @@ it("allows cancelling when the impact read fails and sends no write", async () =
   const user = userEvent.setup();
   const { fetchMock, onClose } = setup({ impactError: true });
   await screen.findByText("Session impact could not be loaded.");
+  expect(screen.getByRole("alert")).toHaveTextContent("Deactivation is unavailable until this loads.");
   expect(screen.getByTestId("agent-confirm-yes")).toBeDisabled();
   await user.click(screen.getByTestId("agent-confirm-cancel"));
   expect(onClose).toHaveBeenCalledOnce();

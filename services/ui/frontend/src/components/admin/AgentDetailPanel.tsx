@@ -52,9 +52,9 @@ function initialGrant(agent: AgentRecord, namespace: string): GrantDraft {
 // Where an agent stands and the one thing to do next, from data the page already
 // loads: its state, the grants that currently let it use a server, and its
 // active sessions. Counts cover only records the viewer may see.
-export function agentStanding({ active, usableGrants, activeSessions }: { active: boolean; usableGrants: number; activeSessions: number }): { tone: "ready" | "attention"; text: string } {
-  if (!active) return { tone: "attention", text: "This agent is inactive, so it cannot connect. Reactivate it from Agent lifecycle to use it again." };
-  if (usableGrants === 0) return { tone: "attention", text: "No usable access grant yet, so every tool call is denied. Next: Grant access to a server." };
+export function agentStanding({ active, usableGrants, activeSessions, canManage = true }: { active: boolean; usableGrants: number; activeSessions: number; canManage?: boolean }): { tone: "ready" | "attention"; text: string } {
+  if (!active) return { tone: "attention", text: canManage ? "This agent is inactive, so it cannot connect. Reactivate it from Agent lifecycle to use it again." : "This agent is inactive, so it cannot connect. Ask a team owner or platform administrator to reactivate it." };
+  if (usableGrants === 0) return { tone: "attention", text: canManage ? "No usable access grant yet, so every tool call is denied. Next: Grant access to a server." : "No usable access grant yet, so every tool call is denied. Next: ask a team owner or platform administrator to grant access to a server." };
   if (activeSessions === 0) return { tone: "attention", text: "Granted but not connected. Next: open Connect and start the adapter for this agent." };
   return { tone: "ready", text: `Connected with ${activeSessions.toLocaleString()} active session${activeSessions === 1 ? "" : "s"}. Calls are checked against its grants.` };
 }
@@ -96,7 +96,7 @@ export function AgentDetailPanel({ id, platformAdmin, onBack, initialView, onVie
     { id: "status", header: "Status", cell: (grant) => { const state = grantStatus(grant); return <StatusBadge tone={state.tone}>{state.label}</StatusBadge>; } },
     { id: "actions", header: "Actions", cell: (grant) => canManageResource(grant.namespace) ? <div className="cell-actions">
       <Button variant="ghost" size="sm" disabled={busy} onClick={() => setConfirm({ title: `${grant.disabled ? "Enable" : "Disable"} grant “${grant.name}”?`, body: toggleGrantBody(grant, agent.id), confirmLabel: grant.disabled ? "Enable grant" : "Disable grant", destructive: !grant.disabled, onConfirm: () => act(`Grant “${grant.name}” ${grant.disabled ? "enabled" : "disabled"}.`, () => setGrantDisabled(grant.namespace, grant.name, !grant.disabled)) })}>{grant.disabled ? "Enable" : "Disable"}</Button>
-      <Button variant="ghost" size="sm" disabled={busy} onClick={() => setConfirm({ title: `Revoke sessions for grant “${grant.name}”?`, body: "Matching active sessions will be revoked.", confirmLabel: "Revoke sessions", destructive: true, onConfirm: () => act(`Sessions for grant “${grant.name}” revoked.`, () => revokeGrantSessions(grant.namespace, grant.name)) })}>Revoke sessions</Button>
+      <Button variant="ghost" size="sm" disabled={busy} onClick={() => setConfirm({ title: `Revoke sessions for grant “${grant.name}”?`, body: `Active sessions made under this grant will be revoked${grant.subject?.agentID === agent.id ? " (only this agent’s sessions, since the grant is for this agent)" : ", for every agent this grant covers, not only this one"}. Clients must reconnect to get a new session. ${grant.disabled ? "The grant stays disabled." : "The grant stays enabled, so they can reconnect."}`, confirmLabel: "Revoke sessions", destructive: true, onConfirm: () => act(`Sessions for grant “${grant.name}” revoked.`, () => revokeGrantSessions(grant.namespace, grant.name)) })}>Revoke sessions</Button>
     </div> : null },
   ]);
   const sessionColumns = buildColumns<SessionSummary>([
@@ -116,7 +116,7 @@ export function AgentDetailPanel({ id, platformAdmin, onBack, initialView, onVie
     { id: "server", header: "Server", cell: row => `${row.namespace}/${row.server}` },
     { id: "human", header: "Delegating human", cell: row => row.human_id || "Unreported" },
     { id: "expires", header: "Certificate expires", cell: row => formatTimestamp(row.not_after) },
-    { id: "serial", header: "Serial / fingerprint", cell: row => <><span className="copy-value">{row.serial}</span><span className="cell-detail copy-value">{row.fingerprint_sha256}</span></> },
+    { id: "serial", header: "Serial / fingerprint", cell: row => <><span className="copy-row"><span className="copy-value">{row.serial}</span><CopyButton value={row.serial} label={`Copy certificate serial ${row.serial}`} /></span><span className="cell-detail copy-row"><span className="copy-value">{row.fingerprint_sha256}</span><CopyButton value={row.fingerprint_sha256} label={`Copy certificate fingerprint ${row.fingerprint_sha256}`} /></span></> },
   ]);
 
   const activeSessions = sessions.filter(session => sessionState(session).label === "Active").length;
@@ -126,8 +126,13 @@ export function AgentDetailPanel({ id, platformAdmin, onBack, initialView, onVie
   const granted = [...new Map(grants.filter((grant) => grant.serverRef?.name && ["none", "valid"].includes(expiryState(grant.expiresAt)) && !grant.disabled)
     .map((grant) => { const target = { server: grant.serverRef!.name, namespace: grant.serverRef!.namespace || grant.namespace }; return [`${target.namespace}/${target.server}`, target] as const; })).values()];
   const only = granted.length === 1 ? granted[0] : undefined;
+  const grantsEmptyDetail = agent.status !== "active"
+    ? (canManage ? "This agent is inactive. Reactivate it from Agent lifecycle before granting access." : "This agent is inactive. Ask a team owner or administrator to reactivate it before granting access.")
+    : !canManage ? "Ask a team owner or administrator to grant this agent access to a server."
+    : teamNamespace || teamsQuery.isPending ? "Create a grant to let this agent use a server."
+    : "Create a grant to let this agent use a server. The owning team could not be resolved here, so Grant access is unavailable; refresh the agent or use the CLI.";
   const loginCommand = `mcp-runtime auth login --api-url ${window.location.origin}`;
-  const proxyCommand = `mcp-runtime adapter proxy --runtime-url <https-mcp-url> --server ${only?.server ?? "<server>"} --namespace ${only?.namespace ?? "<namespace>"} --agent ${agent.id} --auto-refresh`;
+  const proxyCommand = `mcp-runtime adapter proxy --runtime-url https://<mcp-host>/${only?.server ?? "<server>"}/mcp --server ${only?.server ?? "<server>"} --namespace ${only?.namespace ?? "<namespace>"} --agent ${agent.id} --auto-refresh`;
 
   return <div className="agent-detail-page" data-testid="agent-detail">
     <PageHeader title={agent.name} description="Team-owned agent identity" breadcrumb={[{ label: "Agents", onClick: onBack }, { label: agent.name }]}
@@ -137,9 +142,9 @@ export function AgentDetailPanel({ id, platformAdmin, onBack, initialView, onVie
       <div className="agent-stable-id"><span className="agent-meta-label">Agent ID</span><div><code translate="no">{agent.id}</code><CopyButton value={agent.id} label="Copy agent ID" /></div></div>
       <dl className="agent-metadata"><div><dt>Created by (user ID)</dt><dd>{agent.created_by || "Not recorded"}</dd></div><div><dt>Created</dt><dd>{formatTimestamp(agent.created_at)}</dd></div><div><dt>Last updated</dt><dd>{formatTimestamp(agent.updated_at)}</dd></div></dl>
     </section>
-    {(() => { const standing = agentStanding({ active: agent.status === "active", usableGrants: granted.length, activeSessions }); return <p className={`notice ${standing.tone === "ready" ? "notice-success" : "notice-warning"}`} role="status" data-testid="agent-standing">{standing.text}</p>; })()}
+    {(() => { const standing = agentStanding({ active: agent.status === "active", usableGrants: granted.length, activeSessions, canManage }); return <p className={`notice ${standing.tone === "ready" ? "notice-success" : "notice-warning"}`} role="status" data-testid="agent-standing">{standing.text}</p>; })()}
     <div role="group" aria-label="Visible session lifecycle"><dl className="agent-summary">
-      <div><dt>Access grants</dt><dd>{grants.length.toLocaleString()}</dd></div>
+      <div><dt>Servers with usable access</dt><dd>{granted.length.toLocaleString()}</dd></div>
       <div><dt>Visible sessions issued</dt><dd>{sessions.length.toLocaleString()}</dd></div>
       <div><dt>Active sessions</dt><dd>{activeSessions.toLocaleString()}</dd></div>
       <div><dt>Certificates recorded <span>Last 7 days</span></dt><dd>{certificates?.recorded.toLocaleString() ?? "—"}</dd></div>
@@ -160,7 +165,7 @@ export function AgentDetailPanel({ id, platformAdmin, onBack, initialView, onVie
       {draft && catalog.status === "ready" ? <GrantForm draft={draft} fixedAgent={{ id: agent.id, teamID: agent.team_id, teamSlug: agent.team_slug }} servers={catalog.servers} namespaces={catalog.namespaces.map((item) => item.namespace)} busy={busy} submitError={error} onChange={setDraft} onCancel={() => setDraft(null)} onSubmit={() => void act(`Grant “${draft.name}” created.`, () => createGrant({ name: draft.name.trim(), namespace: draft.namespace, serverRef: { name: draft.server.trim() }, subject: { agentID: agent.id, teamID: agent.team_id }, mode: draft.mode || "enforce", maxTrust: draft.maxTrust, allowedSideEffects: draft.allowedSideEffects, expiresAt: draft.expiresAt ? new Date(draft.expiresAt).toISOString() : undefined }))} /> : null}
     </section> : null}
 
-        {grants.length ? <DataTable columns={grantColumns} rows={grants} rowKey={grant => `${grant.namespace}/${grant.name}`} caption="Access grants for this agent that you can see." regionLabel="Agent grants" testId="agent-grants-table" emptyMessage="No grants yet." /> : <EmptyState icon="shield" title="No access grants yet" detail={canManage ? "Create a grant to let this agent use a server." : "Ask a team owner or administrator to grant this agent access to a server."} testId="agent-grants-empty" />}
+        {grants.length ? <DataTable columns={grantColumns} rows={grants} rowKey={grant => `${grant.namespace}/${grant.name}`} caption="Access grants for this agent that you can see." regionLabel="Agent grants" testId="agent-grants-table" emptyMessage="No grants yet." /> : <EmptyState icon="shield" title="No access grants yet" detail={grantsEmptyDetail} testId="agent-grants-empty" />}
       </section>
       <section className="agent-panel" aria-labelledby="agent-sessions-title">
         <div className="agent-section-head"><div><h2 id="agent-sessions-title">Sessions</h2><p>A session is a time-limited connection made under a grant, including revoked and expired ones.</p></div></div>
@@ -171,16 +176,16 @@ export function AgentDetailPanel({ id, platformAdmin, onBack, initialView, onVie
       <section className="agent-panel agent-connect" aria-labelledby="agent-connect-title"><h2 id="agent-connect-title">Connect this agent</h2><p className="agent-section-description">Use this agent with your MCP client: grant access, sign in, run the adapter, then point the client at it.</p>
         {agent.status !== "active" ? <p className="notice notice-danger">This agent is inactive. A team owner or platform administrator must reactivate it before new connections can be created.</p> : null}
         <ol className="agent-connection-steps">
-          <li><div className="agent-step-content"><h3>Grant access to a server</h3><p>Use an enabled grant for this agent and your target server. A team owner or platform administrator can create one.</p>{granted.map((target) => <p key={`${target.namespace}/${target.server}`}>Granted: <code translate="no">{target.server}</code> in <code translate="no">{target.namespace}</code></p>)}{canManage && agent.status === "active" && teamNamespace ? <Button variant="secondary" size="sm" onClick={openGrant}>Choose a server and grant access</Button> : null}</div></li>
+          <li><div className="agent-step-content"><h3>Grant access to a server</h3><p>Use an enabled grant for this agent and your target server. A team owner or platform administrator can create one.</p>{granted.length === 0 ? <p>No enabled, unexpired grant for this agent yet.</p> : null}{granted.map((target) => <p key={`${target.namespace}/${target.server}`}>Granted: <code translate="no">{target.server}</code> in <code translate="no">{target.namespace}</code></p>)}{canManage && agent.status === "active" && teamNamespace ? <Button variant="secondary" size="sm" onClick={openGrant}>Choose a server and grant access</Button> : null}</div></li>
           <li><div className="agent-step-content"><h3>Sign in to your platform</h3><p>This uses the address of this console. Change it if your platform API is on another host.</p><div className="agent-command"><pre><code translate="no">{loginCommand}</code></pre><CopyButton value={loginCommand} label="Copy sign-in command" /></div></div></li>
           <li><div className="agent-step-content"><h3>Start the local adapter</h3><p>{only ? "Replace the MCP URL. The server, namespace and agent ID are filled in." : "Replace the MCP URL, server and namespace. The agent ID is filled in."}</p><div className="agent-command"><pre><code translate="no">{proxyCommand}</code></pre><CopyButton value={proxyCommand} label="Copy adapter command" /></div><p className="agent-command-note">The adapter creates a session and keeps its certificate in memory.</p><p className="agent-command-note">Find the MCP URL on the server’s page under <a href="#/servers">Servers</a>.</p></div></li>
-          <li><div className="agent-step-content"><h3>Point your MCP client at the adapter</h3><p>In Claude, Cursor or VS Code, use <code translate="no">http://127.0.0.1:8099</code> as the server address. Leave the adapter running, make a tool call, then open the Activity tab.</p></div></li>
+          <li><div className="agent-step-content"><h3>Point your MCP client at the adapter</h3><p>In Claude, Cursor or VS Code, use <code translate="no">http://127.0.0.1:8099/mcp</code> as the server address. Leave the adapter running, make a tool call, then open the Activity tab.</p><p className="agent-command-note">On the public platform, a call made without an adapter identity is recorded as Denied with 401 missing_identity. That denial is expected.</p></div></li>
         </ol>
         <details className="agent-help"><summary>Saved certificates and OAuth targets</summary><p>For a saved certificate, use <code>mcp-runtime adapter enroll</code> with the same server, namespace, and agent. The private key stays local. OAuth targets also require a bearer token from the MCP client. A grant alone does not establish a connection; direct clients follow the server’s gateway policy.</p></details>
       </section>
       <AgentCliHelp teamSlug={agent.team_slug} agentID={agent.id} />
     </div>
-    <div role="tabpanel" id="panel-activity" aria-labelledby="tab-activity" tabIndex={0} hidden={view !== "activity"}>{view === "activity" ? <AgentActivityPanel key={agent.id} agentID={agent.id} platformAdmin={platformAdmin} /> : null}</div>
+    <div role="tabpanel" id="panel-activity" aria-labelledby="tab-activity" tabIndex={0} hidden={view !== "activity"}>{view === "activity" ? <AgentActivityPanel key={agent.id} agentID={agent.id} platformAdmin={platformAdmin} onConnect={() => selectView("connect")} /> : null}</div>
     <div role="tabpanel" id="panel-certificates" aria-labelledby="tab-certificates" tabIndex={0} hidden={view !== "certificates"}>
     <section className="agent-panel" aria-label="Agent certificate issuance">
       <h2 className="section-title">Recorded certificate issuance</h2>
@@ -189,7 +194,7 @@ export function AgentDetailPanel({ id, platformAdmin, onBack, initialView, onVie
       {certificates ? <>
         <MetricGrid label="Recorded certificates" metrics={[{ label: "Recorded certificates issued", value: certificates.recorded, hint: "Last 7 days, within your agent visibility" }]} />
         <p className="section-note">{formatTimestamp(certificates.since)} – {formatTimestamp(certificates.until)}. Showing the latest {certificates.recent.length} of {certificates.recorded} recorded issuances (maximum 100).</p>
-        <DataTable columns={certificateColumns} rows={certificates.recent} rowKey={row => `${row.fingerprint_sha256}/${row.issued_at}`} caption="Recorded certificate issuance; private keys and certificate PEM are never displayed." regionLabel="Agent certificate history" testId="agent-certificates-table" emptyMessage="No certificate issuance recorded in this window. This does not establish that no older certificates exist." />
+        <DataTable columns={certificateColumns} rows={certificates.recent} rowKey={row => `${row.fingerprint_sha256}/${row.issued_at}`} caption="Recorded certificate issuance; private keys and certificate PEM are never displayed." regionLabel="Agent certificate history" testId="agent-certificates-table" emptyMessage="No certificate issuance recorded in this window. This does not establish that no older certificates exist. Certificates are issued when the adapter starts a session; see the Connect tab." />
       </> : <ErrorState title="Certificate history is unavailable." detail={query.data.certificates_error || "The service did not return recorded issuance data."} onRetry={() => void query.refetch()} testId="agent-certificates-error" />}
     </section>
     </div>

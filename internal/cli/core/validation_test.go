@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -62,4 +63,15 @@ func TestValidateK8sNameAndNamespace(t *testing.T) {
 			t.Fatal("expected error for invalid name even with nil base")
 		}
 	})
+}
+
+func TestValidateK8sNameAndNamespaceMessages(t *testing.T) {
+	_, _, err := ValidateK8sNameAndNamespace("server name", ErrInvalidServerName, "Bad_Name", "ns")
+	if err == nil || !strings.Contains(err.Error(), "lowercase letters, digits and hyphens") || !strings.Contains(err.Error(), "my-server") {
+		t.Fatalf("expected actionable name error, got %v", err)
+	}
+	_, _, err = ValidateK8sNameAndNamespace("server name", ErrInvalidServerName, "", "ns")
+	if err == nil || !errors.Is(err, ErrInvalidServerName) || !strings.Contains(err.Error(), "server name is required") {
+		t.Fatalf("expected required error with base kept, got %v", err)
+	}
 }

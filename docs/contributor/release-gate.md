@@ -1,8 +1,10 @@
 # Release gate
 
 For maintainers preparing a release. Start with a merged candidate, green CI,
-and the [staging prerequisites](staging-e2e.md). Production deployment is a
-separate operation; these workflows use GitHub runners and the disposable VM.
+and the [staging prerequisites](staging-e2e.md). You also need the `gh` CLI
+and Python 3. Production deployment is a separate operation; these workflows
+use GitHub runners and the disposable VM. Read the completion criteria first,
+then follow [Run and publish](#run-and-publish).
 
 ## Completion criteria
 
@@ -43,7 +45,8 @@ while iterating, but a merge commit needs its own evidence:
 gh workflow run pre-release-regression.yaml --ref main
 # Inspect every job and its artifacts, including all four Kind and staging cells.
 python3 hack/release/verify_gate.py --repository tavric-labs/mcp-runtime --commit <full-sha>
-gh workflow run release.yaml --ref main -f tag=v0.15.0 -f ref=<full-sha>
+# <tag> is the stable release tag, for example v0.15.0.
+gh workflow run release.yaml --ref main -f tag=<tag> -f ref=<full-sha>
 ```
 
 The manual Release workflow resolves and pins the source, requires it to be
@@ -68,6 +71,7 @@ Validate workflow edits with
 [`actionlint` v1.7.11](https://github.com/rhysd/actionlint/releases/tag/v1.7.11)
 (source/version reviewed 2026-10-30) and the scenario selector checks.
 
-Use the changelog's release-specific deployment note after publication. In
-0.15.0, platform sessions stay in Postgres and the obsolete session CRD cleanup
-requires separate verification and a deliberate administrative action.
+After publication, follow the release-specific deployment note in
+`CHANGELOG.md` and the reference-platform procedure in
+[`hack/deploy/reference/`](https://github.com/tavric-labs/mcp-runtime/blob/main/hack/deploy/reference/README.md). That
+deployment is separate from this gate and is a deliberate administrative action.

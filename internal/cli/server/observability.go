@@ -75,7 +75,7 @@ func (m *ServerManager) viewServerLogsAPI(req serverLogsRequest) error {
 	}
 	resp, err := plat.QueryRuntimeLogs(context.Background(), query)
 	if err != nil {
-		return err
+		return namespaceHintErr(err, namespace)
 	}
 	return printRuntimeLogs(resp, output)
 }
@@ -183,7 +183,7 @@ func printRuntimeLogs(resp platformapi.RuntimeLogsResponse, output string) error
 		_, _ = fmt.Fprintln(os.Stderr, "the selected window filled the line limit; retry with a narrower window or a higher allowed --limit")
 	}
 	if len(entries) == 0 {
-		_, _ = fmt.Fprintln(os.Stderr, "no log lines in the selected window")
+		_, _ = fmt.Fprintln(os.Stderr, "no log lines in the selected window. Try --since 24h or check --namespace (team servers: mcp-team-<slug>)")
 	}
 	return nil
 }
@@ -288,7 +288,7 @@ func (m *ServerManager) ServerMetrics(name, namespace, output string, linksOnly 
 	}
 	links, err := plat.GetRuntimeObservabilityLinks(context.Background(), namespace, name)
 	if err != nil {
-		return err
+		return namespaceHintErr(err, namespace)
 	}
 	resolved, err := resolveObservabilityLinks(plat.PublicOrigin(), links)
 	if err != nil {
@@ -299,7 +299,7 @@ func (m *ServerManager) ServerMetrics(name, namespace, output string, linksOnly 
 	}
 	metrics, err := plat.GetRuntimeObservabilityMetrics(context.Background(), namespace, name)
 	if err != nil {
-		return err
+		return namespaceHintErr(err, namespace)
 	}
 	return printObservabilityMetrics(metrics, resolved, output)
 }

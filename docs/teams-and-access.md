@@ -2,6 +2,19 @@
 
 <span id="multi-team-isolation"></span>
 
+**Audience:** platform administrators and team owners who create teams, agent
+identities and access grants, and operators who check how team isolation is
+enforced.
+
+**Prerequisites:** a running platform and a signed-in CLI
+(`mcp-runtime auth login --api-url <platform-url>`) or console session. Creating
+teams needs a platform administrator; team owners manage their own team's
+members and agents.
+
+**Reading order:** the first half covers day-to-day tasks (teams, members,
+agents, grants and sessions). The second half is reference: resource fields,
+gateway identity, platform API enforcement, ingress watch scope and limits.
+
 For approved upstream credentials scoped to a server, tool and current managed
 agent session, see [Scoped credential broker](credential-broker.md). Its CLI
 and management APIs contain metadata only.
@@ -37,6 +50,8 @@ The source-of-truth data plane is:
   claims, or from the
   session named by a verified adapter certificate.
 
+<span id="when-to-use-this"></span>
+
 ## When you need team isolation
 
 A team's `slug` is its short team ID, such as `acme`. You use it in commands, and
@@ -65,7 +80,7 @@ should treat the current resource namespace as the intended boundary.
 | Create a team | **Administration → Teams**, **New team** | `mcp-runtime team create <team-slug>` |
 | Add an existing account to a team | **Teams**, **Add existing user** | `mcp-runtime team user add <team-slug> <user-id> --role member` |
 | Create an agent | **Agents**, **Create agent identity** | `mcp-runtime agent create <team-slug> --name <name>` |
-| Give an agent access to a server | **Access control**, **Create grant** | `mcp-runtime access grant init <name> --server <server> --namespace <namespace> --agent-id <agent-id>`, then `mcp-runtime access grant apply --file grant.yaml` |
+| Give an agent access to a server | **Access control**, **Create grant** | `mcp-runtime access grant init <grant-name> --server <server> --namespace <server-namespace> --agent-id <agent-id> --tool <tool>`, then `mcp-runtime access grant apply --file grant.yaml` |
 | Revoke a session | **Access control**, the session's **Actions** menu, **Revoke** | `mcp-runtime access session revoke <name> --namespace <namespace>` |
 
 ## Provisioning a team namespace
@@ -105,14 +120,17 @@ mcp-runtime auth login --api-url <platform-url> --email acme-user@example.com
 
 You are prompted for the password.
 
-For an existing platform user, find their user ID in the console and run
-`mcp-runtime team user add <team-slug> <user-id> --role member` (or set the role
-to `owner`). This changes only the team membership and does not reset the user's
+For an existing platform user, find their user ID with
+`mcp-runtime team user list <team-slug>` (run against a team they already belong
+to) or in the console, and run
+`mcp-runtime team user add <team-slug> <user-id> --role member` (or `--role owner`).
+Running it for a current member changes their role. This changes only the team membership and does not reset the user's
 password. In the console, open **Administration → Teams** and choose **Add existing user**,
 then enter that user ID and select a role. **Create account in this team** is for
 new accounts and requires a temporary password of at least eight characters.
 Validation failures appear in the form; an existing email offers the membership
 form rather than resetting the account password. Platform admins and team owners can manage members in their teams.
+
 Selecting a team shows its identifier, namespace, recorded creation date, member
 and owner counts, and associated active and inactive agents. Member rows include
 roles and recorded join dates. Agent rows link to details and show stable IDs,
@@ -245,8 +263,6 @@ HTTP 200. The view shows observed MCP activity, not the agent's full task,
 prompts or intent. Analytics failures are reported separately from directory,
 grant, session and certificate data.
 
-<span id="when-to-use-this"></span>
-
 ## Manage grants and sessions in the console
 
 **Access control** separates grants from sessions. Search matches names,
@@ -369,17 +385,18 @@ separate installation.
 Direct `kubectl apply` still depends on Kubernetes RBAC. Bind team admins only
 inside their team namespace. As a defense-in-depth guard, the operator renders
 only grants and sessions whose `serverRef` points at the target server. Missing
-  `subject.teamID` values constrain the caller, not server ownership. Direct
-  Kubernetes writes bypass platform identity and cross-team TTL checks, so use
-  the platform API for cross-team grants. Explicit foreign subjects are
-  rendered and enforced by the gateway, which matches every non-empty
-  `humanID`, `agentID`, and `teamID` exactly.
+`subject.teamID` values constrain the caller, not server ownership. Direct
+Kubernetes writes bypass platform identity and cross-team TTL checks, so use
+the platform API for cross-team grants. Explicit foreign subjects are
+rendered and enforced by the gateway, which matches every non-empty
+`humanID`, `agentID`, and `teamID` exactly.
 
 ## Ingress controller watch scope
 
 The bundled Traefik manifests watch only `registry`, `mcp-platform`,
-`mcp-observability`, `mcp-log-collector`, and `mcp-servers-org` by default so Traefik does not need broad namespace access.
-If MCP servers live in team namespaces,
+`mcp-observability`, `mcp-log-collector`, and `mcp-servers-org` by default so
+Traefik does not need broad namespace access. If MCP servers live in team
+namespaces,
 update the ingress controller watch list, bind the Traefik watch role in each
 team namespace, and allow ingress-controller traffic through the namespace
 NetworkPolicy. The platform API `team create` flow performs those changes for

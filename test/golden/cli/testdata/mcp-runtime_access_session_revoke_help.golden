@@ -1,0 +1,20 @@
+Revoke an agent session by name. Sign in first with mcp-runtime auth login --api-url <platform-url>.
+
+Find names and namespaces with: mcp-runtime access session list
+
+In the console: Access control.
+
+Usage:
+  mcp-runtime access session revoke <name> [flags]
+
+Examples:
+  mcp-runtime access session revoke <name>
+  mcp-runtime access session revoke <name> --namespace mcp-team-acme
+
+Flags:
+  -h, --help               help for revoke
+      --namespace string   Namespace of the session; team resources use mcp-team-<team-slug> (see the NAMESPACE column of list) (default "mcp-servers-org")
+
+Global Flags:
+      --debug      Enable debug mode with structured error logging
+      --use-kube   Admin only: change Kubernetes directly with kubectl instead of the platform API (admin/dev/test)

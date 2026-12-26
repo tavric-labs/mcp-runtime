@@ -334,7 +334,7 @@ export function ServersWorkspace({
             label: "Tools with drift",
             value: driftCount,
             icon: "alert",
-            hint: "Declared and live tools differ",
+            hint: "Missing or ungoverned tools; see Tools below",
             tone: driftCount > 0 ? "warning" : "default",
           },
           // The runtime does not cap admin publishing, so the quota is only

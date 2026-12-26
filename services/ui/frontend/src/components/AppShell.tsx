@@ -3,6 +3,7 @@ import { Component, useEffect, useRef, useState, type MouseEvent, type ReactNode
 
 import { visibleWorkspaceTabs, WORKSPACE_TABS, type WorkspaceId } from "./WorkspaceNavigation";
 import { AccountMenu } from "./AccountMenu";
+import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { ErrorState } from "../ui/States";
 import { ADMIN_GROUPS, ADMIN_SECTIONS, adminSection, type AdminSectionId } from "./admin/adminSections";
@@ -62,6 +63,7 @@ export function AppShell({
   const [menuOpen, setMenuOpen] = useState(false);
   const [navFilter, setNavFilter] = useState("");
   const menuToggleRef = useRef<HTMLButtonElement>(null);
+  const mobileNavRef = useRef<HTMLElement>(null);
   const tabs = visibleWorkspaceTabs(auth);
   const currentLabel = workspace === "admin" ? adminSection(section).label :
     WORKSPACE_TABS.find((tab) => tab.id === workspace)?.label || "Sign in";
@@ -112,8 +114,20 @@ export function AppShell({
         menuToggleRef.current?.focus();
       }
     }
+    function onOutsideClick(event: Event) {
+      const target = event.target as Node | null;
+      if (!target || mobileNavRef.current?.contains(target) || menuToggleRef.current?.contains(target)) return;
+      setMenuOpen(false);
+      menuToggleRef.current?.focus();
+    }
+    // Move focus into the menu so keyboard and screen-reader users land in it.
+    mobileNavRef.current?.querySelector<HTMLElement>("button, a[href]")?.focus();
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    document.addEventListener("click", onOutsideClick);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("click", onOutsideClick);
+    };
   }, [menuOpen]);
 
   // The hash is the route, so following the anchor would leave the current page.
@@ -130,7 +144,9 @@ export function AppShell({
       <button type="button" className="nav-item" aria-current={item.active ? "page" : undefined}
         title={item.description} data-testid={compact ? (item.id.startsWith("admin-") ? `mobile-${testId}` : `mobile-tab-${item.id}`) : testId}
         onClick={() => { setMenuOpen(false); item.select(); }}>
-        <Icon name={item.icon} size={15} />{item.label}
+        <Icon name={item.icon} size={15} />
+        {compact ? <span className="nav-item-text">{item.label}
+          <small className="nav-item-desc" aria-hidden="true">{item.description}</small></span> : item.label}
       </button>
     </li>;
   }
@@ -164,6 +180,11 @@ export function AppShell({
           </div>)}
           {!filteredGroups.length ? <p className="sidebar-empty" role="status">No matching pages.</p> : null}
         </nav>
+        {!auth.authenticated ? <div className="sidebar-callout" data-testid="sidebar-signin-callout">
+          <p>Sign in to see what your account can access.</p>
+          <Button variant="primary" size="sm" icon="login" block onClick={onSignIn}
+            data-testid="sidebar-signin-button">Sign in</Button>
+        </div> : null}
         <div className="sidebar-footer">
           <a className="sidebar-docs" href={docsPath()} target="_blank"
             rel="noreferrer" aria-label="Documentation (opens in a new tab)" data-testid="docs-link">
@@ -233,6 +254,7 @@ export function AppShell({
       <nav
         className={menuOpen ? "mobile-nav is-open" : "mobile-nav"}
         id="mobile-nav"
+        ref={mobileNavRef}
         aria-label="Primary (compact)"
         hidden={!menuOpen}
       >

@@ -6,6 +6,10 @@ Install MCP Runtime on a Kubernetes cluster in your cloud or on-premises
 environment. To try user and team workflows first, use the
 [public platform walkthrough](hosted-quickstart.md).
 
+**Audience:** platform operators with admin access to a Kubernetes cluster.
+**Prerequisites:** see [Prerequisites](#prerequisites). **Reading order:** pick a
+path below, skim hostnames and routes, then follow steps 1-7 in order.
+
 ## Choose your path
 
 - **Try the public reference platform:** follow the [walkthrough](hosted-quickstart.md); no cluster is required.
@@ -30,7 +34,7 @@ Every chosen hostname must resolve to ingress and be covered by the serving
 certificate.
 
 For a single hostname, start from
-[`config/deployments/single-host.env.example`](https://github.com/mcp-runtime/mcp-runtime/blob/main/config/deployments/single-host.env.example).
+[`config/deployments/single-host.env.example`](https://github.com/tavric-labs/mcp-runtime/blob/main/config/deployments/single-host.env.example).
 The public settings map to these setup flags:
 
 | Environment variable | Setup flag | Meaning |
@@ -92,7 +96,7 @@ To install the platform, you also need:
   Start with [Deployment Options](deployment-targets.md), then
   [Cluster Requirements](cluster-readiness.md).
 
-Contributor and example workflows also use Go `1.26+`, Make, `curl`, `jq`,
+Contributor and example workflows also use Go `1.27.5` (matching `go.mod`), Make, `curl`, `jq`,
 Python 3, and Kind for local test-mode clusters. Run the repository's dependency
 checks from a source checkout:
 
@@ -140,7 +144,7 @@ shows download progress, and retries failed transfers. Color is automatic in a
 terminal; set `NO_COLOR=1` to disable it.
 
 Browse all binaries on the
-[latest GitHub release](https://github.com/mcp-runtime/mcp-runtime/releases/latest).
+[latest GitHub release](https://github.com/tavric-labs/mcp-runtime/releases/latest).
 If macOS or Linux cannot find `mcp-runtime`, add `~/.local/bin` to your shell's
 `PATH`, for example with `export PATH="$HOME/.local/bin:$PATH"`.
 
@@ -178,8 +182,8 @@ with your platform tooling before continuing.
 
 `bootstrap` validates kubectl connectivity, CoreDNS, the default
 `StorageClass`, Traefik `IngressClass`, and MetalLB namespace. It only warns;
-fix gaps with your platform tooling, or `bootstrap --apply --provider k3s` to
-install bundled CoreDNS / local-path on k3s. After setup, run `cluster diagnostics`
+fix gaps with your platform tooling, or run `bootstrap --apply --provider k3s` on
+the k3s server node to install bundled CoreDNS / local-path. After setup, run `cluster diagnostics`
 to validate the installed MCP Runtime resources, registry pulls, ingress,
 Platform, and operator readiness.
 
@@ -246,6 +250,9 @@ mcp-runtime registry provision --url registry.example.com
 mcp-runtime setup --registry-mode external --with-tls --strict-prod
 ```
 
+You can also skip the saved provision step and pass
+`--external-registry-url registry.example.com` directly to `setup`.
+
 For public/TLS setup, setup validates the host env even without
 `--strict-prod`. Use `MCP_PLATFORM_DOMAIN` or set
 `MCP_PLATFORM_INGRESS_HOST`, `MCP_REGISTRY_INGRESS_HOST`, and
@@ -287,9 +294,6 @@ server rows. The platform API verifies access to the exact `MCPServer` and
 expands only allowlisted Prometheus queries; raw Prometheus remains internal.
 The bundled Prometheus discovers operator-managed MCPServer Services and
 scrapes metrics from their gateway sidecars.
-
-You can also skip the saved provision step and pass
-`--external-registry-url registry.example.com` directly to `setup`.
 
 If you use an internal CA instead of ACME, install the issuer first and point
 setup at it:
@@ -393,7 +397,7 @@ For a non-Google OIDC provider, set `OIDC_ISSUER`, `OIDC_AUDIENCE`, and
 
 For multi-team or tenant-separated deployments, keep setup as the platform
 install and provision one namespace per team with `mcp-runtime team create
-<slug>` (platform API). Use the platform API to default team IDs, or set
+<slug>` as a platform administrator. Use the platform API to default team IDs, or set
 `spec.teamID` and `subject.teamID` directly in YAML; an explicit foreign
 `subject.teamID` delegates access to another team while the gateway still
 matches every non-empty subject field. See
@@ -424,7 +428,7 @@ its requested or allocated capacity. Kubernetes cannot shrink a PVC. On a
 rerun, retain that size or increase it if the storage class supports expansion.
 
 To enable optional adapter client certificates on gateway server routes, add
-`--mtls-cluster-issuer <cluster-issuer>` alongside `--with-tls`. Name an
+`--mtls-cluster-issuer <cluster-issuer>` alongside `--with-tls`. Name a
 ready enterprise cert-manager issuer with a signing root separate from registry
 TLS. In test mode, setup provisions the bundled `mcp-runtime-ca` by default;
 production rejects that shared workload root, including renamed copies of its
@@ -501,7 +505,7 @@ mcp-runtime auth login --api-url <platform-url>
 mcp-runtime server init my-server --from-server http://localhost:8088
 mcp-runtime server validate --metadata-dir .mcp
 mcp-runtime server build image my-server --tag v1
-mcp-runtime server push --image ... --scope tenant
+mcp-runtime server push --image <image-ref> --scope tenant
 mcp-runtime server deploy my-server --scope tenant --metadata-dir .mcp
 ```
 

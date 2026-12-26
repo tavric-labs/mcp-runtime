@@ -34,7 +34,7 @@ for (const width of [1440, 390]) for (const theme of ["dark", "light"]) {
     await expect(page.locator(".access-summary > div").nth(1)).toHaveText("Inactive grants2");
     await expect(page.getByTestId("grant-toggle").first()).toBeHidden();
     await page.getByLabel("Actions for grant build-read", { exact: true }).click();
-    await page.getByRole("button", { name: "Disable", exact: true }).click();
+    await page.getByRole("button", { name: "Disable grant", exact: true }).click();
     await expect(page.getByTestId("access-confirm")).toContainText("build-read");
     await page.getByTestId("access-confirm-cancel").click();
     expect(writes).toEqual([]);

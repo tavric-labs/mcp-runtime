@@ -113,6 +113,11 @@ describe("TeamsPanel", () => {
     const dialog = await screen.findByTestId("teams-confirm");
     expect(dialog).toHaveTextContent("Remove alice@example.com from Acme?");
     expect(dialog).toHaveTextContent("The account itself is not deleted.");
+    expect(dialog).toHaveTextContent("API keys and sessions stay active");
+    expect(dialog).toHaveTextContent("mcp-runtime user deactivate u-1 --yes");
+    expect(dialog).toHaveTextContent("This is the team's only owner");
+    expect(dialog).not.toHaveTextContent("namespace .");
+    expect(screen.getByTestId("teams-confirm-yes")).toHaveTextContent("Remove only owner");
     expect(fetchMock.mock.calls.filter((call) => (call[1] as RequestInit)?.method === "DELETE")).toHaveLength(0);
 
     await user.click(screen.getByTestId("teams-confirm-cancel"));
@@ -181,10 +186,10 @@ describe("team account errors and existing users", () => {
     await user.click(screen.getByTestId("team-user-submit"));
     await user.click(await screen.findByTestId("team-user-conflict-existing"));
     expect(screen.queryByTestId("team-user-password")).not.toBeInTheDocument();
-    await user.type(screen.getByTestId("team-existing-user-id"), "u-1");
+    await user.type(screen.getByTestId("team-existing-user-id"), "u-9");
     await user.click(screen.getByTestId("team-user-submit"));
     expect(await screen.findByTestId("teams-action-notice")).toHaveTextContent("Existing user added");
-    expect(writes[1][0]).toBe("/api/ui/v1/runtime/teams/acme/members/u-1");
+    expect(writes[1][0]).toBe("/api/ui/v1/runtime/teams/acme/members/u-9");
     expect(JSON.parse(String(writes[1][1].body))).toEqual({ role: "member" });
   });
 
@@ -230,5 +235,118 @@ describe("team overview", () => {
     release();
     await screen.findByRole("link", { name: "globex agent" });
     expect(screen.getByTestId("team-members-table")).toHaveTextContent("bob@example.com");
+  });
+});
+
+describe("team forms and hints", () => {
+  it("does not promise a change-password flow and says how to share the password", async () => {
+    const user = userEvent.setup();
+    stubTeams();
+    renderTeams();
+    await screen.findByTestId("team-members-table");
+    await user.click(screen.getByTestId("team-user-toggle"));
+    const form = screen.getByTestId("team-user-form");
+    expect(form).not.toHaveTextContent("should change it");
+    expect(form).toHaveTextContent("Share it with the member through a private channel.");
+    expect(form).toHaveTextContent("mcp-runtime team user create acme --email <email> --role member");
+    expect(form).toHaveTextContent("Owners add, remove and promote members.");
+  });
+
+  it("uses the plain remove wording for a non-owner when the team has another owner", async () => {
+    const user = userEvent.setup();
+    stubTeams();
+    renderTeams();
+    await screen.findByTestId("team-members-table");
+    await user.selectOptions(screen.getByTestId("team-select-input"), "globex");
+    await screen.findByText("bob@example.com");
+    await user.click(screen.getByTestId("member-remove"));
+    const dialog = await screen.findByTestId("teams-confirm");
+    expect(dialog).not.toHaveTextContent("only owner");
+    expect(screen.getByTestId("teams-confirm-yes")).toHaveTextContent("Remove member");
+  });
+
+  it("keeps the typed user ID and offers no shortcut when adding an existing user conflicts", async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = stubTeams();
+    const read = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, ...args) => {
+      const init = args[0] as RequestInit | undefined;
+      if (init?.method === "PUT") return { ok: false, status: 409, text: async () => JSON.stringify({ error: "conflict", message: "conflict" }) } as Response;
+      return read(input);
+    });
+    renderTeams();
+    await screen.findByTestId("team-members-table");
+    await user.click(screen.getByTestId("team-existing-user-toggle"));
+    await user.type(screen.getByTestId("team-existing-user-id"), "u-9");
+    await user.click(screen.getByTestId("team-user-submit"));
+    expect(await screen.findByTestId("team-user-error")).toBeInTheDocument();
+    expect(screen.queryByTestId("team-user-conflict-existing")).not.toBeInTheDocument();
+    expect(screen.getByTestId("team-existing-user-id")).toHaveValue("u-9");
+  });
+
+  it("explains the user ID and says the role was set when the user is already a member", async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = stubTeams();
+    const read = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, ...args) => {
+      const init = args[0] as RequestInit | undefined;
+      if (init?.method === "PUT") return { ok: true, status: 200, json: async () => ({ membership: {} }) } as Response;
+      return read(input);
+    });
+    renderTeams();
+    await screen.findByTestId("team-members-table");
+    await user.click(screen.getByTestId("team-existing-user-toggle"));
+    const form = screen.getByTestId("team-user-form");
+    expect(form).toHaveTextContent("not an email address");
+    expect(form).toHaveTextContent("already on the team updates their role");
+    await user.type(screen.getByTestId("team-existing-user-id"), "u-1");
+    await user.click(screen.getByTestId("team-user-submit"));
+    const notice = await screen.findByTestId("teams-action-notice");
+    expect(notice).toHaveTextContent("Role set to member");
+    expect(notice).not.toHaveTextContent("added");
+  });
+
+  it("gives separate slug errors for empty and malformed input and clears them on edit", async () => {
+    const user = userEvent.setup();
+    stubTeams();
+    renderTeams();
+    await screen.findByTestId("team-members-table");
+    await user.click(screen.getByTestId("team-create-toggle"));
+    await user.click(screen.getByTestId("team-create-submit"));
+    const form = screen.getByTestId("team-create-form");
+    expect(form).toHaveTextContent("Enter a team slug, for example acme.");
+    await user.type(screen.getByTestId("team-slug"), "Bad Slug");
+    expect(form).not.toHaveTextContent("Enter a team slug");
+    await user.click(screen.getByTestId("team-create-submit"));
+    expect(form).toHaveTextContent("starting and ending with a letter or digit");
+  });
+
+  it("sets the add-member mode explicitly and hides the team picker for a single team", async () => {
+    const user = userEvent.setup();
+    stubTeams();
+    renderTeams();
+    await screen.findByTestId("team-members-table");
+    const create = screen.getByTestId("team-user-toggle");
+    const existing = screen.getByTestId("team-existing-user-toggle");
+    expect(create).toHaveAttribute("aria-pressed", "false");
+    await user.click(existing);
+    expect(existing).toHaveAttribute("aria-pressed", "true");
+    expect(create).toHaveAttribute("aria-pressed", "false");
+    await user.click(create);
+    expect(create).toHaveAttribute("aria-pressed", "true");
+    await user.click(create);
+    expect(create).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("hides the team picker when there is only one team", async () => {
+    stubTeams();
+    const { TeamsPanel: Panel } = await import("./TeamsPanel");
+    render(
+      <AppProviders>
+        <Panel onSignIn={() => {}} managedTeams={[TEAMS.teams[0]]} initialTeam="acme" />
+      </AppProviders>
+    );
+    await screen.findByTestId("team-members-table");
+    expect(screen.queryByTestId("team-select-input")).not.toBeInTheDocument();
   });
 });

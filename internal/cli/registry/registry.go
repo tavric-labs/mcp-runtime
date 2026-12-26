@@ -16,7 +16,7 @@ func New(runtime *core.Runtime) *cobra.Command {
 func NewWithManager(mgr *RegistryManager) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "registry",
-		Short: "Manage the container image registry",
+		Short: "Manage the container image registry (admin)",
 		Long: `Manage the container registry that holds server images.
 
 status and info read the cluster from your current kube context and need admin
@@ -55,7 +55,11 @@ cluster access. To publish a server image, use server push.`,
 	provisionCmd := &cobra.Command{
 		Use:   "provision",
 		Short: "Configure an external registry",
-		Long:  "Configure an external registry to be used for operator/runtime images",
+		Long: `Save an external registry as the one used for operator and runtime images.
+
+Writes the registry settings to the local registry config, logs in with
+--username and --password when both are given, and builds and pushes the
+operator image to it when --operator-image is set. Use --dry-run to preview.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return RunRegistryProvision(mgr, url, username, password, operatorImage, provisionDryRun)
 		},

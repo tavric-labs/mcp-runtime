@@ -20,11 +20,11 @@ export function AuthorizingGrant({ session }: { session: SessionSummary }) {
 export function revocationLabel(session: SessionSummary): string {
   if (!session.revoked) return "—";
   switch (session.revocationCause) {
-    case "agent_deactivated": return "Agent deactivation";
-    case "access_revoked": return "Access revoked";
-    case "grant_revoked": return "Grant sessions revoked";
+    case "agent_deactivated": return "Agent was deactivated";
+    case "access_revoked": return "Session revoked";
+    case "grant_revoked": return "Revoked with all sessions of its grant";
     case "manual": return "Manually revoked";
-    case "server_retired": return "Server retired";
+    case "server_retired": return "Server was retired";
     default: return "Unknown — no revocation cause recorded";
   }
 }

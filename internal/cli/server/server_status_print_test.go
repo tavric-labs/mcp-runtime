@@ -75,7 +75,7 @@ func TestServerStatus_printingAndKubectl(t *testing.T) {
 			t.Fatalf("ServerStatus unexpected error = %v", err)
 		}
 		out := buf.String()
-		if !strings.Contains(out, "No MCP servers found in namespace "+namespace) {
+		if !strings.Contains(out, "No MCP servers found in namespace "+namespace) || !strings.Contains(out, "mcp-team-<slug>") || !strings.Contains(out, "server list") {
 			t.Fatalf("expected no servers warning, got output: %s", out)
 		}
 	})

@@ -27,6 +27,7 @@ func (c *Control) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/status", c.status)
 	mux.HandleFunc("GET /v1/logs", c.logs)
 	mux.HandleFunc("POST /v1/profiles", c.addProfile)
+	mux.HandleFunc("PATCH /v1/profiles/{id}", c.updateProfile)
 	mux.HandleFunc("GET /v1/profiles/{id}/client-config", c.clientConfig)
 	mux.HandleFunc("DELETE /v1/profiles/{id}", c.deleteProfile)
 	mux.HandleFunc("POST /v1/profiles/{id}/restart", c.restartProfile)
@@ -113,6 +114,29 @@ func (c *Control) addProfile(w http.ResponseWriter, r *http.Request) {
 		"profile":    created,
 		"localUrl":   created.LocalURL(c.Daemon.ListenAddr),
 		"localToken": token,
+	})
+}
+
+func (c *Control) updateProfile(w http.ResponseWriter, r *http.Request) {
+	var req UpdateProfileRequest
+	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		http.Error(w, "invalid profile update", http.StatusBadRequest)
+		return
+	}
+	updated, err := c.Daemon.UpdateProfile(r.PathValue("id"), req)
+	if err != nil {
+		code := http.StatusBadRequest
+		if errors.Is(err, ErrProfileNotFound) {
+			code = http.StatusNotFound
+		}
+		http.Error(w, err.Error(), code)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"profile":  updated,
+		"localUrl": updated.LocalURL(c.Daemon.ListenAddr),
 	})
 }
 

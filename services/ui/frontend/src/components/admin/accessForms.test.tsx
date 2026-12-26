@@ -369,4 +369,29 @@ describe("access subject pickers", () => {
     await user.click(screen.getByRole("button", { name: "Enter a custom human ID" }));
     expect(screen.getByTestId("grant-human-custom")).toBeInTheDocument();
   });
+  it("explains custom ID fields, expiry hints and where per-tool rules are set", async () => {
+    const user = userEvent.setup();
+    stubIdentityApi({ teams: { teams: [] } });
+    render(<FormHarness />);
+    await user.click(await screen.findByRole("button", { name: "Enter a custom team ID" }));
+    expect(screen.getByText(/Enter the team ID exactly as it appears/)).toBeInTheDocument();
+    expect(screen.getByText(/Your local time.*Leave empty for no expiry\./)).toBeInTheDocument();
+    expect(screen.getByText(/To allow only named tools, use mcp-runtime access grant init --tool <name>/)).toBeInTheDocument();
+    expect(screen.queryByText("Per-tool rules are not set from this form.")).not.toBeInTheDocument();
+  });
+
+  it("shows the local-time hint on the session expiry field", async () => {
+    stubIdentityApi();
+    render(<SessionFormHarness />);
+    expect(await screen.findByText(/Your local time.*Leave empty for no expiry\./)).toBeInTheDocument();
+  });
+
+  it("explains custom human IDs", async () => {
+    const user = userEvent.setup();
+    stubIdentityApi();
+    render(<FormHarness />);
+    await user.selectOptions(await screen.findByTestId("grant-team-select"), "acme");
+    await user.click(await screen.findByRole("button", { name: "Enter a custom human ID" }));
+    expect(screen.getByText(/Enter the user ID exactly as it appears/)).toBeInTheDocument();
+  });
 });

@@ -155,6 +155,8 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
     }));
   }, [tools, server]);
 
+  const hasCatalogRows = tools.length > 0;
+
   const eventsQuery = useQuery({
     queryKey: ["server-events", server.namespace, server.name],
     queryFn: () => listServerEvents(server.namespace, server.name),
@@ -223,13 +225,24 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
       <div>
         <div className="section-head">
           <p className="detail-label">Tools ({toolRows.length})</p>
-          <Button variant="ghost" size="sm" onClick={onShowTools} data-testid="server-detail-show-tools">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onShowTools}
+            data-testid="server-detail-show-tools"
+          >
             Show in the Tools table
           </Button>
         </div>
         {toolRows.length === 0 ? (
           <p className="section-note">No tools are listed for this server.</p>
         ) : (
+          <>
+          {!hasCatalogRows ? (
+            <p className="section-note" data-testid="server-detail-tools-fallback-note">
+              The tool catalog has no rows for this server; these are the tools declared on the server record.
+            </p>
+          ) : null}
           <div className="tool-scroll-list" data-testid="server-detail-tools" tabIndex={0}>
             {toolRows.map((tool) => {
               const body = (
@@ -272,13 +285,15 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
               );
             })}
           </div>
+          </>
         )}
       </div>
 
       {connectConfig && server.gatewayEnabled ? (
         <p className="section-note" data-testid="server-detail-session-note">
-          If this server requires an agent session, direct connections are denied. Connect through an agent
-          instead: <a className="link-button" href="#/agents">open Agents</a>, select an agent, then Connect.
+          <strong>Before you connect:</strong> This server is behind the runtime gateway. The config below is
+          denied unless your client connects through an agent session:{" "}
+          <a className="link-button" href="#/agents">open Agents</a>, select an agent, then Connect.
         </p>
       ) : null}
 
@@ -310,10 +325,16 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
               {installLinks.length > 0 ? "Option 2: add the config by hand" : "Add the config by hand"}
             </p>
             <span className="inline-actions">
-              <span className="section-note" aria-hidden="true">Copy raw JSON</span>
+              <span className="section-note" aria-hidden="true">
+                {configTab === "raw" ? "Copy raw JSON" : `Copy ${configTabs[configTab].label} config`}
+              </span>
               <CopyButton
-                value={connectConfig}
-                label={`Copy raw JSON for ${server.name}`}
+                value={configTabs[configTab].value}
+                label={
+                  configTab === "raw"
+                    ? `Copy raw JSON for ${server.name}`
+                    : `Copy ${configTabs[configTab].label} config for ${server.name}`
+                }
                 testId="server-detail-copy-config"
               />
             </span>
@@ -333,7 +354,7 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
           <code className="code-block" data-testid="server-detail-config">
             {configTabs[configTab].value}
           </code>
-          <p className="section-note">To use the format shown for this client, select the text above and copy it.</p>
+          <p className="section-note">The Copy button copies the text shown above; you can also select it.</p>
           <p className="section-note">
             Same from the CLI:{" "}
             <code>
@@ -346,7 +367,8 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
       ) : (
         <p className="section-note" data-testid="server-detail-no-config">
           The runtime did not resolve a public connect endpoint for this server, so there is no client
-          config to copy.
+          config to copy. Run{" "}
+          <code>mcp-runtime server status {server.name} --namespace {server.namespace}</code>.
         </p>
       )}
 

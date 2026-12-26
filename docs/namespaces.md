@@ -1,13 +1,16 @@
 # Namespaces
 
-This page shows where MCP Runtime's components run in your Kubernetes cluster.
-A namespace groups related services and their configuration. `mcp-runtime
-setup` creates the platform namespaces; team workflows create separate
-namespaces for each team's servers.
+This page shows which Kubernetes namespace each MCP Runtime component runs in.
+It is a reference for operators and contributors; no commands are required.
+`mcp-runtime setup` creates the platform namespaces, and team workflows create
+a separate `mcp-team-<team-slug>` namespace for each team's servers.
 
-For contributors, `pkg/topology` defines the component placement.
+Read it alongside [Platform services](platform-services.md) (what each service
+does). Contributors can find the component placement in `pkg/topology`.
 Setup creates `mcp-platform` and `mcp-observability` before installing Traefik
 because its permissions refer to both namespaces.
+
+## Namespace layout
 
 | Namespace | What runs there |
 |---|---|
@@ -16,7 +19,9 @@ because its permissions refer to both namespaces.
 | `mcp-observability` | analytics-api, ingest, processor, Kafka, ClickHouse, Prometheus, Grafana, the OTel collector, Loki, and Tempo. |
 | `mcp-log-collector` | Promtail. This namespace is the privileged Pod Security exception for node log collection. |
 | `registry`, `traefik`, `cert-manager` | Unchanged infrastructure. A k3s Traefik install stays in `kube-system`. |
-| `mcp-servers-org`, `mcp-team-{slug}` | MCP server workloads. They do not run in the platform or observability namespaces. Direct apply with no team uses `mcp-servers-org`. There is no separate base server namespace. |
+| `mcp-servers-org`, `mcp-team-<team-slug>` | MCP server workloads. They do not run in the platform or observability namespaces. Direct apply with no team uses `mcp-servers-org`. There is no separate base server namespace. |
+
+## Ingress, shared config and service DNS
 
 An Ingress is applied in the same namespace as the Service it targets. Dev
 routes for Grafana, ingest, and analytics-api live in `mcp-observability`. UI,
@@ -25,7 +30,10 @@ dashboard Ingress `mcp-platform-ui` is created in `mcp-platform` and is the
 only owner of the `mcp-platform-tls` certificate. The public Grafana and
 analytics-api routes live in `mcp-observability` and do not request a second
 certificate for the same hostname.
-Setup writes the shared ConfigMap `mcp-shared-config` in both `mcp-platform` and `mcp-observability`. The name is the same because the document is the same; the namespace is the location.
+
+Setup writes the shared ConfigMap `mcp-shared-config` in both `mcp-platform`
+and `mcp-observability`. The name is the same because the document is the
+same; the namespace is the location.
 
 Inside the cluster, callers use Service DNS such as
 `mcp-runtime-api.mcp-platform.svc.cluster.local` and
@@ -42,16 +50,18 @@ Each key lives on the Secret that owns it, in that owner's namespace.
 | `mcp-platform-api-credentials` | `mcp-platform` | API keys, admin keys, JWT, Postgres DSN, bootstrap users |
 | `mcp-runtime-api-credentials` | `mcp-platform` | API auth copies used by runtime-api |
 | `mcp-ui-credentials` | `mcp-platform` | `UI_API_KEY`, UI session database URL and encryption key |
+| `mcp-runtime-ingest-credentials` | `mcp-platform` | `INGEST_API_KEYS` copy read by runtime-api |
 | `mcp-postgres-credentials` | `mcp-platform` | Postgres user, password, and database name |
 | `mcp-platform-signing-credentials` | `mcp-platform` | OAuth signing key |
 | `mcp-analytics-api-credentials` | `mcp-observability` | API auth copies used by analytics-api |
 | `mcp-ingest-credentials` | `mcp-observability` | `INGEST_API_KEYS` |
 | `mcp-grafana-credentials` | `mcp-observability` | Grafana admin user and password |
-| `mcp-runtime-ingest-credentials` | `mcp-platform` | Ingest key copy read by runtime-api |
 
-The bundled Traefik allowlist is `registry`, `mcp-platform`,
-`mcp-observability`, `mcp-log-collector`, and `mcp-servers-org`. Team create appends `mcp-team-{slug}` only when the
-Traefik Deployment already has `--providers.kubernetesingress.namespaces`.
+## Traefik namespace allowlist
+
+The bundled Traefik watches `registry`, `mcp-platform`, `mcp-observability`
+and `mcp-servers-org`. Team create appends `mcp-team-<team-slug>` only when
+the Traefik Deployment already has `--providers.kubernetesingress.namespaces`.
 k3s Traefik in `kube-system` watches every namespace and is left unchanged.
 
 Service behavior is in [Platform services](platform-services.md).

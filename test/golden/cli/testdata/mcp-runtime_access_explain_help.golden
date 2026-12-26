@@ -1,34 +1,54 @@
 Check whether a tool call would be allowed or denied, and why, without sending
-any traffic. The request is evaluated against the rendered gateway policy.
-Use it to debug a grant before or after you apply it. Sign in first.
+any traffic. The request is evaluated against the rendered gateway policy. Use
+it to debug a grant before or after you apply it.
+
+Sign in first: mcp-runtime auth login --api-url <platform-url>
 A server that requires agent sessions denies a request without one, so also
-pass --session and the --agent it was issued to.
+pass --session and the --agent-id it was issued to.
 In the console: Access control.
 
-The default policy source is the live rendered policy for --server. Use --policy-file to evaluate a local rendered policy document instead. A denied decision is printed and exits with status 1; an allowed decision exits with status 0.
+Policy source
+  The default is the live rendered policy for --server. Use --policy-file to
+  evaluate a local rendered policy document instead.
 
-Explain evaluates the identity you supply, while the gateway evaluates the sub claim of the token the client presents. Use --token-file or --token-env to take the human identity from a token's sub claim (the signature is not verified and nothing else from the token is printed).
+Identity
+  For tools/call, name at least one of --human, --agent or --team (the same
+  values that access grant init takes as --human-id, --agent-id and
+  --team-id), or use --token-file or --token-env to take the human identity
+  from a token's sub claim. The signature is not verified and nothing else from the token is
+  printed. Explain evaluates the identity you supply, while the gateway
+  evaluates the sub claim of the token the client presents.
+
+Sessions
+  A server that requires agent sessions denies a request without one, so also
+  pass --session and the --agent it was issued to.
+
+Exit status
+  An allowed decision exits with status 0. A denied decision is printed and
+  exits with status 1.
 
 Usage:
   mcp-runtime access explain [flags]
 
 Examples:
   mcp-runtime access explain --server workspace-demo --namespace mcp-team-acme \
-    --human alice@example.com --tool write-file
+    --human-id alice@example.com --tool write-file
   mcp-runtime access explain --server workspace-demo --namespace mcp-team-acme \
-    --human alice@example.com --tool write-file --policy-file candidate-policy.json --json
+    --human-id alice@example.com --tool write-file --policy-file candidate-policy.json --json
+  mcp-runtime access explain --server workspace-demo --namespace mcp-team-acme \
+    --agent-id agt_01arz3ndektsv4rrffq69g5fav --session <session-id> --tool write-file
 
 Flags:
-      --agent string         Agent ID (agt_...; see mcp-runtime agent list <team-slug>)
+      --agent-id string      Agent ID (agt_...; see mcp-runtime agent list <team-slug>)
   -h, --help                 help for explain
-      --human string         Human ID: platform user ID or the sub claim from your identity provider
+      --human-id string      Human ID: platform user ID or the sub claim from your identity provider
       --json                 Print a JSON decision for scripting
-      --namespace string     Namespace of the server (default "mcp-servers-org")
+      --namespace string     Namespace of the server; team servers use mcp-team-<team-slug> (default "mcp-servers-org")
       --policy-file string   Local rendered policy JSON file (skips live policy lookup)
       --rpc-method string    MCP JSON-RPC method to evaluate (default "tools/call")
       --server string        Server name (required)
       --session string       Agent session ID to evaluate
-      --team string          Team ID, not the slug (see mcp-runtime agent get <agent-id>)
+      --team-id string       Team ID, not the slug (see mcp-runtime agent get <agent-id>)
       --token-env string     Environment variable containing a JWT; its sub claim is used as the human identity
       --token-file string    File containing a JWT; its sub claim is used as the human identity
       --tool string          Tool name to evaluate

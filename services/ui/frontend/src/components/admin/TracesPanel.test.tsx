@@ -53,6 +53,25 @@ describe("TracesPanel", () => {
     expect(within(table).getByText("alice@example.com")).toHaveAttribute("title", "password:alice@example.com");
   });
 
+  it("shows the recorded denial reason under a denied tool call and nothing extra without one", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      const json = url.includes("/events")
+        ? { events: [
+            { ...toolCall, tool_name: "with-reason", decision: "deny", payload: { reason: "no_matching_grant" } },
+            { ...toolCall, tool_name: "no-reason", decision: "deny", timestamp: "2026-10-28T10:00:06Z" },
+          ] }
+        : { users: [], images: [], audit_logs: [] };
+      return { ok: true, status: 200, json: async () => json, text: async () => "" };
+    }));
+    render(<AppProviders><TracesPanel onSignIn={() => {}} /></AppProviders>);
+    const table = await screen.findByTestId("traces-table");
+    const withReason = (await within(table).findByText("with-reason")).closest("tr") as HTMLElement;
+    expect(within(withReason).getByText("No grant covers this caller and server")).toBeInTheDocument();
+    const noReason = within(table).getByText("no-reason").closest("tr") as HTMLElement;
+    expect([...noReason.querySelectorAll(".cell-detail")].map((el) => el.textContent)).toEqual(["Caller team"]);
+  });
+
   it("narrows both sources to one trace when its id is selected", async () => {
     const fetchMock = stubFetch();
     render(<AppProviders><TracesPanel onSignIn={() => {}} /></AppProviders>);

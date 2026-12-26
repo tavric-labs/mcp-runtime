@@ -264,7 +264,7 @@ func TestServerManager_ListServers(t *testing.T) {
 		kubectl := core.NewTestKubectlClient(mock)
 		mgr := newKubeTestServerManager(kubectl)
 
-		err := mgr.ListServers("test-ns", "")
+		err := mgr.ListServers("test-ns", "", "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -296,7 +296,7 @@ func TestServerManager_ListServers(t *testing.T) {
 		kubectl := core.NewTestKubectlClient(mock)
 		mgr := newKubeTestServerManager(kubectl)
 
-		err := mgr.ListServers(" test-ns ", "")
+		err := mgr.ListServers(" test-ns ", "", "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -319,7 +319,7 @@ func TestServerManager_ListServers(t *testing.T) {
 		kubectl := core.NewTestKubectlClient(mock)
 		mgr := newKubeTestServerManager(kubectl)
 
-		err := mgr.ListServers("   ", "")
+		err := mgr.ListServers("   ", "", "")
 		if err != nil {
 			t.Fatalf("unexpected error for empty namespace: %v", err)
 		}
@@ -341,7 +341,7 @@ func TestServerManager_ListServers(t *testing.T) {
 		kubectl := core.NewTestKubectlClient(mock)
 		mgr := newKubeTestServerManager(kubectl)
 
-		err := mgr.ListServers("", "team-a")
+		err := mgr.ListServers("", "team-a", "")
 		if err == nil {
 			t.Fatal("expected error when team is set in --use-kube mode")
 		}
@@ -381,7 +381,7 @@ func TestServerManager_ListServersModeSelection(t *testing.T) {
 		mgr := NewServerManager(kubectl, zap.NewNop())
 
 		out := captureStdout(t, func() error {
-			return mgr.ListServers("", "")
+			return mgr.ListServers("", "", "")
 		})
 		if !strings.Contains(out, "oauth-example-go-2025-11-25") {
 			t.Fatalf("platform list output = %q, want server name", out)
@@ -403,7 +403,7 @@ func TestServerManager_ListServersModeSelection(t *testing.T) {
 		kubectl := core.NewTestKubectlClient(mock)
 		mgr := NewServerManager(kubectl, zap.NewNop())
 
-		err := mgr.ListServers("", "")
+		err := mgr.ListServers("", "", "")
 		if err == nil {
 			t.Fatal("expected missing platform auth error")
 		}
@@ -428,7 +428,7 @@ func TestServerManager_ListServersModeSelection(t *testing.T) {
 		kubectl := core.NewTestKubectlClient(mock)
 		mgr := newKubeTestServerManager(kubectl)
 
-		if err := mgr.ListServers("mcp-servers-org", ""); err != nil {
+		if err := mgr.ListServers("mcp-servers-org", "", ""); err != nil {
 			t.Fatalf("unexpected kube list error: %v", err)
 		}
 		if len(mock.Commands) != 1 {
@@ -446,7 +446,7 @@ func TestServerManager_ListServersModeSelection(t *testing.T) {
 		kubectl := core.NewTestKubectlClient(mock)
 		mgr := newKubeTestServerManager(kubectl)
 
-		err := mgr.ListServers("mcp-servers-org", "")
+		err := mgr.ListServers("mcp-servers-org", "", "")
 		if err == nil {
 			t.Fatal("expected forbidden kube error")
 		}
@@ -532,7 +532,7 @@ func TestServerManager_CreateServer(t *testing.T) {
 		mgr := newKubeTestServerManager(kubectl)
 
 		err := mgr.CreateServer("my-server", "test-ns", "", "latest")
-		if err != core.ErrImageRequired {
+		if !errors.Is(err, core.ErrImageRequired) {
 			t.Fatalf("expected core.ErrImageRequired, got %v", err)
 		}
 		if len(mock.Commands) > 0 {

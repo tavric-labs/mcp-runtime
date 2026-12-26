@@ -1,12 +1,18 @@
-Stop an agent from being used. Its history is kept and its active sessions are revoked.
+Stop an agent from being used. Its history is kept and its active sessions are revoked. This revokes active sessions immediately, so --yes is required. You must be an administrator or an owner of the agent's team. Undo with: mcp-runtime agent reactivate <agent-id>
+
+Find the agent ID with: mcp-runtime agent list <team-slug>
 
 In the console: Agents.
 
 Usage:
   mcp-runtime agent deactivate <agent-id> [flags]
 
+Examples:
+  mcp-runtime agent deactivate <agent-id> --yes
+
 Flags:
   -h, --help   help for deactivate
+      --yes    Confirm deactivation and session revocation
 
 Global Flags:
       --debug   Enable debug mode with structured error logging

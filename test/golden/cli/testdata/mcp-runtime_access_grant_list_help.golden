@@ -1,0 +1,17 @@
+List access grants
+
+Usage:
+  mcp-runtime access grant list [flags]
+
+Examples:
+  mcp-runtime access grant list
+  mcp-runtime access grant list --namespace mcp-team-acme
+
+Flags:
+      --all-namespaces     List every namespace unless --namespace is set; use --all-namespaces=false to list only the default namespace (mcp-servers-org) (default true)
+  -h, --help               help for list
+      --namespace string   List only this namespace (team resources use mcp-team-<team-slug>)
+
+Global Flags:
+      --debug      Enable debug mode with structured error logging
+      --use-kube   Admin only: change Kubernetes directly with kubectl instead of the platform API (admin/dev/test)

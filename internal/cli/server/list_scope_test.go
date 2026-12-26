@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -52,7 +53,7 @@ func TestListServersTeamFilter(t *testing.T) {
 			t.Setenv("MCP_RUNTIME_CONFIG_DIR", t.TempDir())
 			mock := &core.MockExecutor{}
 			mgr := NewServerManager(core.NewTestKubectlClient(mock), zap.NewNop())
-			err := mgr.ListServers("", " acme ")
+			err := mgr.ListServers("", " acme ", "")
 			if tc.wantErr == "" {
 				if err != nil {
 					t.Fatal(err)
@@ -83,13 +84,35 @@ func TestListServersNamespaceFilter(t *testing.T) {
 	t.Setenv("MCP_RUNTIME_CONFIG_DIR", t.TempDir())
 	mock := &core.MockExecutor{}
 	mgr := NewServerManager(core.NewTestKubectlClient(mock), zap.NewNop())
-	if err := mgr.ListServers("mcp-servers-org", ""); err != nil {
+	if err := mgr.ListServers("mcp-servers-org", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := mgr.ListServers("mcp-team-acme", "acme"); err == nil || !strings.Contains(err.Error(), "not both") {
+	if err := mgr.ListServers("mcp-team-acme", "acme", ""); err == nil || !strings.Contains(err.Error(), "not both") {
 		t.Fatalf("expected mutually exclusive selectors, got %v", err)
 	}
 	if len(mock.Commands) != 0 {
 		t.Fatal("platform list fell back to kubectl")
+	}
+}
+
+func TestListServersOutputJSON(t *testing.T) {
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"servers":[{"name":"pay","namespace":"mcp-team-acme","ready":"1/1","status":"Ready","age":"3m"}]}`))
+	}))
+	defer api.Close()
+	t.Setenv(authfile.EnvAPIToken, "token-1")
+	t.Setenv(authfile.EnvAPIURL, api.URL)
+	t.Setenv("MCP_RUNTIME_CONFIG_DIR", t.TempDir())
+	mgr := NewServerManager(core.NewTestKubectlClient(&core.MockExecutor{}), zap.NewNop())
+
+	out := captureStdout(t, func() error { return mgr.ListServers("", "", "json") })
+	var rows []map[string]string
+	if err := json.Unmarshal([]byte(out), &rows); err != nil || len(rows) != 1 ||
+		rows[0]["name"] != "pay" || rows[0]["namespace"] != "mcp-team-acme" || rows[0]["ready"] != "1/1" ||
+		rows[0]["status"] != "Ready" || rows[0]["age"] != "3m" {
+		t.Fatalf("JSON = %q, err = %v", out, err)
+	}
+	if err := mgr.ListServers("", "", "yaml"); err == nil || !strings.Contains(err.Error(), "use text or json") {
+		t.Fatalf("err = %v", err)
 	}
 }

@@ -1,5 +1,7 @@
 # MCPServer port transitions
 
+Audience: operators and maintainers changing an MCPServer's listener port. This page describes how the operator keeps the old route until the new port is serving.
+
 The Service retains its existing target port and selector until a Ready stable
 candidate pod declares the requested listener. The Deployment uses a rolling
 update with zero unavailable replicas and one surge replica while its serving

@@ -26,7 +26,7 @@ describe("readableError", () => {
       "You do not have permission to view or change this. Ask a team owner or administrator."
     );
     expect(readableError(named("UnauthorizedError"), fallback)).toBe("Your session ended. Sign in again.");
-    expect(readableError(named("CSRFError"), fallback)).toBe("Your session expired. Reload the page and try again.");
+    expect(readableError(named("CSRFError"), fallback)).toBe("Your session security token expired. Reload the page and try again.");
   });
 
   it("never shows HTML, machine codes or empty values", () => {

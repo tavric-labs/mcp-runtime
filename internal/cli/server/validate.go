@@ -98,11 +98,14 @@ Next step: server build image <name>.`,
 			}
 
 			hasFatal := false
+			errorCount, warningCount := 0, 0
 			for _, issue := range issues {
 				if issue.fatal {
 					hasFatal = true
+					errorCount++
 					core.Error(issue.message)
 				} else {
+					warningCount++
 					core.Warn(issue.message)
 				}
 				if issue.hint != "" {
@@ -111,7 +114,7 @@ Next step: server build image <name>.`,
 			}
 			fmt.Println()
 			if hasFatal {
-				return fmt.Errorf("validation found %d issue(s) — fix them before deploying", len(issues))
+				return fmt.Errorf("validation found %d error(s) and %d warning(s) - fix the errors before deploying", errorCount, warningCount)
 			}
 			fmt.Printf("Validation found %d warning(s)\n", len(issues))
 			fmt.Fprintln(os.Stderr, nextStep)

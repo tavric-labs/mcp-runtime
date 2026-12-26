@@ -84,7 +84,7 @@ export function readableError(error: unknown, fallback: string): string {
       : "You do not have permission to view or change this. Ask a team owner or administrator.";
   }
   if (error.name === "UnauthorizedError") return "Your session ended. Sign in again.";
-  if (error.name === "CSRFError") return "Your session expired. Reload the page and try again.";
+  if (error.name === "CSRFError") return "Your session security token expired. Reload the page and try again.";
 
   return sentence(error.message, fallback);
 }

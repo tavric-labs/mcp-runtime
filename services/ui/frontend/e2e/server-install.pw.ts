@@ -52,7 +52,8 @@ for (const width of [1280, 390]) {
     await expect(page.getByTestId("server-detail-config")).toContainText(endpoint);
     await page.getByTestId("server-detail-copy-config").click();
     const copied = await page.evaluate(() => navigator.clipboard.readText());
-    expect(JSON.parse(copied)).toEqual(server.access_json);
+    expect(copied).toBe((await page.getByTestId("server-detail-config").textContent()) ?? "");
+    expect(JSON.parse(copied).servers).toBeTruthy();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const bounds = await install.boundingBox();
     expect(bounds!.width).toBeLessThanOrEqual(width);

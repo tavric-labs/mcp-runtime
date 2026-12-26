@@ -4,6 +4,17 @@
 
 `./bin/mcp-runtime setup` installs the platform (registry, operator, ingress, platform) into an *already-running* Kubernetes cluster. You must configure the node's container runtime and host DNS stack yourself; the steps differ per distribution.
 
+**Audience:** cluster operators preparing a cluster for `setup`.
+**Prerequisites:** admin `kubectl` access to the target cluster (check
+`kubectl config current-context` first; `cluster doctor` and `setup` both act on
+the current kube context) and root or SSH access to the nodes.
+**Reading order:** [Dev vs production readiness](#dev-vs-production-readiness),
+[Why these prerequisites exist](#why-these-prerequisites-exist), your
+distribution section, then [`bootstrap`](#bootstrap) and
+[`cluster doctor` and `cluster diagnostics`](#cluster-doctor-and-cluster-diagnostics).
+Commands use `./bin/mcp-runtime` (a source build); release installs use
+`mcp-runtime` on PATH.
+
 Without that configuration, you typically see:
 
 - `./bin/mcp-runtime setup` fails at "Publish runtime images" with `dial tcp: lookup registry.local: no such host`.
@@ -12,6 +23,13 @@ Without that configuration, you typically see:
 
 The sections below list what each distribution needs before you run `setup`.
 To choose where to deploy, see [Deployment Options](deployment-targets.md).
+
+> **Which cluster is checked.** `mcp-runtime cluster doctor` (and `setup`) act on
+> your current kube context; there is no `--context` flag. Run
+> `kubectl config current-context`, and switch with
+> `kubectl config use-context <name>` first if needed. The doctor prints
+> `Context: <name>` when it can read the current context. A saved `cluster bind` target is used only by
+> `--use-kube` commands, not by the doctor.
 
 ## Dev vs production readiness
 
@@ -44,9 +62,9 @@ the rest of a live install. Setup itself also runs a short post-setup
 operational smoke gate (nodes Ready, Bound PVCs, Postgres, platform-api
 health/ready, platform rollout health, auth probe) and fails if those basics
 are not green. For the bundled
-registry it probes the in-cluster `registry/registry` Service and selects HTTP
+registry, diagnostics probes the in-cluster `registry/registry` Service and selects HTTP
 or HTTPS from the installed registry state: if `registry/registry-internal-tls`
-exists, doctor probes `https://registry.registry.svc.cluster.local:5000/v2/`;
+exists, it probes `https://registry.registry.svc.cluster.local:5000/v2/`;
 otherwise it probes the plain HTTP service. With a provisioned external
 registry, interpret bundled-registry-specific failures against your own
 registry architecture; the local workarounds may not apply.
@@ -102,7 +120,7 @@ When setup uses the bundled registry, platform-owned image refs for the
 operator, gateway proxy, and platform services are rendered with the internal
 registry endpoint, ClusterIP, or service-DNS host. They do not use the public
 registry ingress hostname derived from `MCP_PLATFORM_DOMAIN`; that host serves
-ingress routing and user-facing registry flows; set
+ingress routing and user-facing registry flows. Set
 `MCP_REGISTRY_ENDPOINT` or `MCP_REGISTRY_HOST` only when cluster nodes should
 pull platform images through a specific internal registry endpoint.
 
@@ -119,10 +137,11 @@ pull platform images through a specific internal registry endpoint.
 
 For bundled HTTPS without an explicit `MCP_REGISTRY_ENDPOINT`, setup renders
 platform image refs with `registry.registry.svc.cluster.local:5000` so the
-internal registry certificate can include a stable service DNS SAN. For image
-pulls, Kubernetes nodes use host DNS and their own trust store, which do not
-include cluster DNS or the MCP Runtime CA. Configure containerd/k3s/your node runtime to resolve or mirror that host
-and trust the CA before relying on this mode in **lab** clusters.
+internal registry certificate can include a stable service DNS SAN. Kubernetes
+nodes pull images using host DNS and their own trust store, which include neither
+cluster DNS nor the MCP Runtime CA. Configure containerd, k3s or your node runtime
+to resolve or mirror that host and trust the CA before relying on this mode in
+**lab** clusters.
 
 **Public TLS with `MCP_PLATFORM_DOMAIN` (production k3s shape):** when the
 registry is exposed at `registry.<domain>` with Let's Encrypt or an enterprise
@@ -137,7 +156,7 @@ When using the built-in issuer for internal registry pod TLS, setup creates
 `cert-manager/mcp-runtime-ca` if it is missing; export its `tls.crt` and add that
 certificate to each node runtime trust store. After setup, `cluster diagnostics` uses
 the `registry-internal-tls` Secret as the signal to probe the registry Service
-over HTTPS; a successful doctor registry probe confirms in-cluster push-helper
+over HTTPS; a successful diagnostics registry probe confirms in-cluster push-helper
 reachability, while kubelet image pulls still depend on node/containerd trust
 for the exact rendered image host.
 
@@ -227,7 +246,7 @@ External registry readiness checks:
   or workload identity / node registry auth is configured by the platform.
 - A test pod using an image from the registry reaches `Running` on every node
   pool that may run MCP Runtime workloads.
-- `./bin/mcp-runtime status` reports the provisioned registry URL after setup.
+- `./bin/mcp-runtime registry info` shows the registry address after setup.
 
 ## Strict production setup
 
@@ -629,7 +648,7 @@ curl -s http://127.0.0.1:32000/v2/_catalog
 getent hosts registry.local
 
 # Post-install diagnostics via the CLI (see below)
-./bin/mcp-runtime cluster doctor
+./bin/mcp-runtime cluster diagnostics
 ```
 
 ## Failure-to-cause map
@@ -643,7 +662,7 @@ getent hosts registry.local
 | `curl https://registry.<domain>/v2/` returns `401` or `403` | Public registry ingress is routed but no admin credential was accepted | Retry with an admin `x-api-key`, admin Bearer token, or admin-owned registry Basic credential |
 | `curl https://registry.<domain>/v2/` returns Traefik `404 page not found` | Ingress/router is not routing to the registry service | Registry `Ingress`, ingress class, Traefik logs, host rules, TLS secret names, and the `registry-admin-auth@file` middleware |
 | cert-manager reports `NXDOMAIN` | Public DNS is missing or misspelled | `getent hosts registry.<domain>`, `mcp.<domain>`, `platform.<domain>`, and DNS records from outside the cluster |
-| `cluster doctor` reports missing bundled registry while using an external registry | Doctor is checking the local bundled-registry path | Validate your external registry path manually and treat that specific check as advisory |
+| `cluster doctor` or `cluster diagnostics` reports a missing bundled registry while using an external registry | The check targets the local bundled-registry path | Validate your external registry path manually and treat that specific check as advisory |
 
 ## `bootstrap`
 
@@ -693,8 +712,8 @@ missing resources, or a network error. If the initial node-list request fails,
 doctor stops dependent checks and reports that they were skipped; it cannot
 infer that storage or ingress is missing from an inaccessible cluster.
 `mcp-runtime status` reports platform API errors and a remedy, and skips the
-server list when its authentication check fails. Platform status requests use
-a 10-second deadline, and the Kubernetes connectivity probe uses an 8-second
+server list when its authentication check fails. The `status` command uses
+a 5-second timeout, and the Kubernetes connectivity probe uses an 8-second
 request timeout.
 
 For non-default values, set these overrides:

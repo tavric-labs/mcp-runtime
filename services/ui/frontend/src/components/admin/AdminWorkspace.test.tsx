@@ -206,7 +206,7 @@ describe("AdminWorkspace role gating", () => {
 
     renderAdmin({ authenticated: true, principal: {} });
 
-    expect(screen.getByTestId("admin-forbidden")).toBeInTheDocument();
+    expect(screen.getByTestId("admin-forbidden")).toHaveTextContent("Your account does not have an administrator role. Ask a platform administrator if you need access.");
   });
 
   it("renders the admin sections for an admin principal", async () => {

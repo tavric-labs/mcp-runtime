@@ -1,0 +1,22 @@
+Add an existing account to a team, or change the role of a current member. The
+password does not change. You must be an administrator or an owner of the team.
+
+Find the user ID with: mcp-runtime team user list <team-slug>
+That list shows current members only. For someone new to the team, list a team
+they already belong to.
+
+In the console: Teams
+
+Usage:
+  mcp-runtime team user add <team-slug> <user-id> [flags]
+
+Examples:
+  mcp-runtime team user add <team-slug> <user-id>
+  mcp-runtime team user add <team-slug> <user-id> --role owner
+
+Flags:
+  -h, --help          help for add
+      --role string   Team role for the user: member or owner (default "member")
+
+Global Flags:
+      --debug   Enable debug mode with structured error logging

@@ -6,7 +6,13 @@ page explains the Kubernetes resources it creates and the settings used to
 operate them. See [Services and Observability](platform-services.md) for tool
 call handling and audit data.
 
-The runtime runs on top of your ingress and networking layer and handles MCP-specific delivery, access, and rollout. It does not route general cluster traffic.
+This page is for operators and contributors who need the mental model behind
+`mcp-runtime server deploy`. It assumes you know basic Kubernetes terms. To
+install the platform first, see [Deployment and Operations](hosting-overview.md).
+
+The runtime runs on top of your ingress and networking layer and handles
+MCP-specific delivery, access, and rollout. It does not route general cluster
+traffic.
 
 ## What the runtime owns
 
@@ -21,8 +27,8 @@ The runtime runs on top of your ingress and networking layer and handles MCP-spe
 ## Core resources
 
 `MCPServer` and `MCPAccessGrant` are declarative Kubernetes resources.
-Sessions are platform-owned Postgres records; `MCPAgentSession` YAML remains
-the CLI input format, while legacy Kubernetes session objects are not consulted.
+Sessions are platform-owned Postgres records. There is no session CRD;
+`MCPAgentSession` YAML is only an administrator's `access session apply` input.
 Many grants and sessions can reference one `MCPServer`. With allow-list policy,
 the gateway evaluates the matching grant and, when `session.required: true`,
 the session on each tool call. Observe mode records calls without enforcing

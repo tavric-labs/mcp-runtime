@@ -331,7 +331,7 @@ func readDoctorMCPServerNames(kubectl core.KubectlRunner, namespace string) (map
 
 // PrintDoctorReport emits a human-readable report using the standard printer.
 func PrintDoctorReport(r DoctorReport) {
-	core.Section("Cluster Doctor")
+	core.Section("Cluster Diagnostics (installed platform)")
 	core.Info(fmt.Sprintf("Distribution: %s", r.Distribution))
 	for _, c := range r.Checks {
 		printDoctorCheckResult(c)
@@ -375,12 +375,25 @@ func doctorCheckMessage(c DoctorCheck) string {
 func printDoctorReportFooter(r DoctorReport) {
 	if !r.AllOK() {
 		core.Info("")
+		core.Info(doctorFailureSummary(r))
+		core.Info("See each failing check above for details.")
 		core.Info("Full remediation steps per distribution are in docs/cluster-readiness.md.")
 		if reportHasRegistryOrPullFailure(r) {
 			core.Info(remediationHint(r.Distribution))
 			core.Info("These mirror steps apply to HTTP registry installs. HTTPS installs pull from the registry ingress host and expose no NodePort.")
 		}
 	}
+}
+
+// doctorFailureSummary reports how many of the checks that ran failed, and which.
+func doctorFailureSummary(r DoctorReport) string {
+	var failed []string
+	for _, c := range r.Checks {
+		if !c.OK {
+			failed = append(failed, c.Name)
+		}
+	}
+	return fmt.Sprintf("%d of %d checks failed: %s", len(failed), len(r.Checks), strings.Join(failed, ", "))
 }
 
 func reportHasRegistryOrPullFailure(r DoctorReport) bool {

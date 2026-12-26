@@ -535,7 +535,9 @@ fieldset.field > .field-label {
 .input:focus,
 .select:focus,
 .textarea:focus {
-  outline: none;
+  /* Transparent, not none: forced-colors mode recolours it so focus stays visible. */
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
@@ -692,7 +694,17 @@ fieldset.field > .field-label {
   overflow-x: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--surface);
+  background-color: var(--surface);
+  /* Edge shadows show that the table scrolls sideways; local layers hide them at the ends. */
+  background-image:
+    linear-gradient(to right, var(--surface) 30%, transparent),
+    linear-gradient(to left, var(--surface) 30%, transparent),
+    radial-gradient(farthest-side at 0 50%, rgba(0, 0, 0, 0.22), transparent),
+    radial-gradient(farthest-side at 100% 50%, rgba(0, 0, 0, 0.22), transparent);
+  background-position: left center, right center, left center, right center;
+  background-repeat: no-repeat;
+  background-size: 40px 100%, 40px 100%, 14px 100%, 14px 100%;
+  background-attachment: local, local, scroll, scroll;
   box-shadow: var(--elevation-1);
 }
 
@@ -1172,6 +1184,7 @@ fieldset.field > .field-label {
   transform: translate(-50%, -50%);
   width: min(460px, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
   overflow: auto;
   padding: var(--space-5);
   border: 1px solid var(--border-strong);
@@ -1212,6 +1225,7 @@ fieldset.field > .field-label {
   position: sticky;
   top: calc(var(--topbar-h) + var(--space-4));
   max-height: calc(100vh - var(--topbar-h) - var(--space-6));
+  max-height: calc(100dvh - var(--topbar-h) - var(--space-6));
 }
 
 .sheet-overlay {
@@ -1432,8 +1446,16 @@ a.btn, a.btn:hover { text-decoration: none; }
   .data-table thead th { padding-inline: 0; }
   .data-table thead th .th-static, .column-sort { padding-inline: var(--space-3); }
 }
+@media (max-width: 900px) {
+  .segment, .link-button { min-height: var(--control-h); }
+  .link-button { display: inline-flex; align-items: center; }
+  /* Inside a sentence the link keeps its line height. */
+  p .link-button, li .link-button { display: inline; min-height: 0; }
+  .chip .icon-btn { position: relative; }
+  .chip .icon-btn::after { content: ""; position: absolute; top: 50%; left: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); }
+}
 @media (max-width: 480px) {
   .tabs { gap: 0; }
-  .tab { padding-inline: 7px; font-size: 13px; }
+  .tab { padding-inline: 7px; font-size: 13px; min-height: 44px; }
   .tab-count { margin-left: 4px; }
 }

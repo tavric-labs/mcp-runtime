@@ -3,6 +3,13 @@
 Use this page to deploy MCP servers, verify catalog visibility, inspect
 gateway policy, and clean up stale runtime objects in a contributor cluster.
 
+**Audience:** contributors testing on a disposable Kind cluster.
+**Prerequisites:** a running contributor cluster with `setup --test-mode`, the
+`./bin/mcp-runtime` source build, Docker, `kubectl` pointed at the Kind context
+(never a production context), and the local URLs and seeded logins from
+[Local Kind](local-kind.md). Read it in order: catalog model, deploy, inspect,
+grants and sessions, tenant servers, cleanup.
+
 ## Catalog Model
 
 `mcp-servers-org` is the default example namespace used by the local
@@ -71,6 +78,8 @@ EOF
 Build, push, and deploy:
 
 ```bash
+# `server build image` needs Docker; it writes the resolved image and imageTag
+# back into the metadata file.
 ./bin/mcp-runtime server build image oauth-example-go-2025-11-25-gateway \
   --metadata-file /tmp/oauth-example-go-2025-11-25-gateway.yaml \
   --dockerfile examples/oauth-example-go-2025-11-25/Dockerfile \
@@ -79,9 +88,8 @@ Build, push, and deploy:
 
 ./bin/mcp-runtime auth login --api-url http://localhost:18080
 
-# `server build image` updates the metadata with the resolved registry image
-# and tags that exact image locally. Push that image ref, not a guessed short
-# name, so the push command and deploy metadata stay in sync.
+# Push the exact image ref that `server build image` recorded in the metadata,
+# not a guessed short name, so the push command and deploy metadata stay in sync.
 IMAGE_REF="$(python3 - <<'PY'
 image = tag = ""
 with open('/tmp/oauth-example-go-2025-11-25-gateway.yaml') as f:
@@ -144,19 +152,22 @@ kubectl logs -n "$NAMESPACE" "$POD" -c mcp-gateway
 
 ## Grants and Sessions
 
-The example below is a contributor-only runtime policy test. It uses synthetic
-identity values and the explicit `--use-kube` path to test the gateway's CRD
-policy behavior in a disposable cluster. It does not test managed-agent
-directory checks or platform-issued sessions. For a platform-backed access
-flow, use the [Quickstart](../hosted-quickstart.md) or the [staging E2E guide](staging-e2e.md).
-
 Gateway policy requires both an access grant and an agent session when the
-server has `spec.session.required=true`.
+server has `spec.session.required=true`. Sessions are stored by the platform
+API (Postgres), not in Kubernetes, so `access session apply` always goes
+through the platform API as an administrator and `--use-kube` is rejected for
+sessions. Grants may be applied through the platform API or, as an admin-only
+contributor shortcut, with `--use-kube`.
 
-Use `init` to scaffold manifests. In this test, apply both resources with
-`--use-kube`; this intentionally bypasses platform API identity validation.
-Platform API session apply requires an admin role. For normal agent use, prefer
-the adapter path described in the user docs.
+This example is a contributor-only manual policy test. For normal agent use,
+sessions are issued by the adapter; see the [Quickstart](../hosted-quickstart.md)
+and the [staging E2E guide](staging-e2e.md) for the platform-backed flow.
+
+Use `init` to scaffold the manifests, then apply them. `--human-id` and
+`--agent-id` take real platform values: `--human-id` is a platform user ID (from
+`mcp-runtime team user list <team-slug>`) or the `sub` claim from your identity
+provider, and `--agent-id` is an agent ID (`agt_...`) from
+`mcp-runtime agent list <team-slug>`.
 
 ```bash
 ./bin/mcp-runtime auth login --api-url http://localhost:18080 \
@@ -165,8 +176,8 @@ the adapter path described in the user docs.
 ./bin/mcp-runtime access grant init workspace-assistant-grant \
   --namespace mcp-servers-org \
   --server oauth-example-go-2025-11-25-gateway \
-  --human-id local-user \
-  --agent-id local-agent \
+  --human-id <human-id> \
+  --agent-id <agent-id> \
   --tool add --tool upper \
   --trust high \
   --output /tmp/grant.yaml
@@ -174,30 +185,25 @@ the adapter path described in the user docs.
 ./bin/mcp-runtime access session init local-session \
   --namespace mcp-servers-org \
   --server oauth-example-go-2025-11-25-gateway \
-  --human-id local-user \
-  --agent-id local-agent \
+  --human-id <human-id> \
+  --agent-id <agent-id> \
   --trust high \
   --output /tmp/session.yaml
 
-./bin/mcp-runtime access grant apply --file /tmp/grant.yaml --use-kube
-./bin/mcp-runtime access session apply --file /tmp/session.yaml --use-kube
+./bin/mcp-runtime access grant apply --file /tmp/grant.yaml
+./bin/mcp-runtime access session apply --file /tmp/session.yaml
 ```
 
-Then verify materialization:
+Then verify materialization. Add `--use-kube` to `server policy inspect` to
+read the raw ConfigMap without platform auth (admin only):
 
 ```bash
-mcp-runtime access grant list --namespace "$NAMESPACE"
-mcp-runtime access session list --namespace "$NAMESPACE"
+./bin/mcp-runtime access grant list --namespace "$NAMESPACE"
+./bin/mcp-runtime access session list --namespace "$NAMESPACE"
 ./bin/mcp-runtime server policy inspect "$SERVER" --namespace "$NAMESPACE"
 ```
 
-Raw ConfigMap inspection without platform auth (`--use-kube`):
-
-```bash
-./bin/mcp-runtime server policy inspect "$SERVER" --namespace "$NAMESPACE" --use-kube
-```
-
-If the CRDs exist but the policy file does not include them, check:
+If a grant exists but the policy file does not include it, check:
 
 ```bash
 kubectl logs -n mcp-runtime deploy/mcp-runtime-operator-controller-manager --since=10m
@@ -236,10 +242,11 @@ Use the platform server retirement path to disable grants, revoke and remove
 sessions, and clean up owned credentials before removing the server:
 
 ```bash
-mcp-runtime server delete <server-name> --namespace <namespace>
+./bin/mcp-runtime server delete <server-name> --namespace <namespace>
 ```
 
-Confirm the catalog through the UI/API after cleanup:
+Confirm the catalog through the UI/API after cleanup. The cookie file comes
+from the login step in [Local Kind](local-kind.md#catalog-visibility-checks):
 
 ```bash
 curl -sS -b /tmp/mcp-test-user-cookie.txt \

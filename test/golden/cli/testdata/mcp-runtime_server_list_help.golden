@@ -18,10 +18,12 @@ Usage:
 Examples:
   mcp-runtime server list
   mcp-runtime server list --team acme
+  mcp-runtime server list --output json
 
 Flags:
   -h, --help               help for list
       --namespace string   Catalog or personal namespace filter; Kubernetes namespace with --use-kube
+  -o, --output string      Output format: text or json (platform API only) (default "text")
       --team string        Filter to an authorized team slug (for example, acme; platform API only)
 
 Global Flags:

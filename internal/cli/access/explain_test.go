@@ -93,7 +93,7 @@ func TestExplainAccessRequiresIdentityAndTool(t *testing.T) {
 	mgr := NewAccessManager(core.NewTestKubectlClient(&core.MockExecutor{}), zap.NewNop())
 
 	err := mgr.ExplainAccess(explainOptions{Server: "workspace-assistant", Namespace: "mcp-servers-org", RPCMethod: "tools/call"}, &bytes.Buffer{})
-	if err == nil || !strings.Contains(err.Error(), "one of --human, --agent, or --team is required for tools/call") {
+	if err == nil || !strings.Contains(err.Error(), "one of --human-id, --agent-id, or --team-id is required for tools/call") {
 		t.Fatalf("identity validation error = %v", err)
 	}
 

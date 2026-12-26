@@ -4,7 +4,8 @@ import { Button } from "../../ui/Button";
 import { TextField } from "../../ui/Field";
 
 type CreateKeyFormProps = {
-  onCreate: (name: string) => Promise<void>;
+  // Resolves true when the key was created, so a failed attempt keeps the typed name.
+  onCreate: (name: string) => Promise<boolean>;
   busy: boolean;
   error: string;
 };
@@ -39,8 +40,9 @@ export function CreateKeyForm({ onCreate, busy, error }: CreateKeyFormProps) {
     if (message) {
       return;
     }
-    await onCreate(name.trim());
-    setName("");
+    if (await onCreate(name.trim())) {
+      setName("");
+    }
   }
 
   const shown = validation || error;

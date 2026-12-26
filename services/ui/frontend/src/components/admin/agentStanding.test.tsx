@@ -24,6 +24,15 @@ it("points a granted agent that is not connected at the Connect tab", () => {
   expect(standing.text).toMatch(/connect/i);
 });
 
+it("tells a non-manager to ask an owner or administrator instead of using controls they lack", () => {
+  const inactive = agentStanding({ active: false, usableGrants: 1, activeSessions: 0, canManage: false });
+  expect(inactive.text).toMatch(/ask a team owner or platform administrator to reactivate/i);
+  expect(inactive.text).not.toMatch(/from Agent lifecycle/i);
+  const none = agentStanding({ active: true, usableGrants: 0, activeSessions: 0, canManage: false });
+  expect(none.text).toMatch(/ask a team owner or platform administrator to grant access/i);
+  expect(none.text).not.toMatch(/Next: Grant access/);
+});
+
 it("reports a connected agent without asking for anything", () => {
   const one = agentStanding({ active: true, usableGrants: 1, activeSessions: 1 });
   expect(one.tone).toBe("ready");

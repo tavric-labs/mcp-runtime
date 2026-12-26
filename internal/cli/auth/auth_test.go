@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -228,5 +230,69 @@ func TestAuthLoginStoresMultipleProfilesAndUseSwitchesCurrent(t *testing.T) {
 	}
 	if creds.Current != "admin" || creds.Token != "admin-token" {
 		t.Fatalf("current=%q token=%q, want admin/admin-token", creds.Current, creds.Token)
+	}
+}
+
+func TestLoginStatusMessage(t *testing.T) {
+	cases := map[int]string{
+		401: "email or password was not accepted",
+		403: "HTTP 403",
+		429: "retry later",
+		503: "platform is unavailable",
+		418: "HTTP 418",
+	}
+	for status, want := range cases {
+		if got := loginStatusMessage(status); !strings.Contains(got, want) {
+			t.Errorf("loginStatusMessage(%d) = %q, want it to contain %q", status, got, want)
+		}
+	}
+}
+
+func TestPasswordLoginRejectedIsActionableAndKeepsBase(t *testing.T) {
+	prev := httpDoHook
+	httpDoHook = func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusUnauthorized, Body: io.NopCloser(bytes.NewReader(nil))}, nil
+	}
+	defer func() { httpDoHook = prev }()
+	_, _, err := loginPlatformPassword(context.Background(), "https://platform.example.com", "a@b.c", "pw")
+	if err == nil || !errors.Is(err, core.ErrAuthLoginHTTPStatus) || !strings.Contains(err.Error(), "email or password was not accepted") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestAuthLogoutWithoutFileSaysNothingToRemove(t *testing.T) {
+	t.Setenv("MCP_RUNTIME_CONFIG_DIR", t.TempDir())
+	t.Setenv(authfile.EnvAPIToken, "")
+	cmd := (&manager{}).NewLogoutCmd()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	if err := cmd.RunE(cmd, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "No saved credentials at ") || !strings.Contains(out.String(), "; nothing to remove.") {
+		t.Fatalf("output = %q", out.String())
+	}
+}
+
+func TestAuthStatusShowsAccount(t *testing.T) {
+	t.Setenv("MCP_RUNTIME_CONFIG_DIR", t.TempDir())
+	t.Setenv(authfile.EnvAPIToken, "")
+	t.Setenv(authfile.EnvAPIURL, "")
+	t.Setenv(authfile.EnvAPIProfile, "")
+	path, err := authfile.FilePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := authfile.SaveProfile(path, "me", authfile.CredentialAccount{APIBaseURL: "https://p.example.com", Token: "abcd1234", Username: "me@example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	cmd := (&manager{}).NewStatusCmd()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	if err := cmd.RunE(cmd, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "account: me@example.com") {
+		t.Fatalf("output = %q", out.String())
 	}
 }

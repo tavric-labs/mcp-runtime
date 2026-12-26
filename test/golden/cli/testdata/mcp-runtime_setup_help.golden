@@ -7,6 +7,8 @@ for confirmation. Check 'kubectl config current-context' first. --context also
 switches the current context in your kubeconfig. --expect-cluster-id stops the
 run unless the cluster ID (kube-system namespace UID) matches; it is checked
 against the current context, so switch to the target context before you run it.
+cluster doctor has no --context flag either: run 'kubectl config use-context
+<name>' first, then doctor and setup both act on that context.
 
 Order:
   1. mcp-runtime cluster doctor                          check the cluster is ready
@@ -60,7 +62,7 @@ Flags:
       --provided-tls-secrets                 Use operator-created Kubernetes TLS Secrets instead of issuing certificates. Requires --with-tls; do not combine with --acme-email or --tls-cluster-issuer
       --registry-mode string                 Registry setup mode (auto|bundled-http|bundled-https|external). auto uses a provisioned registry config when present, otherwise the bundled registry (default "auto")
       --registry-path string                 Public registry browser entry path; Docker and Kubernetes clients still use /v2/ (default "/registry")
-      --registry-storage string              Registry storage size (default: 20Gi) (default "20Gi")
+      --registry-storage string              Registry storage size (default "20Gi")
       --registry-type string                 Registry type (docker; harbor coming soon) (default "docker")
       --skip-cert-manager-install            Do not install cert-manager; require CRDs to already exist
       --storage-mode string                  Storage mode for local/dev clusters (dynamic|hostpath). Use hostpath for single-node k3s/minikube/kind without a provisioner. (default "dynamic")

@@ -4,9 +4,15 @@
 
 These pages describe how the MCP Runtime codebase is organized: the CLI, operator, Kubernetes API types, platform services, manifests, and tests. Read them before changing one of those areas.
 
-For platform usage, start with the [user docs](../README.md). This section is
-for contributors who need to understand package boundaries, runtime flows, and
-the checks that protect each subsystem.
+**Audience:** contributors and maintainers. For platform usage, start with the
+[user docs](../README.md).
+
+**Prerequisites:** a checkout of the repository, the Go version in `go.mod`, and
+basic Kubernetes controller and CRD knowledge. Run Go tests on an isolated
+runner, not on a production host (see [Change playbooks](#change-playbooks)).
+
+This section explains package boundaries, runtime flows, and the checks that
+protect each subsystem.
 
 ## Reading path
 
@@ -17,9 +23,9 @@ follow the component involved in your change. Use
 | Guide group | What it covers | Entry points |
 |---|---|---|
 | Contracts and Flows | Resource shapes, request paths, server metadata, and manifests | [API Types](api-types.md), [Request Flows](request-flows.md) |
-| Components | CLI startup and commands, operator reconciliation, and workload inventory | [CLI Implementation](cli.md), [Operator](operator.md), [Component Inventory](component-inventory.md) |
+| Components | CLI startup and commands, operator reconciliation, port transitions, and workload inventory | [CLI Implementation](cli.md), [Operator](operator.md), [Component Inventory](component-inventory.md), [MCPServer Port Transitions](operator-port-transitions.md) |
 | Security and Lifecycle | Credential consumers, Secret access, rollouts, and log collector admission | [Credential Ownership](credential-consumers.md), [Operator Secret Access](operator-secret-access.md), [Dependency Rollouts](dependency-rollouts.md) |
-| Developer References | Package documentation, design background, and test coverage | [Go package docs](https://docs.pkg.mcpruntime.org/github.com/mcp-runtime/mcp-runtime), [Tests and Coverage](testing.md) |
+| Developer References | Package documentation and test coverage | [Go package docs](https://docs.pkg.mcpruntime.org/github.com/mcp-runtime/mcp-runtime), [Tests and Coverage](testing.md) |
 
 ## Mental model
 
@@ -50,10 +56,10 @@ flowchart LR
     Kafka --> Processor[Processor]
     Processor --> Store[(ClickHouse)]
     DB[(Postgres)]
-    UI[Platform UI] --> Ingress[Traefik /api/v1]
-    Ingress --> PlatAPI[platform-api]
-    Ingress --> RunAPI[runtime-api]
-    Ingress --> AnaAPI[analytics-api]
+    UI[Platform UI] --> Traefik[Traefik /api/v1]
+    Traefik --> PlatAPI[platform-api]
+    Traefik --> RunAPI[runtime-api]
+    Traefik --> AnaAPI[analytics-api]
     RunAPI --> K8s
     PlatAPI --> DB
     AnaAPI --> Store
@@ -217,6 +223,7 @@ authoritative description; this table is the map.
 | `passport` | support | Platform JWTs, principals, token exchange and API-key resolution |
 | `policy` | domain | Gateway policy document, compilation and authorization decisions |
 | `registryauth` | leaf | Short-lived registry access tokens |
+| `registrystaging` | leaf | Durable, atomic staging of OCI/Docker archive uploads before registry publication |
 | `registrypush` | adapter | Push a Docker archive into the in-cluster registry through a helper Pod |
 | `resourcehistory` | adapter | Bounded, authenticated infrastructure samples for admin sizing reports |
 | `sessionstate` | domain | Platform-owned session synchronization contract for gateways |
@@ -237,8 +244,7 @@ Shared gateway dependencies follow their owning domains:
 | `pkg/events` | Platform event envelopes and the typed `MCPRequest` audit payload |
 | `pkg/sessionstate` | The platform-owned governance-session synchronization wire contract |
 
-The former `credentialheaders`, `oauthresource` and `mcpdefaults` packages are
-consolidated into these owners. Code can be split across files within one
+Code can be split across files within one
 package; another package needs a distinct responsibility and a useful API.
 Consumer-owned interfaces stay beside the gateway code that uses them.
 This follows the Go team's [package naming guidance](https://go.dev/blog/package-names)
@@ -264,16 +270,15 @@ The parent `pkg/transport/` directory groups transport packages; it is not an
 umbrella Go package. The future HTTP factory in
 [#868](https://github.com/tavric-labs/mcp-runtime/issues/868) can fit at
 `pkg/transport/httpclient` without importing service telemetry or business
-rules. This PR moves existing behavior; it does not implement the factory or
-change client construction, budgets, redirects, proxy rules, tracing fields,
-TLS behavior or stream handling. Each binary remains its composition root.
-No forwarding `serviceutil` package is retained; source consumers update imports.
+rules. That factory does not exist yet: client construction, budgets, redirects,
+proxy rules, tracing fields, TLS behavior and stream handling stay in the
+consuming code. Each binary remains its composition root.
 
 `TestSharedInfrastructureDependencyBoundaries` checks transitive build graphs:
 foundational helpers stay standard-library only; authentication and HTTP
 instrumentation stay free of exporters, Prometheus and Kafka; policy stays
 free of service infrastructure; and the gateway stays free of Kubernetes and
-Kafka clients. Run it through the isolated test wrapper in `test/regression`.
+Kafka clients. Run it with the isolated wrapper, for example `hack/ci/go-test.sh . -count=1 ./test/regression/...`.
 
 Shared `pkg/` packages follow a four-layer dependency rule. A package may import
 its own layer or a lower one, never a higher one.
@@ -286,7 +291,8 @@ its own layer or a lower one, never a higher one.
 | Leaves | `identity`, `events`, `credentialbroker`, `envcfg`, `httpx`, `topology` and similar | Import only other leaves; most stable |
 
 Support packages (`apikit`, `passport`, `telemetry`, `svcboot`, `clickhouse`)
-sit beside the domain and never import adapters. The `mcp-gateway` may use
+sit between domain and adapters: they may import leaves, domain and other
+support packages, never adapters, and adapters never import them. The `mcp-gateway` may use
 `policy`, `events` and `credentialbroker` but must not import an adapter.
 `TestSharedPackageLayerDesign` enforces this and fails for an unclassified new
 package. `internal/blueprint` is Kubernetes-free: the MCPServer CRD rendering
@@ -334,6 +340,10 @@ workflows.
 
 ## Change playbooks
 
+Before running `go test` or `pre-commit`, run `export KUBECONFIG=$(mktemp)` in
+that shell so no test can reach a real cluster (see the production guardrails in
+`AGENTS.md`). The `go test` commands below assume that.
+
 | Change | Read first | Verify with |
 |---|---|---|
 | Add or change a CLI flag | `internal/cli/root`, `internal/cli/<command>`, `internal/cli/core`, `cmd/mcp-runtime`, golden CLI tests | `go test ./internal/cli/... ./test/golden/... -count=1` |
@@ -355,4 +365,4 @@ Before opening a change, confirm:
 - CRD changes update both Go types and generated YAML.
 - CLI help changes update golden snapshots intentionally.
 - Narrow tests pass for touched packages.
-- Full `go test ./... -count=1 -race` is run before merge when the change touches shared behavior.
+- The full root suite (`hack/ci/go-test.sh . -count=1 -race ./...`) is run on an isolated runner before merge when the change touches shared behavior.

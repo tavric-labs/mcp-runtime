@@ -263,9 +263,61 @@ describe("App", () => {
     await user.click(screen.getByTestId("login-submit"));
 
     expect(await screen.findByTestId("login-error")).toHaveTextContent(
-      "That email, password, or API key was not accepted."
+      "That email or password was not accepted."
     );
     expect(screen.getByTestId("login-form")).toBeInTheDocument();
+  });
+
+  it("names the API key when the key sign-in is rejected, and clears it on a tab switch", async () => {
+    const user = userEvent.setup();
+    stubRoutes({
+      "/auth/status": SIGNED_OUT,
+      "/auth/login": { status: 401, body: { error: "unauthorized" } },
+    });
+
+    renderApp();
+    await openAccountSignIn(user);
+    await user.click(screen.getByTestId("signin-mode-api-key"));
+    await user.type(screen.getByTestId("login-api-key"), "bad");
+    await user.click(screen.getByTestId("login-submit"));
+    expect(await screen.findByTestId("login-error")).toHaveTextContent("That API key was not accepted.");
+
+    await user.click(screen.getByTestId("signin-mode-account"));
+    expect(screen.queryByTestId("login-error")).not.toBeInTheDocument();
+  });
+
+  it("distinguishes a gateway failure from a server-side sign-in failure", async () => {
+    const user = userEvent.setup();
+    stubRoutes({
+      "/auth/status": SIGNED_OUT,
+      "/auth/login": { status: 502, body: { error: "bad_gateway" } },
+    });
+
+    renderApp();
+    await openAccountSignIn(user);
+    await user.type(screen.getByTestId("login-email"), "a@example.com");
+    await user.type(screen.getByTestId("login-password"), "x");
+    await user.click(screen.getByTestId("login-submit"));
+
+    expect(await screen.findByTestId("login-error")).toHaveTextContent("Could not reach the platform");
+  });
+
+  it("does not claim the platform was unreachable for a 500", async () => {
+    const user = userEvent.setup();
+    stubRoutes({
+      "/auth/status": SIGNED_OUT,
+      "/auth/login": { status: 500, body: { error: "internal" } },
+    });
+
+    renderApp();
+    await openAccountSignIn(user);
+    await user.type(screen.getByTestId("login-email"), "a@example.com");
+    await user.type(screen.getByTestId("login-password"), "x");
+    await user.click(screen.getByTestId("login-submit"));
+
+    const err = await screen.findByTestId("login-error");
+    expect(err).toHaveTextContent("The platform had a problem signing you in.");
+    expect(err).not.toHaveTextContent("Could not reach");
   });
 
   it("explains that API key sign-in is not enabled instead of asking to retry", async () => {
@@ -316,18 +368,66 @@ describe("App", () => {
     expect(document.querySelector("iframe")).toBeNull();
   });
 
-  it("returns to Servers after signing in from a deep link", async () => {
+  it("keeps a signed-out deep link on its route and shows its signed-out state", async () => {
+    window.location.hash = "#/keys";
+    stubRoutes({ "/auth/status": SIGNED_OUT, ...EMPTY_CATALOG });
+
+    renderApp();
+
+    expect(await screen.findByTestId("keys-signed-out")).toBeInTheDocument();
+    expect(window.location.hash).toBe("#/keys");
+  });
+
+  it("still sends a signed-in user away from a workspace their role cannot open", async () => {
+    window.location.hash = "#/admin";
+    stubRoutes({
+      "/auth/status": { status: 200, body: { authenticated: true, principal: { role: "user", subject: "me" } } },
+      ...EMPTY_CATALOG,
+    });
+
+    renderApp();
+
+    await waitFor(() => expect(window.location.hash).toBe("#/servers"));
+  });
+
+  it("returns to the originating route after signing in from a deep link", async () => {
     const user = userEvent.setup();
     window.location.hash = "#/keys";
     stubRoutes({
       "/auth/status": SIGNED_OUT,
-      "/auth/login": ADMIN,
+      "/auth/login": { status: 200, body: { authenticated: true, principal: { role: "user", subject: "me" } } },
       ...EMPTY_CATALOG,
     });
 
     renderApp();
     await openAccountSignIn(user);
     await user.type(screen.getByTestId("login-email"), "admin@mcpruntime.org");
+    await user.type(screen.getByTestId("login-password"), "admin@123");
+    await user.click(screen.getByTestId("login-submit"));
+
+    await waitFor(() => expect(window.location.hash).toBe("#/keys"));
+  });
+
+  it("returns to the originating route, with its parameters, when sign-in is cancelled", async () => {
+    const user = userEvent.setup();
+    window.location.hash = "#/access?team=acme";
+    stubRoutes({ "/auth/status": SIGNED_OUT, ...EMPTY_CATALOG });
+
+    renderApp();
+    await openAccountSignIn(user);
+    expect(window.location.hash).toContain("#/signin?next=");
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+
+    await waitFor(() => expect(window.location.hash).toBe("#/access?team=acme"));
+  });
+
+  it("ignores a hostile next parameter and returns to Servers", async () => {
+    const user = userEvent.setup();
+    window.location.hash = "#/signin?next=https%3A%2F%2Fevil.example%2F";
+    stubRoutes({ "/auth/status": SIGNED_OUT, "/auth/login": ADMIN, ...EMPTY_CATALOG });
+
+    renderApp();
+    await user.type(await screen.findByTestId("login-email"), "admin@mcpruntime.org");
     await user.type(screen.getByTestId("login-password"), "admin@123");
     await user.click(screen.getByTestId("login-submit"));
 

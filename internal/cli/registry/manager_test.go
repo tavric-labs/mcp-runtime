@@ -1149,3 +1149,12 @@ func repoRootForRegistryTest(t *testing.T) string {
 		dir = parent
 	}
 }
+
+func TestRunRegistryPushImageRequiredNamesBuildOutput(t *testing.T) {
+	mock := &core.MockExecutor{}
+	mgr := NewRegistryManager(core.NewTestKubectlClient(mock), mock, zap.NewNop())
+	err := RunRegistryPush(context.Background(), mgr, "", "", "", "")
+	if !errors.Is(err, core.ErrImageRequired) || !strings.Contains(err.Error(), "server build image") {
+		t.Fatalf("expected image-required error naming server build image, got %v", err)
+	}
+}

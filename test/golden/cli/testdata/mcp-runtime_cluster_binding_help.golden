@@ -1,7 +1,10 @@
-Show the saved --use-kube target
+Show the kubeconfig file and context saved by 'mcp-runtime cluster bind'. Only commands run with --use-kube use it; cluster doctor, cluster status, cluster diagnostics and setup use the current kube context.
 
 Usage:
   mcp-runtime cluster binding [flags]
+
+Examples:
+  mcp-runtime cluster binding
 
 Flags:
   -h, --help   help for binding

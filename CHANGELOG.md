@@ -22,6 +22,7 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
   remove an explicit kubeconfig/context target for `--use-kube` commands.
   Bound commands print their target and reject invalid bindings without falling
   back to another cluster; kubectl's current context stays unchanged.
+- macOS adapter: edit a profile's Agent ID from the app without removing it (new control-socket `PATCH /v1/profiles/{id}`); run Reconnect afterwards to enroll the new agent.
 
 ### Changed
 
@@ -49,6 +50,11 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 - Updated the OAuth Go example to mcp-auth Go SDK v0.4.0 and refreshed OAuth
   dependencies in the Go examples.
   [#1039](https://github.com/tavric-labs/mcp-runtime/pull/1039)
+- Console: signed-out deep links keep their route and show its sign-in prompt instead of redirecting to Servers; sign-in and Cancel return to the route you came from (validated `next` parameter; sign-out also returns you there after signing back in).
+- Console: the server inspector Copy button copies the config shown in the active client tab (it always copied raw JSON before); the Requests feed shows the denial reason when the gateway recorded one; the compact menu moves focus into itself and closes on an outside click; the agent Connect and Activity panels explain the expected `401 missing_identity` denial.
+- CLI: `access grant list` and `access session list` end each row with `STATUS` (active, disabled, revoked, expired) and `EXPIRES`. `--agent-id`, `--human-id` and `--team-id` are now the documented names on `access explain` and the adapter commands; the short `--agent`, `--human` and `--team` still work as hidden aliases, but their error messages and `Did you mean` hints now name the `-id` form.
+- CLI **(breaking for scripts)**: `agent deactivate` requires `--yes`, like `user deactivate`. `cluster status` exits non-zero when the MCP CRD or operator pods are missing. `catalog tools --team` and `catalog tool --team` take a team slug (an unknown or invisible team now fails instead of returning an empty list).
+- CLI: `server list`, `team list`, `agent list` and `team user list` accept `--output json`; `team create` and `team user remove` accept `--json`; `cluster doctor` and `cluster diagnostics` accept `--kubeconfig` and `--context`; `registry` is marked `(admin)` and `registry provision` has a purpose line.
 
 ### Fixed
 
@@ -72,6 +78,18 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
   window, no longer repeats the sign-in instruction as a red error under a profile that
   only needs a sign-in, and no longer says the platform host did not answer when the
   profile simply is not signed in.
+- Usability pass 2 (reviewed by an agent swarm, each commit re-checked against the code):
+  clearer wording, states and next steps across the console (agents, teams, workspace,
+  API keys, platform overview, access control, requests, servers, sign-in), the CLI
+  (server publish/status/logs, access, agent, auth, cluster and adapter hints) and the
+  macOS adapter, plus docs fixes. User-visible behavior changes beyond wording, all
+  UI-side: the gateway-decision table sorts by time, server and decision; load errors
+  there and on a linked access record show the specific reason; sign-in errors tell an
+  unreachable platform from a rejected credential; the signed-out sidebar has a Sign in
+  button; the compact menu shows page descriptions; touch targets are larger.
+  CLI help, error and hint text changed; stdout formats scripts may parse, flags,
+  defaults and exit codes did not.
+- Documentation pass: 44 pages re-checked against the built `--help` and the code; every section opens with audience, prerequisites and reading order; docs and README links use the canonical `tavric-labs/mcp-runtime` repository; Go `1.27+` stated consistently.
 
 ### Security
 

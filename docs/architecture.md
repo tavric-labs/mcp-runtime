@@ -1,7 +1,14 @@
 # Architecture
 
 MCP Runtime has four planes: control, runtime, data and policy, and
-observability. The linked guides at the end cover each part in detail.
+observability. This page is a map of how the pieces connect.
+
+**Audience:** anyone new to the platform, operators choosing a deployment shape,
+and maintainers checking where a responsibility lives. No prerequisites.
+
+**Reading order:** the diagram, the service split, the request path, then
+[Deployment shapes](#deployment-shapes). The linked guides cover each part in
+detail.
 
 ## Planes
 
@@ -67,11 +74,11 @@ flowchart TB
     AnaAPI -->|query| CH
 ```
 
-Service placement is in [Namespaces](namespaces.md). The `/api/v1` surface is served by three services behind Traefik path routing:
-**platform-api** (identity, auth, registry authorization, admin), **runtime-api**
+Service placement is in [Namespaces](namespaces.md). The `/api/v1` surface is
+served by three services behind Traefik path routing: **platform-api** (identity, auth, registry authorization, admin), **runtime-api**
 (servers, grants, sessions, deployments, adapter sessions), and **analytics-api**
-(events, stats, usage). See [Platform services](platform-services.md) for the per-service route and
-RBAC split.
+(events, stats, usage). See [Platform services](platform-services.md) for the
+per-service route and RBAC split.
 
 ## What each layer owns
 
@@ -85,6 +92,8 @@ RBAC split.
 ## Typical request path
 
 1. An MCP client (or agent adapter) calls `https://mcp.<domain>/<server>/mcp`.
+   `<server>` is the server name unless `spec.publicPathPrefix` sets another
+   prefix.
 2. Ingress routes to the server pod; the **mcp-gateway** sidecar evaluates
    rendered `MCPAccessGrant` policy and its locally synchronized platform sessions before forwarding to the app.
 3. Allowed and denied tool calls can emit analytics events through ingest → Kafka → processor
@@ -92,8 +101,8 @@ RBAC split.
 
 Local scaffolding commands (`server init`, `access grant init`, `access session init`)
 write manifests on the workstation. `server init --from-server` also calls
-the supplied MCP endpoint to discover tools; these commands do not write to
-the platform API or Kubernetes.
+the supplied MCP endpoint (`tools/list`) to discover tools. None of these
+commands writes to the platform API or Kubernetes.
 
 Control-plane changes (setup, `auth login`, `server deploy`, `access grant apply`,
 and admin-only `access session apply`) flow through the CLI or the split APIs

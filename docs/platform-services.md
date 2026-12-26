@@ -4,6 +4,21 @@
 
 These are the bundled services for gateway enforcement, audit, query, the governance UI, and observability. They govern **live MCP requests** only. They ship in `services/` and install by default with `mcp-runtime setup` (skip with `--without-platform-stack`).
 
+**Audience:** platform operators, security reviewers and contributors who need
+to know what each bundled service does, what it can reach, and how to observe
+it. It is a reference, not a first-run tutorial; to install, start with the
+[Getting Started](README.md) pages and [Namespaces](namespaces.md).
+
+**Prerequisites:** a cluster installed with `mcp-runtime setup`. Commands below
+assume `mcp-runtime` is on your PATH; with a source build use `./bin/mcp-runtime`.
+
+**Reading order:** [Services](#services) and
+[Kubernetes awareness and hardening](#kubernetes-awareness-and-hardening) for
+the component map, then [Event path](#event-path) and
+[Storage and observability](#storage-and-observability) for audit and telemetry
+flow, then [Service HTTP reference](#service-http-reference) and
+[Grafana access](#grafana-access) for routes and tenant observability.
+
 Install placement, Service DNS, and credential Secret names are in
 [Namespaces](namespaces.md).
 
@@ -442,15 +457,15 @@ trace's spans. Tempo is single-tenant, so the API enforces isolation itself:
 - Search results are rebuilt from the matched spans only; Tempo's trace-wide
   root service and root operation names are never copied.
 
-Servers created before this release export spans without the UID until their
-pods restart; the operator rolls them on its next reconcile after upgrade, and
-until then their traces appear empty. Runtime-api reaches Tempo on TCP 3200 under
+Servers whose pods were created before the operator stamped the UID export
+spans without it; the operator rolls them on its next reconcile after an
+update, and until then their traces appear empty. Runtime-api reaches Tempo on TCP 3200 under
 the same scoped telemetry policy (`TEMPO_API_URL` overrides the in-cluster
 address). The console does not render traces yet.
 
 ### Scoped Grafana migration
 
-Existing installs must refresh setup using this release's CLI/source and the
+Existing installs must refresh setup using the CLI built from the target release or source and the
 same host, TLS, storage, registry, and mcp-auth choices used to install them.
 For the contributor Kind cluster, the supported refresh is:
 
@@ -687,7 +702,7 @@ Tokens are signed with ES256. Only platform-api receives the private key
 (`JWT_VERIFY_KEY`) and pin the algorithm, so a compromised backend can verify
 tokens but cannot mint them. Each token carries a `kid`, and the verification
 set may hold several keys so a rotation overlaps; see
-[platform token keys](../hack/deploy/reference/platform-token-keys.md).
+[platform token keys](https://github.com/tavric-labs/mcp-runtime/blob/main/hack/deploy/reference/platform-token-keys.md).
 Password and OIDC login issue a token with only `aud: ["platform-api"]`.
 Clients keep sending that one token to the platform gateway. On runtime and
 analytics routes, Traefik calls a fixed-target platform exchange handler and
@@ -825,7 +840,7 @@ analytics-api via `ANALYTICS_UPSTREAM`
 | `POST` | `/auth/logout` | Clear the UI session cookie. |
 | `GET` | `/auth/status` | Return UI session authentication state and principal. |
 | `GET` | `/api/ui/v1/*` | Session BFF for explicitly allowlisted runtime dashboard/catalog and analytics reads. Missing or invalid `mcp_ui_session` returns `401`; query strings are preserved. |
-| `GET` | `/*` | Static dashboard assets. Unmigrated `/api/v1/*` calls use Traefik ingress directly (see API services above). |
+| `GET` | `/*` | Static dashboard assets. Other `/api/v1/*` calls use Traefik ingress directly (see API services above). |
 
 ### Ingest service
 
@@ -964,11 +979,14 @@ list_invoices:allow
 refund_invoice:allow:high
 ```
 
-CLI parity: `mcp-runtime access grant init|apply` covers grant CRUD for
-authorized principals. `access session init|apply` matches the UI for
-**admin** session writes; agents and normal users should use
-`POST /api/v1/runtime/adapter/sessions` via `adapter proxy --server …
---agent …`. CRs are the source of truth; the UI edits them.
+CLI parity: `mcp-runtime access grant` (`init`, `apply`, `list`, `get`,
+`enable`, `disable`, `delete`, `revoke-sessions`) manages the same grants.
+`access session` (`init`, `apply`, `list`, `get`, `revoke`, `unrevoke`,
+`delete`) manages sessions through the platform API; `init` and `apply` are for
+administrators. Agents and normal users do not create sessions by hand: the
+adapter creates one through `POST /api/v1/runtime/adapter/sessions` when
+`mcp-runtime adapter proxy` connects. Grants are `MCPAccessGrant` resources;
+sessions are platform records stored in Postgres, as described above.
 
 For platform API writes, grants and sessions must reference a server in the same
 namespace as the access resource. Non-admin callers cannot write access
@@ -1037,9 +1055,13 @@ source subject preserved, never on the other server.
 
 | Group | Files |
 |---|---|
-| **Core app** | `00-namespace`, `00-priority-classes`, `01-config`, `02-secrets`, `03-clickhouse`, `04-clickhouse-init`, `05-kafka`, `05-kafka-networkpolicy`, `06-ingest`, `07-processor`, `08-platform-api`, `08-runtime-api`, `08-analytics-api`, `09-ui`, `10-gateway`, `20-postgres`, `21-platform-admin-bootstrap-job`, `22-split-api-networkpolicy` |
-| **Observability** | `11-prometheus`, `12-grafana`, `15-otel-collector`, `16-tempo`, `17-loki`, `18-promtail`, `19-grafana-datasources`, `21-grafana-dashboards` |
+| **Core app** | `00-namespace`, `00-priority-classes`, `01-config`, `02-secrets`, `03-clickhouse`, `04-clickhouse-init`, `05-kafka`, `05-kafka-networkpolicy`, `05-kafka-topic-init`, `06-ingest`, `07-processor`, `08-platform-api`, `08-platform-api-rbac`, `08-runtime-api`, `08-runtime-api-rbac`, `08-analytics-api`, `09-ui`, `10-gateway`, `20-postgres`, `21-platform-admin-bootstrap-job`, `22-split-api-networkpolicy` |
+| **Observability** | `11-prometheus`, `12-grafana`, `15-otel-collector`, `16-tempo`, `17-loki`, `18-promtail`, `19-grafana-datasources`, `21-grafana-dashboards`, `23-scoped-observability-networkpolicy`, `24-resource-history-networkpolicy` |
+| **MCP Auth (opt-in)** | `23-mcp-auth-server`, `23-mcp-auth-rbac` |
 | **Example wiring** | `13-mcp-example`, `14-mcp-gateway-sidecar` |
+
+The files are under `k8s/`; `03-clickhouse-hostpath`, `05-kafka-hostpath` and
+`20-postgres-hostpath` are storage variants of their counterparts.
 
 The example manifests use `oauth-example-go-2025-11-25-standalone` for the
 direct server and `oauth-example-go-2025-11-25-gateway` for the sidecar,
@@ -1049,8 +1071,9 @@ matching the Go example's gateway metadata and E2E names.
 
 ## Operating the stack
 
-These commands require **admin/operator kubectl** access. Normal users use the
-platform dashboard and `/api/v1/*`.
+These commands require **admin/operator kubectl** access and act on the current
+kube context, so check `kubectl config current-context` first. Normal users use
+the platform dashboard and `/api/v1/*`.
 
 ```bash
 # Health + Kubernetes events
@@ -1061,20 +1084,23 @@ mcp-runtime ops events
 mcp-runtime ops logs ingest --since 15m --follow
 mcp-runtime ops logs grafana --tail 500
 
-# Local UI / API access
+# Local UI / API access (listens on 127.0.0.1 by default; --address changes it; targets: analytics-api, grafana,
+# platform-api, prometheus, runtime-api, ui; --port overrides the local port)
 mcp-runtime ops port-forward ui
 mcp-runtime ops port-forward grafana
 
-# Restart
+# Restart (acts immediately, no confirmation; --all also restarts the
+# gateway, ClickHouse and Kafka, so do not run it under live traffic)
 mcp-runtime ops restart gateway
 mcp-runtime ops restart --all
 
-# Grafana admin credential drift (see Grafana access)
+# Grafana admin credential drift (see Grafana access); reset backs up the
+# Grafana database first and runs only when drift is detected
 mcp-runtime ops grafana check
 mcp-runtime ops grafana reset-admin-password --yes
 ```
 
-`ops events` lists Kubernetes events from `mcp-runtime`, `mcp-platform`, `mcp-observability`, and `mcp-log-collector`. Component logs, port-forward, and restart use the namespace from `pkg/topology` for that component.
+`ops events` lists Kubernetes events, oldest first, from `mcp-runtime`, `mcp-platform`, `mcp-observability`, and `mcp-log-collector`. Component logs, port-forward, and restart use the namespace from `pkg/topology` for that component.
 Use `/api/v1/events` with query filters when you need the request/audit
 events emitted by `mcp-gateway`.
 
@@ -1083,11 +1109,6 @@ See [CLI → ops](cli-reference.md#ops) for component keys and flag details.
 ## Repository structure note
 
 Services live in `services/`, manifests in `k8s/`, and shared libraries in `pkg/`. `pkg/access`, `pkg/policy`, `pkg/controlplane`, `pkg/events`, `pkg/clickhouse`, `pkg/envcfg`, `pkg/httpx`, `pkg/telemetry`, `pkg/transport`, `pkg/kubeworkload`, and `pkg/k8sclient` are used by the CLI, operator, or platform services according to their ownership boundaries.
-
-## Next
-
-- [API → Runtime Governance API](api-reference.md#runtime-governance-api): the HTTP surface the UI uses.
-- [Architecture](architecture.md): how the proxy fits into the request path.
 
 ## Console navigation
 
@@ -1162,3 +1183,8 @@ traces, latency observations carry a `trace_id` exemplar rather than a trace-ID
 series label. OpenMetrics negotiation, Prometheus exemplar storage and the
 Grafana-to-Tempo destination are configured together. No credentials or arguments
 are metric labels. Metrics cover gateway time, not network/edge time before it.
+
+## Next
+
+- [API → Runtime Governance API](api-reference.md#runtime-governance-api): the HTTP surface the UI uses.
+- [Architecture](architecture.md): how the proxy fits into the request path.

@@ -17,6 +17,7 @@ import { useAdminReload, useGrants, useSessions } from "../../hooks/useAdminData
 import { useCatalog } from "../../hooks/useCatalog";
 import { createGrant, createSession, revokeGrantSessions, setGrantDisabled, setGrantMode, setSessionRevoked } from "../../api/admin";
 import { readRuntimeConfig } from "../../api/config";
+import { revocationLabel } from "../access/accessLinks";
 import { accessKey, subjectLabel } from "../../api/types";
 import type { GrantSummary, SessionSummary } from "../../api/types";
 
@@ -90,6 +91,19 @@ export function grantStatus(grant: GrantSummary, now = Date.now()) {
     default:
       return { tone: "ready" as const, label: "Active" };
   }
+}
+
+function restoreNote(session: SessionSummary): string {
+  if (session.revocationCause === "server_retired") {
+    return "Restoring will be refused while the server remains retired. Create a new session once the server is available.";
+  }
+  if (session.revocationCause === "agent_deactivated") {
+    return "Restoring will be refused while the agent remains deactivated. Create a new session instead.";
+  }
+  if (expiryState(session.expiresAt) === "expired") {
+    return `This session expired (${expiryText(session.expiresAt)}), so restoring it will not make it usable. Create a new session.`;
+  }
+  return `The session becomes usable again until its expiry (${expiryText(session.expiresAt)}).`;
 }
 
 export function expiryText(value: string | undefined): string {
@@ -208,8 +222,8 @@ export function AccessControlPanel({
     setConfirm({
       title: `${revoke ? "Revoke" : "Restore"} session "${session.name}"?`,
       body: revoke
-        ? `In-flight and future tool calls made with this session are denied immediately.`
-        : <>The session becomes usable again until its expiry ({expiryText(session.expiresAt)}). Same from the CLI: <code className="wrap-anywhere">mcp-runtime access session unrevoke {session.name} --namespace {session.namespace}</code></>,
+        ? <>In-flight and future tool calls made with this session are denied immediately. Undo from the CLI: <code className="wrap-anywhere">mcp-runtime access session unrevoke {session.name} --namespace {session.namespace}</code></>
+        : <>{restoreNote(session)} Same from the CLI: <code className="wrap-anywhere">mcp-runtime access session unrevoke {session.name} --namespace {session.namespace}</code></>,
       confirmLabel: revoke ? "Revoke session" : "Restore session",
       destructive: revoke,
       onConfirm: () =>
@@ -245,9 +259,9 @@ export function AccessControlPanel({
     { id: "expires", header: "Expires", sortValue: grant => grant.expiresAt || "", cell: grant => grant.expiresAt ? formatTimestamp(grant.expiresAt) : "No expiry" },
     { id: "status", header: "Status", sortValue: grant => grantStatus(grant).label, cell: grant => <><StatusBadge tone={grantStatus(grant).tone}>{grantStatus(grant).label}</StatusBadge><span className="cell-detail">Mode: {grant.mode || "enforce"}</span></> },
     { id: "actions", header: "Actions", cell: grant => canManage ? <RowActions label={`Actions for grant ${grant.name}`}>
-      <Button variant="ghost" size="sm" data-testid="grant-toggle" busy={busyKey === `grant:${accessKey(grant)}`} onClick={() => askToggleGrant(grant)}>{grant.disabled ? "Enable" : "Disable"}</Button>
+      <Button variant="ghost" size="sm" data-testid="grant-toggle" title={grant.disabled ? "Match this grant again at the gateway" : "Stop the gateway matching this grant."} busy={busyKey === `grant:${accessKey(grant)}`} onClick={() => askToggleGrant(grant)}>{grant.disabled ? "Enable grant" : "Disable grant"}</Button>
       <Button variant="ghost" size="sm" data-testid="grant-mode-toggle" busy={busyKey === `mode:${accessKey(grant)}`} onClick={() => askChangeGrantMode(grant)}>{grant.mode === "monitor" ? "Switch to enforce mode" : "Switch to monitor mode"}</Button>
-      <Button variant="danger-outline" size="sm" data-testid="grant-revoke-sessions" busy={busyKey === `grant-sessions:${accessKey(grant)}`} onClick={() => askRevokeGrantSessions(grant)}>Revoke sessions</Button>
+      <Button variant="danger-outline" size="sm" data-testid="grant-revoke-sessions" title="Revoke every active session issued from this grant" busy={busyKey === `grant-sessions:${accessKey(grant)}`} onClick={() => askRevokeGrantSessions(grant)}>Revoke sessions</Button>
     </RowActions> : null },
   ]).filter(column => canManage || column.id !== "actions"), [busyKey, onSelect, canManage]);
   const sessionColumns = useMemo(() => buildColumns<SessionSummary>([
@@ -256,8 +270,8 @@ export function AccessControlPanel({
     { id: "subject", header: "Subject", cell: session => <SubjectList subject={session.subject} /> },
     { id: "trust", header: "Consented trust", sortValue: session => session.consentedTrust || "", cell: session => session.consentedTrust || "—" },
     { id: "expires", header: "Expires", sortValue: session => Date.parse(session.expiresAt || "") || 0, cell: session => <span title={formatAbsolute(session.expiresAt)}>{expiryText(session.expiresAt)}</span> },
-    { id: "status", header: "Status", cell: session => { const state = sessionState(session); return <StatusBadge tone={state.tone}>{state.label}</StatusBadge>; } },
-    { id: "actions", header: "Actions", cell: session => canManage ? <RowActions label={`Actions for session ${session.name}`}><Button variant={session.revoked ? "secondary" : "danger-outline"} size="sm" data-testid="session-toggle" busy={busyKey === `session:${accessKey(session)}`} onClick={() => askToggleSession(session)}>{session.revoked ? "Restore" : "Revoke"}</Button></RowActions> : null },
+    { id: "status", header: "Status", cell: session => { const state = sessionState(session); return <><StatusBadge tone={state.tone}>{state.label}</StatusBadge>{session.revoked ? <span className="cell-detail">{revocationLabel(session)}</span> : null}</>; } },
+    { id: "actions", header: "Actions", cell: session => canManage ? <RowActions label={`Actions for session ${session.name}`}><Button variant={session.revoked ? "secondary" : "danger-outline"} size="sm" data-testid="session-toggle" title={session.revoked ? "Try to make this session usable again" : "Deny all further tool calls made with this session"} busy={busyKey === `session:${accessKey(session)}`} onClick={() => askToggleSession(session)}>{session.revoked ? "Restore" : "Revoke"}</Button></RowActions> : null },
   ]).filter(column => canManage || column.id !== "actions"), [busyKey, onSelect, canManage]);
 
   const chips: FilterChip[] = [];
@@ -319,14 +333,14 @@ export function AccessControlPanel({
       </div>
       <details className="access-explanation" style={{ marginTop: 0, marginBottom: "var(--space-6)" }}>
         <summary>How grants and sessions work together</summary>
-        <p>A grant sets who may use a server, the maximum trust and the allowed side effects. A session records consented trust for one identity and period; the lower of the two trust levels applies. Active counts exclude expired or unreadable expiry values. Inactive grants include disabled and expired grants. Other sessions include revoked, expired and unknown-expiry sessions. Open a grant or session to see its gateway decisions.</p>
+        <p>A grant sets who may use a server, the maximum trust and the allowed side effects. A session records consented trust for one identity and period; the lower of the two trust levels applies. Active counts exclude expired or unreadable expiry values. Inactive grants include disabled and expired grants. Revoked or expired sessions include revoked, expired and unknown-expiry sessions. Open a grant or session to see its gateway decisions.</p>
         <p>Same from the CLI: <code>mcp-runtime access grant list</code>, <code>mcp-runtime access session list</code>, <code>mcp-runtime access explain</code></p>
       </details>
       <div role="group" aria-label="Access control summary" data-testid="access-stats"><dl className="access-summary">{[
         { label: "Active grants", value: grantsLoaded ? activeGrants : undefined },
         { label: "Inactive grants", value: grantsLoaded ? grants.length - activeGrants : undefined },
         { label: "Active sessions", value: sessionsLoaded ? activeSessions : undefined },
-        { label: "Other sessions", value: sessionsLoaded ? sessions.length - activeSessions : undefined },
+        { label: "Revoked or expired sessions", value: sessionsLoaded ? sessions.length - activeSessions : undefined },
       ].map(metric => <div key={metric.label}><dt>{metric.label}</dt><dd>{metric.value === undefined ? "—" : metric.value.toLocaleString()}</dd></div>)}</dl></div>
       <section className="access-filter-panel" aria-label="Access record filters">
       <FilterBar label="Filter access records">

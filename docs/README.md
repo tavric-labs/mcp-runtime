@@ -27,33 +27,41 @@ your own cloud or on-premises environment to manage it yourself.
 </section>
 </div>
 
-## Which setup should I use?
+## Choose your path
 
-| Your goal | Start with | Have ready | Success check |
-|---|---|---|---|
-| Try user and team workflows | [Public platform walkthrough](hosted-quickstart.md) | User account and team access; Git, Go, and Docker for the example | Your sample server becomes ready and your grant appears |
-| Try platform setup and administration | [Platform Installation](self-hosting.md) | Prepared Kubernetes cluster, Docker, and kubectl | Setup passes its smoke gate and authenticated platform access works |
-| Adapt the project's deployment | [Reference deployment](reference-deployment.md) | A chosen Kubernetes distribution and deployment profile | Runtime and identity-provider endpoints work, with separate backups |
-| Develop or test changes locally | [Local Kind and test mode](contributor/local-kind.md) | Source checkout and contributor prerequisites | Local setup and cluster health checks pass |
-| Learn grants and client identity | [Guided tutorials](learn/README.md) | Public platform for user and team steps; your own installation for successful governed calls | A grant is applied and its tool-call decision is visible |
+| I want to… | Start with | Have ready |
+|---|---|---|
+| See it work on the public platform | [Public platform walkthrough](hosted-quickstart.md) | A user account with team membership; Git, Go and Docker (running) for the example |
+| Learn the ideas before touching anything | [Guided tutorials](learn/README.md) | Nothing for module 1; the public platform for module 2; your own installation for module 3 |
+| Publish my own MCP server | [Server Publishing](publish-mcp-server.md) | An account on a running platform and Docker |
+| Let an agent call my tools and connect a client | [Teams and Access](teams-and-access.md), then [Client Connections](connect-clients.md) | A deployed server and an agent in your team |
+| Install the platform in my own cluster | [Platform Installation](self-hosting.md) | A prepared Kubernetes cluster, Docker and `kubectl` |
+| Adapt the reference deployment | [Reference deployment](reference-deployment.md) | A chosen Kubernetes distribution and deployment profile |
+| Run, monitor and fix a platform | [Runtime Operations](runtime-operations.md), [Troubleshooting](troubleshooting.md) | Admin access to the platform |
+| Look up a command, field or resource | [Console and CLI map](ui-and-cli-map.md), [CLI Commands](cli-reference.md), [API and Resources](api-reference.md) | The name of what you are looking for |
+| Change MCP Runtime itself | [Local Kind and test mode](contributor/local-kind.md) | A source checkout and the contributor prerequisites |
+
+A ready server confirms deployment. A successful governed tool call also needs
+a valid caller identity and policy. If you are not sure where to begin, use
+[Getting Started](start-here.md).
 
 <span id="where-to-go-next"></span>
 
-For a guided entry point, use [Getting Started](start-here.md). Once a platform
-is running, follow [Server and Client Guides](usage-overview.md) to publish a
-server, grant access, and connect a client. A ready server confirms deployment;
-a successful governed tool call also requires valid caller identity and policy.
+## Documentation sections
 
-## Start here
+The site has seven sections, in the order a newcomer needs them. Each opens
+with an overview page that says who it is for, what to have ready and what to
+read first.
 
-1. [Public platform walkthrough](hosted-quickstart.md): deploy a sample server and try user and team paths.
-2. [Platform Installation](self-hosting.md): install MCP Runtime in your environment to try setup and admin paths.
-3. [Guided tutorials](learn/README.md): learn concepts, deploy a server, and set up teams.
-
-OAuth setup and identity-provider configuration: [MCP authorization](mcp-oauth.md).
-Operational details for MCP implementers: [MCP implementation
-reference](mcp-implementation/README.md).
-Hosted release acceptance: [Production audit fixture](prod-audit.md).
+| Section | Read it when | Kind of page |
+|---|---|---|
+| [Getting Started](start-here.md) | You are new and want a first result | Tutorials |
+| [Server and Client Guides](usage-overview.md) | You have a platform and need to publish, grant access or connect a client | How-to guides |
+| [Deployment and Operations](hosting-overview.md) | You install, run or troubleshoot a platform | How-to guides and runbooks |
+| [Concepts and Architecture](concepts-overview.md) | You want to understand how resources, identity and policy fit together | Explanation |
+| [CLI and API Reference](reference-overview.md) | You know what you want and need the exact command, field or route | Reference |
+| [Development and Testing](contributor/README.md) | You change the code, run the tests or cut a release | How-to guides |
+| [Implementation Details](internals/README.md) | You need source-level contracts, request flows and component behavior | Explanation and reference |
 
 ## How it works
 
@@ -76,28 +84,31 @@ These commands use `platform.mcpruntime.org` to try the user workflow. For
 your own organization, first follow [Platform Installation](self-hosting.md)
 and use your platform, registry, and MCP route hostnames.
 
-Install the CLI first: [walkthrough step 1](hosted-quickstart.md#1-install-the-cli).
-Your team slug is your team's short ID, shown in **My workspace** as
-`mcp-team-<team-slug>`.
+Prerequisites: a user account with team membership on the platform, the CLI
+([walkthrough step 1](hosted-quickstart.md#1-install-the-cli)), and Docker with
+its daemon running. Your team slug is your team's short ID. **My workspace**
+shows it as the namespace `mcp-team-<team-slug>`.
 
 ```bash
-mcp-runtime auth login --api-url https://platform.mcpruntime.org
+mcp-runtime auth login --api-url https://platform.mcpruntime.org --email you@example.com
 mcp-runtime server init my-server --tool <tool-name>
+mcp-runtime server validate --metadata-dir .mcp
 mcp-runtime server build image my-server --tag v1
 # Copy the "Push it with: ..." line that this command prints.
 mcp-runtime server push --image <image-ref-from-build> --scope tenant
 mcp-runtime server deploy my-server --scope tenant --team <team-slug> --metadata-dir .mcp
 ```
 
-Run these commands from your server’s source directory, with a Dockerfile
-and Docker running. Use the exact image reference printed by the build command.
-Repeat `--tool` for each tool your server offers.
-The CLI generates the Kubernetes resources. To connect an MCP client, follow the
-[client connection guide](connect-clients.md). On macOS, the Adapter app manages
-saved profiles and can install a profile into Cursor, Codex, Claude Code, or VS
-Code; other platforms can use the CLI proxy. The public platform lets you test
-the connection. The example tool
-calls are denied because it cannot verify which agent made them. The
+Run these commands from your server's source directory, which must contain a
+Dockerfile. `auth login` asks for your password. Use the exact image reference
+printed by the build command. Repeat `--tool` for each tool your server offers.
+The CLI generates the Kubernetes resources.
+
+To connect an MCP client, follow the [client connection guide](connect-clients.md).
+On macOS, the Adapter app manages saved profiles and can install a profile into
+Cursor, Codex, Claude Code, or VS Code; other platforms can use the CLI proxy.
+The public platform lets you test the connection, but the example tool calls
+are denied because it cannot verify which agent made them. The
 [walkthrough](hosted-quickstart.md) explains what to expect. To match console
 pages with commands, see [Console and CLI](reference-overview.md#console-and-cli).
 
@@ -127,7 +138,7 @@ dashboard and API services, and observability components.
 ## Comparison
 
 For how MCP Runtime relates to MCP directories and to other MCP gateways, see
-the [README](https://github.com/mcp-runtime/mcp-runtime#comparison).
+the [README](https://github.com/tavric-labs/mcp-runtime#comparison).
 
 ## Governance, audit, and compliance
 
@@ -155,26 +166,12 @@ DNS, ingress, TLS, and Kubernetes distribution configuration, start with
 then [Cluster Requirements](cluster-readiness.md) for distribution-specific
 preparation.
 
-<span id="where-to-go-next_1"></span>
-
-## Documentation sections
-
-| Section | What you will find |
-|---|---|
-| [Getting Started](start-here.md) | Try user and team workflows on the public platform, or install your own platform for admin workflows |
-| [Server and Client Guides](usage-overview.md) | Publishing, team access, client connections, optional OAuth, and MCP implementation behavior |
-| [Deployment and Operations](hosting-overview.md) | Installation, the public reference deployment, and ongoing operations |
-| [Concepts and Architecture](concepts-overview.md) | Resources, identity, policy, and the platform's component model |
-| [CLI and API Reference](reference-overview.md) | [Console and CLI map](ui-and-cli-map.md), commands, API and resource contracts, endpoint authorization, and Go packages |
-| [Development and Testing](contributor/README.md) | Local setup, service iteration, verification, regression coverage, and the [release gate](contributor/release-gate.md) |
-| [Implementation Details](internals/README.md) | Source contracts, request flows, components, security, and lifecycle behavior |
-
 ## Project status
 
 MCP Runtime is **alpha**. The architecture is stable enough to evaluate as governed MCP infrastructure, but API and UX details are still evolving. Treat the `v1alpha1` types as the source of truth. A security audit is planned but has not been completed, so do not use this in production without your own review.
 
 ## Community
 
-- [GitHub Issues](https://github.com/mcp-runtime/mcp-runtime/issues): bug reports and feature requests
-- [GitHub Discussions](https://github.com/mcp-runtime/mcp-runtime/discussions): questions, ideas, and general discussion
-- [Releases](https://github.com/mcp-runtime/mcp-runtime/releases): changelog and binary downloads
+- [GitHub Issues](https://github.com/tavric-labs/mcp-runtime/issues): bug reports and feature requests
+- [GitHub Discussions](https://github.com/tavric-labs/mcp-runtime/discussions): questions, ideas, and general discussion
+- [Releases](https://github.com/tavric-labs/mcp-runtime/releases): changelog and binary downloads

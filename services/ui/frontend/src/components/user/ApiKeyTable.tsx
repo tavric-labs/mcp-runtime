@@ -38,7 +38,7 @@ export function ApiKeyTable({ keys, revokingId, onRequestRevoke }: ApiKeyTablePr
                 {item.revoked ? "Revoked" : "Active"}
               </StatusBadge>
               {item.revoked && item.revoked_at ? (
-                <span className="cell-detail">{formatTimestamp(item.revoked_at)}</span>
+                <span className="cell-detail" title={formatAbsolute(item.revoked_at)}>Revoked on {formatTimestamp(item.revoked_at)}</span>
               ) : null}
             </>
           ),
@@ -56,7 +56,7 @@ export function ApiKeyTable({ keys, revokingId, onRequestRevoke }: ApiKeyTablePr
           header: "Actions",
           cell: (item) =>
             item.revoked ? (
-              <span className="cell-detail">No further action</span>
+              <span className="cell-detail">Cannot be restored</span>
             ) : (
               <Button
                 variant="danger-outline"

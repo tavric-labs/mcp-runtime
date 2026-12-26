@@ -1,7 +1,10 @@
 # Request Flows
 
 This page maps MCP Runtime use cases to the components and request paths they
-exercise. Use it when choosing PR E2E scenarios, designing pre-release
+exercise. It is written for maintainers and contributors, and assumes you know
+the product terms in [Architecture](../architecture.md). Read the plane
+overview first, then jump to the section for the request you are tracing; the
+[Use Case Matrix](#use-case-matrix) maps each use case to an E2E scenario. Use it when choosing PR E2E scenarios, designing pre-release
 regression coverage, or debugging a request that crosses service boundaries.
 
 ## Flow Planes
@@ -61,7 +64,7 @@ Primary request paths:
 
 - `mcp-runtime setup`, `bootstrap`, `cluster doctor`, `ops *`
 - `mcp-runtime auth login/status/logout`
-- `mcp-runtime registry status/info/provision/push`
+- `mcp-runtime registry status/info/provision/enable-auth`, `mcp-runtime admin registry push`
 - `mcp-runtime server list/get/create/apply/deploy/delete/logs/status/policy inspect`
 - `GET/POST /api/v1/runtime/servers`, `GET/DELETE /api/v1/runtime/servers/{namespace}/{name}`
 - `GET/POST /api/v1/deployments`, `DELETE /api/v1/deployments/{namespace}/{name}`

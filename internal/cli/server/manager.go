@@ -233,7 +233,7 @@ func (m *ServerManager) InitServerWithEgress(egress *blueprint.EgressConfig, nam
 	}
 	core.Success(fmt.Sprintf("%s metadata for server %s at %s", action, name, metadataPath))
 	if len(server.Tools) == 0 {
-		core.Info(fmt.Sprintf("No tools were added; pass --tool <name> or edit %s before governed tool calls", metadataPath))
+		core.Warn(fmt.Sprintf("No tools were added, so the gateway will deny every tool call. Re-run with --tool <name>, --tool-spec, or --from-server, or edit %s", metadataPath))
 	}
 	dirArg := metadataDirArg(metadataDir)
 	fmt.Fprintf(os.Stderr, "Next: mcp-runtime server validate%s, then mcp-runtime server build image %s%s\n", dirArg, name, dirArg)
@@ -322,8 +322,21 @@ func (m *ServerManager) Logger() *zap.Logger {
 	return m.logger
 }
 
+// serverRow is one server in "server list --output json"; it carries the table's columns.
+type serverRow struct {
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
+	Ready     string `json:"ready"`
+	Status    string `json:"status"`
+	Age       string `json:"age"`
+}
+
 // ListServers lists visible MCP servers, optionally filtered by namespace or team slug.
-func (m *ServerManager) ListServers(namespace, team string) error {
+func (m *ServerManager) ListServers(namespace, team, output string) error {
+	asJSON, err := core.ParseListOutput(output)
+	if err != nil {
+		return err
+	}
 	namespace = strings.TrimSpace(namespace)
 	team = strings.TrimSpace(team)
 	if namespace != "" && team != "" {
@@ -335,6 +348,9 @@ func (m *ServerManager) ListServers(namespace, team string) error {
 	}
 	if useK && team != "" {
 		return core.NewWithBase(nil, "cannot use --team with --use-kube")
+	}
+	if useK && asJSON {
+		return core.NewWithBase(nil, "--output json is not available with --use-kube; use kubectl get mcpserver -o json")
 	}
 	if !useK {
 		if team != "" {
@@ -356,6 +372,13 @@ func (m *ServerManager) ListServers(namespace, team string) error {
 		items, err := plat.ListRuntimeServers(context.Background(), namespace)
 		if err != nil {
 			return err
+		}
+		if asJSON {
+			rows := make([]serverRow, 0, len(items))
+			for _, s := range items {
+				rows = append(rows, serverRow{Name: s.Name, Namespace: s.Namespace, Ready: s.Ready, Status: s.Status, Age: s.Age})
+			}
+			return core.WriteJSON(os.Stdout, rows)
 		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 		_, _ = fmt.Fprintln(tw, "NAME\tNAMESPACE\tREADY\tSTATUS\tAGE")
@@ -409,11 +432,11 @@ func (m *ServerManager) GetServer(name, namespace string) error {
 	if !useK {
 		item, err := plat.GetRuntimeServer(context.Background(), namespace, name)
 		if err != nil {
-			return err
+			return namespaceHintErr(err, namespace)
 		}
 		b, _ := json.MarshalIndent(item, "", "  ")
 		_, _ = os.Stdout.Write(append(b, '\n'))
-		_, _ = os.Stderr.WriteString("# For the full MCPServer YAML, use mcp-runtime server get --use-kube ... with kubectl.\n")
+		_, _ = fmt.Fprintf(os.Stderr, "# Admins can print the full MCPServer YAML with: mcp-runtime server export %s --namespace %s --use-kube\n", name, namespace)
 		return nil
 	}
 
@@ -430,6 +453,22 @@ func (m *ServerManager) GetServer(name, namespace string) error {
 		return wrappedErr
 	}
 	return nil
+}
+
+const teamHint = "Team servers live in mcp-team-<slug>. Run `mcp-runtime server list` and pass --namespace."
+
+// namespaceHintErr appends the team-namespace hint to a platform API 403/404
+// when the request used the default namespace, where a team server is the
+// usual cause. The original error stays in the chain.
+func namespaceHintErr(err error, namespace string) error {
+	if err == nil || namespace != core.DefaultServerNamespace {
+		return err
+	}
+	msg := err.Error()
+	if !strings.HasPrefix(msg, "API 403") && !strings.HasPrefix(msg, "API 404") {
+		return err
+	}
+	return fmt.Errorf("%w. %s", err, teamHint)
 }
 
 // ConnectConfig prints client connection config for a platform-visible MCP server.
@@ -461,9 +500,12 @@ func (m *ServerManager) ConnectConfig(name, namespace, clientName, output string
 		if err != nil {
 			return err
 		}
-		return printConnectConfig(config, output)
+		if err := printConnectConfig(config, output); err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "Next: your agent needs an access grant for %s before it can call tools (mcp-runtime access grant init --help).\n", name)
+		return nil
 	}
-	const teamHint = "Team servers live in mcp-team-<slug>. Run `mcp-runtime server list` and pass --namespace."
 	if namespace != "" {
 		return core.NewWithBase(nil, fmt.Sprintf("server %q not found in namespace %q. %s", name, namespace, teamHint))
 	}
@@ -582,7 +624,7 @@ func (m *ServerManager) CreateServer(name, namespace, image, imageTag string) er
 		return err
 	}
 	if image == "" {
-		return core.ErrImageRequired
+		return core.NewWithBase(core.ErrImageRequired, "image is required; use --image or --file")
 	}
 
 	name, namespace, err := validateServerInput(name, namespace)
@@ -731,7 +773,7 @@ func (m *ServerManager) DeployServer(name, namespace, team, scope, image, imageT
 		return err
 	}
 	if strings.TrimSpace(spec.Image) == "" {
-		return core.NewWithBase(core.ErrImageRequired, "image is required unless .mcp metadata provides image; pass --image or run from a directory with .mcp/servers.yaml")
+		return core.NewWithBase(core.ErrImageRequired, "image is required unless .mcp metadata provides image; pass --image or run from a directory with .mcp/servers.yaml. Publish order: server init -> server validate -> server build image -> server push -> server deploy")
 	}
 	// Metadata written by an older CLI (or with no registry configured) can
 	// name the in-cluster registry DNS name or the registry.local placeholder.
@@ -1510,7 +1552,7 @@ func (m *ServerManager) InspectServerPolicy(name, namespace string) error {
 			wrappedErr := core.WrapWithBaseAndContext(
 				nil,
 				err,
-				fmt.Sprintf("platform API policy for server %q: %v", name, err),
+				fmt.Sprintf("platform API policy for server %q: %v", name, namespaceHintErr(err, namespace)),
 				map[string]any{"server": name, "namespace": namespace, "component": "server"},
 			)
 			core.Error("Failed to read server policy")
@@ -1581,7 +1623,7 @@ func (m *ServerManager) DeleteServer(name, namespace string) error {
 	}
 	if !useK {
 		if err := plat.DeleteRuntimeServer(context.Background(), namespace, name); err != nil {
-			return err
+			return namespaceHintErr(err, namespace)
 		}
 		core.Success(fmt.Sprintf("Deleted server %s in namespace %s", name, namespace))
 		return nil
@@ -1646,6 +1688,10 @@ func (m *ServerManager) ViewServerLogs(name, namespace string, follow, previous 
 	return nil
 }
 
+func noServersInNamespaceMessage(namespace string) string {
+	return "No MCP servers found in namespace " + namespace + ". Team servers live in mcp-team-<slug>; run `mcp-runtime server list` to see all your servers, or pass --namespace. To publish one: mcp-runtime server init <name>"
+}
+
 // ServerStatus shows the status of MCP servers in a namespace. A non-empty
 // name selects one server; unnamed output is unchanged.
 func (m *ServerManager) ServerStatus(namespace, name string) error {
@@ -1665,16 +1711,24 @@ func (m *ServerManager) ServerStatus(namespace, name string) error {
 			}
 			item, err := plat.GetRuntimeServer(context.Background(), validatedNamespace, validatedName)
 			if err != nil {
+				return namespaceHintErr(err, validatedNamespace)
+			}
+			if err := printNamedAPIServerStatus(item); err != nil {
 				return err
 			}
-			return printNamedAPIServerStatus(item)
+			nsArg := ""
+			if validatedNamespace != core.DefaultServerNamespace {
+				nsArg = " --namespace " + validatedNamespace
+			}
+			fmt.Fprintf(os.Stderr, "Next: mcp-runtime server logs %s%s, or mcp-runtime server metrics %s%s.\n", validatedName, nsArg, validatedName, nsArg)
+			return nil
 		}
 		items, err := plat.ListRuntimeServers(context.Background(), namespace)
 		if err != nil {
 			return err
 		}
 		if len(items) == 0 {
-			core.Warn("No MCP servers found in namespace " + namespace + ". Publish one: mcp-runtime server init <name>")
+			core.Warn(noServersInNamespaceMessage(namespace))
 		} else {
 			tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 			_, _ = fmt.Fprintln(tw, "NAME\tNAMESPACE\tREADY\tSTATUS\tAGE")
@@ -1733,7 +1787,7 @@ func (m *ServerManager) ServerStatus(namespace, name string) error {
 		if name != "" {
 			return core.NewWithBase(nil, fmt.Sprintf("server %q not found in namespace %q", name, namespace))
 		}
-		core.Warn("No MCP servers found in namespace " + namespace + ". Publish one: mcp-runtime server init <name>")
+		core.Warn(noServersInNamespaceMessage(namespace))
 		return nil
 	}
 	rawLines := strings.Split(trimmed, "\n")
@@ -1748,7 +1802,7 @@ func (m *ServerManager) ServerStatus(namespace, name string) error {
 		if name != "" {
 			return core.NewWithBase(nil, fmt.Sprintf("server %q not found in namespace %q", name, namespace))
 		}
-		core.Warn("No MCP servers found in namespace " + namespace + ". Publish one: mcp-runtime server init <name>")
+		core.Warn(noServersInNamespaceMessage(namespace))
 		return nil
 	}
 

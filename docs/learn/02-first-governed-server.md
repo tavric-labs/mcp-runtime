@@ -6,12 +6,17 @@ walkthrough covers user and team workflows. To try platform administration,
 install MCP Runtime in your own environment; see
 [Platform Installation](../self-hosting.md).
 
+**Audience:** developers and team members who deploy servers. **Reading
+order:** after [Module 1](01-core-concepts.md), before
+[Module 3](03-multi-team-access.md).
+
 **Prerequisites:**
 
 - Module 1 completed (you understand Grants, Sessions, and the gateway)
-- `mcp-runtime` CLI installed from the [latest GitHub release](https://github.com/mcp-runtime/mcp-runtime/releases/latest)
-- Account and team membership on an existing platform, or a local cluster running
-- Git, Go `1.26+`, and Docker with its daemon running for the example build
+- `mcp-runtime` CLI installed from the [latest GitHub release](https://github.com/tavric-labs/mcp-runtime/releases/latest)
+- An account and team membership on an existing platform, or a local cluster running
+  (the commands below use the team slug `myteam`; replace it with yours)
+- Git, Go `1.27+`, and Docker with its daemon running for the example build
 
 The public platform lets you try deployment, grants, and client connection.
 It denies calls to grant-protected tools because it does not verify the agent's
@@ -26,8 +31,9 @@ registry in step 5, the MCP route in step 8, and the dashboard URL in step 9.
 ```bash
 mcp-runtime auth login \
   --api-url https://platform.mcpruntime.org \
-  --email you@example.com --password '...' \
+  --email you@example.com \
   --profile me
+# You are asked for the password with hidden input.
 
 mcp-runtime auth status    # confirm profile is active
 ```
@@ -37,12 +43,14 @@ mcp-runtime auth status    # confirm profile is active
 Clone the repo to use the workspace-assistant MCP server:
 
 ```bash
-git clone https://github.com/mcp-runtime/mcp-runtime
+git clone https://github.com/tavric-labs/mcp-runtime
 cd mcp-runtime/examples/oauth-example-go-2025-11-25
 ```
 
 This is a Go MCP server with 9 tools: `echo`, `add`, `upper`, `lower`,
-`create_task`, `draft_release_note`, `slugify`, `aaa-ping`, `whoami`.
+`create_task`, `draft_release_note`, `slugify`, `aaa-ping`, `whoami`. The folder
+already has a `.mcp/servers.yaml` describing the example; `server init` adds a
+second entry named `my-server` next to it.
 
 ## Step 3: Discover tools and scaffold metadata
 
@@ -80,6 +88,7 @@ Validation catches tool name mismatches before the build.
 # Build (from the directory with the Dockerfile)
 mcp-runtime server build image my-server --tag v1
 # Prints the exact image ref, for example: registry.mcpruntime.org/myteam/my-server:v1
+# (the registry host and team in your ref may differ)
 
 # Push using the exact ref printed above
 mcp-runtime server push \
@@ -87,13 +96,14 @@ mcp-runtime server push \
   --scope tenant
 
 # Deploy
-mcp-runtime server deploy my-server --scope tenant --metadata-dir .mcp
+mcp-runtime server deploy my-server --scope tenant --team myteam --metadata-dir .mcp
 ```
 
 ## Step 6: Confirm the server is up
 
 ```bash
 mcp-runtime server list
+# Illustrative output; columns can differ
 # NAME       NAMESPACE          READY   STATUS
 # my-server  mcp-team-myteam    1/1     Ready
 ```
@@ -103,8 +113,8 @@ mcp-runtime server get my-server --namespace mcp-team-myteam
 mcp-runtime server policy inspect my-server --namespace mcp-team-myteam
 ```
 
-`policy inspect` shows the policy document the gateway enforces: every tool,
-its trust level, and its side-effect class.
+`policy inspect` shows the policy the gateway enforces for the server: its
+tools, grants and sessions.
 
 ## Step 7: Create a grant
 
@@ -143,6 +153,7 @@ Start the adapter proxy. It creates the agent session and enrolls a certificate:
 mcp-runtime adapter proxy \
   --runtime-url https://mcp.mcpruntime.org/my-server/mcp \
   --server my-server \
+  --namespace mcp-team-myteam \
   --agent "$AGENT_ID" \
   --auto-refresh \
   --listen 127.0.0.1:8099
@@ -156,9 +167,11 @@ denied because the platform cannot verify which agent made it. You will see
 can be enabled so granted tools can run; see
 [Client Connections](../connect-clients.md).
 
-## Step 9: See it in analytics
+<span id="step-9-see-it-in-analytics"></span>
 
-Open [platform.mcpruntime.org](https://platform.mcpruntime.org) → **Analytics → Tools**.
+## Step 9: See it in the console
+
+Open the console. Team users open **Activity**; platform administrators open **Administration → Requests**.
 
 The dashboard shows the recorded tool call and its denied decision. On an
 installation that verifies agent identity, it can also show successful calls
@@ -181,6 +194,7 @@ The following exercise needs an installation that verifies agent identity.
 4. Calls to granted tools succeed again.
 
 You can also revoke the session:
+
 ```bash
 mcp-runtime access session list --namespace mcp-team-myteam
 mcp-runtime access session revoke <session-name> --namespace mcp-team-myteam

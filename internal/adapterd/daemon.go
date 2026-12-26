@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -43,6 +44,15 @@ type AddProfileRequest struct {
 	PlatformURL string `json:"platformUrl,omitempty"`
 	RuntimeURL  string `json:"runtimeUrl"`
 }
+
+// UpdateProfileRequest edits a saved profile. Only the Agent ID can change:
+// the server, slug, endpoint and namespace identify the local path and stay put.
+type UpdateProfileRequest struct {
+	Agent string `json:"agent"`
+}
+
+// ErrProfileNotFound is returned when a profile ID is not saved.
+var ErrProfileNotFound = errors.New("profile not found")
 
 // Hooks let the CLI enroll and renew without the daemon importing the CLI.
 type Hooks struct {
@@ -244,6 +254,41 @@ func (d *Daemon) AddProfile(ctx context.Context, req AddProfileRequest) (Profile
 		d.Logs.Add("mount " + p.Slug + ": " + redact(err.Error()))
 	}
 	return p, token, nil
+}
+
+// UpdateProfile changes a profile's Agent ID. Secrets, session and sign-in
+// state are kept and nothing is re-enrolled; Reconnect applies the new agent
+// to the certificate.
+func (d *Daemon) UpdateProfile(id string, req UpdateProfileRequest) (Profile, error) {
+	d.profilesMu.Lock()
+	defer d.profilesMu.Unlock()
+	agent := strings.TrimSpace(req.Agent)
+	if agent == "" {
+		return Profile{}, fmt.Errorf("agent is required")
+	}
+	items, err := d.Store.List()
+	if err != nil {
+		return Profile{}, err
+	}
+	for _, item := range items {
+		if item.ID != id {
+			continue
+		}
+		item.Agent = agent
+		if err := d.Store.Put(item); err != nil {
+			return Profile{}, err
+		}
+		if d.Router != nil {
+			for _, route := range d.Router.Routes() {
+				if route.Profile.ID == id {
+					route.Profile = item
+					d.Router.Set(route)
+				}
+			}
+		}
+		return item, nil
+	}
+	return Profile{}, fmt.Errorf("profile %s: %w", id, ErrProfileNotFound)
 }
 
 func (d *Daemon) DeleteProfile(id string, purge bool) error {

@@ -300,3 +300,135 @@ func testDaemon(dir string) *Daemon {
 		Logs:       NewLogBuffer(10),
 	}
 }
+
+func TestUpdateProfileEndpoint(t *testing.T) {
+	enrollCalls := 0
+	newDaemon := func(t *testing.T) (*Daemon, Profile, Profile, string) {
+		d := testDaemon(t.TempDir())
+		d.Hooks.Enroll = func(context.Context, Profile) (Material, error) {
+			enrollCalls++
+			return Material{}, io.EOF
+		}
+		ctx := context.Background()
+		a, token, err := d.AddProfile(ctx, AddProfileRequest{Server: "cully", RuntimeURL: "https://mcp.example/cully/mcp", Agent: "agt_old", Team: "t1", Namespace: "ns"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _, err := d.AddProfile(ctx, AddProfileRequest{Server: "other", RuntimeURL: "https://mcp.example/other/mcp", Agent: "agt_b"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d, a, b, token
+	}
+	patch := func(c *Control, id, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPatch, "/v1/profiles/"+id, strings.NewReader(body))
+		rec := httptest.NewRecorder()
+		c.Handler().ServeHTTP(rec, req)
+		return rec
+	}
+
+	t.Run("changes only the agent and keeps secrets and sign-in state", func(t *testing.T) {
+		d, a, b, token := newDaemon(t)
+		if err := d.Secrets.Put(certAccount(a.ID), "cert"); err != nil {
+			t.Fatal(err)
+		}
+		stored, _ := d.Store.List()
+		for _, p := range stored {
+			if p.ID == a.ID {
+				p.AuthState = AuthEnrolled
+				p.Session = "sess-1"
+				p.SessionExpires = time.Now().Add(time.Hour).UTC()
+				if err := d.Store.Put(p); err != nil {
+					t.Fatal(err)
+				}
+				a = p
+			}
+		}
+		before := enrollCalls
+		c := &Control{Daemon: d}
+		rec := patch(c, a.ID, `{"agent":"  agt_new  "}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+		}
+		if enrollCalls != before {
+			t.Fatal("update re-enrolled; it must not restart anything")
+		}
+		items, _ := d.Store.List()
+		for _, p := range items {
+			switch p.ID {
+			case a.ID:
+				want := a
+				want.Agent = "agt_new"
+				if p != want {
+					t.Fatalf("profile = %+v, want %+v", p, want)
+				}
+			case b.ID:
+				if p != b {
+					t.Fatalf("other profile changed: %+v", p)
+				}
+			}
+		}
+		if got, err := d.Secrets.Get(certAccount(a.ID)); err != nil || got != "cert" {
+			t.Fatalf("certificate secret lost: %q %v", got, err)
+		}
+		if got, err := d.Secrets.Get(tokenAccount(a.ID)); err != nil || got != token {
+			t.Fatalf("local token changed: %q %v", got, err)
+		}
+		for _, route := range d.Router.Routes() {
+			if route.Profile.ID == a.ID && route.Profile.Agent != "agt_new" {
+				t.Fatalf("mounted route kept the old agent: %q", route.Profile.Agent)
+			}
+			if route.Profile.ID == a.ID && route.Token != token {
+				t.Fatal("route token changed")
+			}
+		}
+		var body struct {
+			Profile struct {
+				Agent string `json:"agent"`
+			} `json:"profile"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.Profile.Agent != "agt_new" {
+			t.Fatalf("response %s (%v)", rec.Body.String(), err)
+		}
+	})
+
+	t.Run("errors", func(t *testing.T) {
+		d, a, _, _ := newDaemon(t)
+		c := &Control{Daemon: d}
+		for _, tc := range []struct {
+			name, id, body string
+			code           int
+			contains       string
+		}{
+			{"unknown profile", "nope", `{"agent":"agt_x"}`, http.StatusNotFound, "not found"},
+			{"empty agent", a.ID, `{"agent":""}`, http.StatusBadRequest, "agent"},
+			{"blank agent", a.ID, `{"agent":"   "}`, http.StatusBadRequest, "agent"},
+			{"missing agent", a.ID, `{}`, http.StatusBadRequest, "agent"},
+			{"bad json", a.ID, `{`, http.StatusBadRequest, "invalid"},
+			{"unknown field", a.ID, `{"agent":"agt_x","server":"evil"}`, http.StatusBadRequest, "invalid"},
+		} {
+			rec := patch(c, tc.id, tc.body)
+			if rec.Code != tc.code || !strings.Contains(rec.Body.String(), tc.contains) {
+				t.Errorf("%s: got %d %q", tc.name, rec.Code, rec.Body.String())
+			}
+		}
+		items, _ := d.Store.List()
+		for _, p := range items {
+			if p.ID == a.ID && p.Agent != "agt_old" {
+				t.Fatalf("failed update changed the agent to %q", p.Agent)
+			}
+		}
+	})
+
+	t.Run("requires the socket owner", func(t *testing.T) {
+		d, a, _, _ := newDaemon(t)
+		c := &Control{Daemon: d, RequirePeer: true}
+		req := httptest.NewRequest(http.MethodPatch, "/v1/profiles/"+a.ID, strings.NewReader(`{"agent":"agt_x"}`))
+		req = req.WithContext(context.WithValue(req.Context(), peerUIDKey{}, os.Getuid()+1))
+		rec := httptest.NewRecorder()
+		c.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("status %d", rec.Code)
+		}
+	})
+}

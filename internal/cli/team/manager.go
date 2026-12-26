@@ -28,7 +28,42 @@ type InitOptions struct {
 	Slug string
 }
 
-func (m *Manager) ListTeams() error {
+// teamRow is one team in "team list --output json"; it carries the table's columns.
+type teamRow struct {
+	Slug      string `json:"slug"`
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
+}
+
+// teamResultJSON is the "team create --json" result.
+type teamResultJSON struct {
+	ID        string `json:"id"`
+	Slug      string `json:"slug"`
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
+}
+
+// memberRemovedJSON is the "team user remove --json" result.
+type memberRemovedJSON struct {
+	Team    string `json:"team"`
+	UserID  string `json:"user_id"`
+	Removed bool   `json:"removed"`
+}
+
+// memberRow is one member in "team user list --output json"; it carries the table's columns.
+type memberRow struct {
+	Email     string `json:"email"`
+	UserID    string `json:"user_id"`
+	Role      string `json:"role"`
+	Team      string `json:"team"`
+	Namespace string `json:"namespace"`
+}
+
+func (m *Manager) ListTeams(output string) error {
+	asJSON, err := core.ParseListOutput(output)
+	if err != nil {
+		return err
+	}
 	client, err := platformapi.NewPlatformClient()
 	if err != nil {
 		return err
@@ -38,6 +73,13 @@ func (m *Manager) ListTeams() error {
 		return err
 	}
 
+	if asJSON {
+		rows := make([]teamRow, 0, len(teams))
+		for _, team := range teams {
+			rows = append(rows, teamRow{Slug: team.Slug, Name: team.Name, Namespace: team.Namespace})
+		}
+		return core.WriteJSON(os.Stdout, rows)
+	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(tw, "SLUG\tNAME\tNAMESPACE")
 	for _, team := range teams {
@@ -50,7 +92,7 @@ func (m *Manager) ListTeams() error {
 	return nil
 }
 
-func (m *Manager) CreateTeam(slug, name string) error {
+func (m *Manager) CreateTeam(slug, name string, asJSON bool) error {
 	client, err := platformapi.NewPlatformClient()
 	if err != nil {
 		return err
@@ -64,12 +106,19 @@ func (m *Manager) CreateTeam(slug, name string) error {
 	if err != nil {
 		return err
 	}
+	if asJSON {
+		return core.WriteJSON(os.Stdout, teamResultJSON{ID: team.ID, Slug: team.Slug, Name: team.Name, Namespace: team.Namespace})
+	}
 	core.Success(fmt.Sprintf("Created team %s (namespace: %s)", team.Slug, team.Namespace))
 	fmt.Fprintf(os.Stderr, "Next: mcp-runtime team user create %s --email <email> --role owner\n", team.Slug)
 	return nil
 }
 
-func (m *Manager) ListTeamUsers(slug string) error {
+func (m *Manager) ListTeamUsers(slug, output string) error {
+	asJSON, err := core.ParseListOutput(output)
+	if err != nil {
+		return err
+	}
 	client, err := platformapi.NewPlatformClient()
 	if err != nil {
 		return err
@@ -79,6 +128,13 @@ func (m *Manager) ListTeamUsers(slug string) error {
 		return err
 	}
 
+	if asJSON {
+		rows := make([]memberRow, 0, len(members))
+		for _, member := range members {
+			rows = append(rows, memberRow{Email: member.Email, UserID: member.UserID, Role: member.Role, Team: member.TeamSlug, Namespace: member.TeamNamespace})
+		}
+		return core.WriteJSON(os.Stdout, rows)
+	}
 	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(tw, "EMAIL\tUSER ID\tROLE\tTEAM\tNAMESPACE")
 	for _, member := range members {
@@ -154,7 +210,7 @@ func (m *Manager) AddTeamUser(slug, userID, role string) error {
 	return nil
 }
 
-func (m *Manager) RemoveTeamUser(slug, userID string, confirmLastOwner bool) error {
+func (m *Manager) RemoveTeamUser(slug, userID string, confirmLastOwner, asJSON bool) error {
 	slug = strings.TrimSpace(slug)
 	userID = strings.TrimSpace(userID)
 	if slug == "" || userID == "" {
@@ -173,6 +229,9 @@ func (m *Manager) RemoveTeamUser(slug, userID string, confirmLastOwner bool) err
 	}
 	if err := client.DeleteTeamMember(context.Background(), slug, userID); err != nil {
 		return err
+	}
+	if asJSON {
+		return core.WriteJSON(os.Stdout, memberRemovedJSON{Team: slug, UserID: userID, Removed: true})
 	}
 	core.Success(fmt.Sprintf("Removed user %s from team %s", userID, slug))
 	return nil

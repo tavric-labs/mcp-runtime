@@ -1,5 +1,10 @@
 # Server Blueprint (`.mcp`)
 
+**Audience:** contributors changing the `.mcp` server definition schema or the
+manifest generator. **Prerequisites:** a repository checkout and the
+[API Types](api-types.md) page. For authoring `.mcp` files as a user, see
+[Publish an MCP server](../publish-mcp-server.md).
+
 Package `internal/blueprint` is the `.mcp` server definition used by the authoring
 flow. It loads lightweight server definition files and applies defaults and
 validation. Hostname and registry resolution live in `pkg/topology`, and
@@ -33,7 +38,7 @@ author by hand:
 - container port and replicas
 - resources
 - literal and secret-backed env vars
-- namespace
+- namespace, publish scope (`tenant` or `org`) and owning `teamID`
 - tools, prompts, resources, and tasks
 - auth, policy, session, gateway, analytics, and rollout config
 
@@ -48,12 +53,12 @@ aggregates all `.yaml` and `.yml` files in a directory into one registry.
 
 Defaulting currently fills:
 
-- registry-backed image when image is absent
+- registry-backed image when image is absent (scope `org` adds an `org/` repository prefix)
 - `latest` tag when image tag is absent
-- route shape when route is absent
-- default port `8088`
+- route `/<name>/mcp` when route is absent
+- container port `8088`
 - one replica
-- namespace `mcp-servers-org`
+- namespace `mcp-servers-org` (the default server namespace, also used for scope `org`)
 
 Default image host resolution is environment-aware and lives in `pkg/topology`.
 `topology.ResolveRegistryHost`, `ResolveRegistryEndpoint`, `ResolveMcpIngressHost`,
@@ -94,7 +99,7 @@ When changing blueprint behavior:
 3. Update user docs for `.mcp` authoring if the field is user-facing.
 4. Check examples that rely on generated manifests.
 
-Run:
+Run on an isolated runner, after `export KUBECONFIG=$(mktemp)`:
 
 ```bash
 go test ./internal/blueprint/... ./internal/cli/server/... -count=1
@@ -109,6 +114,6 @@ For the optional mcp-auth credential gateway, a header-mode server may add
 inputs of a sign-in page; do not put credential values in this metadata.
 `mcp-runtime gateway apply` derives the gateway's service entries
 from the pushed servers, so MCP clients need only the gateway resource URL. See
-the [credential-form example](../../examples/credential-form-demo/README.md).
+the [credential-form example](https://github.com/tavric-labs/mcp-runtime/blob/main/examples/credential-form-demo/README.md).
 This layout does not automatically provision the gateway or rewrite the Runtime
 catalog URL.

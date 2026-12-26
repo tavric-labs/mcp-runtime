@@ -199,3 +199,29 @@ func TestIdentityFlagsToConfigRejectsBadTimeout(t *testing.T) {
 		})
 	}
 }
+
+func TestEnrollRequiredFlagErrorsNameEnvVarsAndAgentList(t *testing.T) {
+	t.Setenv(EnvAdapterServer, "")
+	t.Setenv(EnvAdapterAgent, "")
+	for _, tc := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"enroll"}, []string{"--server", EnvAdapterServer}},
+		{[]string{"enroll", "--server", "demo"}, []string{"--agent", EnvAdapterAgent, "mcp-runtime agent list <team-slug>"}},
+	} {
+		cmd := New(core.NewRuntime(nil))
+		cmd.SetArgs(tc.args)
+		cmd.SetOut(&bytes.Buffer{})
+		cmd.SetErr(&bytes.Buffer{})
+		err := cmd.Execute()
+		if err == nil {
+			t.Fatalf("%v: want error", tc.args)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(err.Error(), want) {
+				t.Fatalf("%v: error %q missing %q", tc.args, err, want)
+			}
+		}
+	}
+}

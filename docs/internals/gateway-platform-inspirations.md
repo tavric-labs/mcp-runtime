@@ -1,6 +1,16 @@
 # Gateway and Platform Inspiration Audit
 
-Date: 2026-06-13
+Date: 2026-06-13 (written against the `MCPServer` API and gateway of that date;
+the spec row in "Sources reviewed" was updated later)
+
+**Audience:** maintainers and contributors planning gateway, policy, catalog or
+platform work. Operators and users do not need this page; the user-facing
+behavior is in the rest of the documentation.
+
+**Reading order:** "What MCP Runtime already has" first, to avoid proposing
+shipped features; then "Highest-value missing capabilities" (P0 to P2); then
+"Capabilities to defer or reject", "Recommended delivery order" and "First
+implementation slice". "Sources reviewed" lists the external projects.
 
 ## Goal
 
@@ -47,6 +57,7 @@ Do not create duplicate roadmap items for these capabilities.
 | Multi-tenancy | Platform roles, teams, namespaces, catalog modes, ownership, user keys, and registry authorization exist. |
 | Rollout primitives | Rolling, recreate, and canary deployment strategies exist. |
 | Adapter reliability | Idempotent reads retry selected transient failures through the HTTP proxy. |
+| Tool-call idempotency | The gateway offers an opt-in `Idempotency-Key` header for allowed `tools/call` requests; see [Tool Call Idempotency ADR](gateway-idempotency.md). |
 | Operations UI | Server catalog, governance, activity, platform operations, components, analytics, and observability views exist. |
 
 ## Highest-value missing capabilities
@@ -145,7 +156,9 @@ Move retry behavior into the gateway for protocol-safe methods:
 - expose attempt count in metrics and audit events.
 
 Never infer that a tool is idempotent from its name. An explicit tool annotation
-or policy field is required before retrying `tools/call`.
+or policy field is required before retrying `tools/call`. Client-driven retries
+of a mutating call are covered separately by the opt-in `Idempotency-Key`
+header ([ADR](gateway-idempotency.md)).
 
 #### 6. Concurrency and rate limits
 
@@ -378,6 +391,8 @@ For upgrades and policy changes:
 ## First implementation slice
 
 The smallest high-value code change is gateway-native request limits:
+
+This is a proposed shape: `GatewayConfig` has no `limits` field today.
 
 ```yaml
 spec:

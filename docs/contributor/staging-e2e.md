@@ -8,6 +8,15 @@ QA E2E, which uses a local Kind test-mode cluster. Staging was previously called
 "Production E2E"; the name changed
 because it never touches the production cluster.
 
+**Audience:** maintainers and release owners who dispatch, debug or extend the
+staging suite. **Prerequisites:** access to the repository's GitHub Actions
+(`gh` CLI for manual dispatch) and the disposable VM's secrets; contributors
+without them rely on QA E2E instead. Do not run the suite from a workstation or
+against any machine that is not the disposable VM. **Reading order:**
+[Runner](#runner), [Safety](#safety-the-disposable-target-guard),
+[Configuration](#configuration), [Workflow inputs](#workflow-inputs),
+[Stages and evidence](#stages-and-evidence), [Running it](#running-it).
+
 ## Runner
 
 Pre-release Regression also builds all distributed CLI targets (Linux and macOS
@@ -249,6 +258,9 @@ and is reused across disposable cluster resets. Browser login can instead use
 
 | Input | Default | Effect |
 | --- | --- | --- |
+| `platform-mode` | `org` | Platform mode under test (`org` or `public`); overrides the preserved VM value for this run |
+| `mcp-auth-mode` | `inherit` | `enabled` or `disabled` for release matrices; `inherit` keeps the preserved VM settings |
+| `with-mcp-auth` | `false` | Enable bundled MCP Auth for this run (sets `E2E_WITH_MCP_AUTH`); `false` preserves the VM configuration |
 | `run-multitenancy` | `true` | Multi-team build/push/deploy, grants, adapter calls, governance deny paths, tenant analytics |
 | `fresh-certificate` | `false` | Issue a brand-new staging certificate for `run-<id>.e2e.mcpruntime.org`, serve it through Traefik, and verify it; routine runs reuse the TLS snapshot |
 | `bootstrap-disposable-marker` | `false` | One-time marker bootstrap (see above) |
@@ -370,7 +382,7 @@ Full Kind matrices run on independent GitHub runners alongside staging.
 Merges to `main` do not run it. The job holds the `staging-e2e-disposable-vm`
 lock, so only one Staging run uses the VM at a time. Pull requests do not
 receive the disposable-VM secrets; QA E2E runs on GitHub runners instead.
-Pre-release Regression now runs staging in `org` and `public`, each with
+Pre-release Regression runs staging in `org` and `public`, each with
 bundled MCP Auth explicitly `enabled` and `disabled`. It serializes all four
 cells on the VM and names their run directories and artifacts separately.
 `platform-mode` and `mcp-auth-mode` override preserved VM values for that run;

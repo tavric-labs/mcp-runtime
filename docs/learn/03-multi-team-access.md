@@ -9,11 +9,14 @@ environment; the public reference platform is for user and team workflows,
 not platform administration. Start with [Platform Installation](../self-hosting.md)
 if you have not installed it yet.
 
+**Audience:** platform administrators and team owners. **Reading order:** the
+last of three modules, after [Module 2](02-first-governed-server.md).
+
 **Prerequisites:**
 
 - Module 2 completed (you have deployed a server and understand grants)
 - Platform admin credentials for your own installation
-- Git, Go `1.26+`, and Docker for the example build
+- Git, Go `1.27+`, and Docker for the example build
 - Adapter-certificate identity enabled on the platform for successful tool calls
 
 MCP Runtime is alpha software. This walkthrough covers team namespaces,
@@ -23,7 +26,7 @@ it for real workloads.
 
 ## What we are building
 
-```
+```text
 Team Acme owns:   payments server  (namespace: mcp-team-acme)
 Team Globex owns: a managed agent  (team namespace: mcp-team-globex)
 
@@ -39,21 +42,23 @@ gateway which team the agent is acting for.
 ```bash
 mcp-runtime auth login \
   --api-url https://platform.example.com \
-  --email admin@example.com --password '...' \
+  --email admin@example.com \
   --profile admin
+# You are asked for the password with hidden input.
 
 MCP_PLATFORM_API_PROFILE=admin mcp-runtime team create acme --name "Acme Corp"
 MCP_PLATFORM_API_PROFILE=admin mcp-runtime team user create acme \
-  --username alice@acme.com --role owner
+  --email alice@acme.com --role owner
 
 MCP_PLATFORM_API_PROFILE=admin mcp-runtime team create globex --name "Globex Corp"
 MCP_PLATFORM_API_PROFILE=admin mcp-runtime team user create globex \
-  --username bob@globex.com --role member
+  --email bob@globex.com --role member
 
 MCP_PLATFORM_API_PROFILE=admin mcp-runtime agent create globex \
   --name "Cursor assistant"
 ```
 
+`team user create` asks for each new user's password twice, with hidden input.
 Record the `agt_...` ID printed for the new Globex agent. This walkthrough uses
 that managed agent ID in the grant and adapter commands. Agent display names
 are not IDs.
@@ -69,7 +74,7 @@ MCP_PLATFORM_API_PROFILE=admin mcp-runtime team list
 ```bash
 mcp-runtime auth login \
   --api-url https://platform.example.com \
-  --email alice@acme.com --password 'alice123' \
+  --email alice@acme.com \
   --profile alice
 mcp-runtime auth use alice
 ```
@@ -86,28 +91,36 @@ kill $SERVER_PID
 
 mcp-runtime server validate --metadata-dir .mcp
 mcp-runtime server build image payments --tag v1
+# Push the exact image ref printed by the build step
 mcp-runtime server push --image registry.example.com/acme/payments:v1 --scope tenant
-mcp-runtime server deploy payments --scope tenant --metadata-dir .mcp
+mcp-runtime server deploy payments --scope tenant --team acme --metadata-dir .mcp
 ```
 
 Confirm:
 
 ```bash
 mcp-runtime server list
+# Illustrative output; columns can differ
 # NAME      NAMESPACE      READY   STATUS
 # payments  mcp-team-acme  1/1     Ready
 ```
 
 ## Step 3: Get Globex's team ID and agent ID
 
-Cross-team grants need Globex's stable team ID; the slug does not work. Copy
-the ID from **Teams → Globex** in the platform dashboard. `mcp-runtime team
-list` shows the slug, display name, and namespace, but not the team ID. The
-agent ID is the one printed by `agent create` above; you can list active agents
-with:
+Cross-team grants need Globex's stable team ID; the slug does not work.
+`mcp-runtime team list` shows the slug, display name, and namespace, but not the
+team ID. The agent ID is the one printed by `agent create` above; if you need to
+find it again, list active agents:
 
 ```bash
 MCP_PLATFORM_API_PROFILE=admin mcp-runtime agent list globex --status active
+```
+
+`agent get` shows the agent's team; its Team line includes the team ID that
+`access grant init` takes as `--team-id`:
+
+```bash
+MCP_PLATFORM_API_PROFILE=admin mcp-runtime agent get agt_01arz3ndektsv4rrffq69g5fav
 ```
 
 Set the following values to the IDs returned by the platform:
@@ -140,8 +153,8 @@ mcp-runtime access grant list --namespace mcp-team-acme
 ```
 
 The grant lives in Acme's namespace, next to the server, and is scoped to
-Globex's team ID. It matches the selected Globex agent and team; other Globex agents do not
-match this grant.
+Globex's team ID. It matches the selected Globex agent and team; other Globex
+agents do not match this grant.
 
 ## Step 5: Bob connects through the adapter (Globex)
 
@@ -151,13 +164,14 @@ agent. You do not need a separate session manifest for this flow.
 ```bash
 mcp-runtime auth login \
   --api-url https://platform.example.com \
-  --email bob@globex.com --password 'bob456' \
+  --email bob@globex.com \
   --profile bob
 mcp-runtime auth use bob
 
 mcp-runtime adapter proxy \
   --runtime-url https://mcp.example.com/payments/mcp \
   --server payments \
+  --namespace mcp-team-acme \
   --agent "$AGENT_ID" \
   --auto-refresh \
   --listen 127.0.0.1:8099 &
@@ -177,8 +191,8 @@ Alice's payments server denies callers without a grant. To confirm:
    MCP_PLATFORM_API_PROFILE=alice mcp-runtime access grant disable payments-to-globex \
      --namespace mcp-team-acme
    ```
-2. Wait about 10 seconds for the gateway to load the updated policy, then Bob's
-   next tool call is denied.
+2. Allow time for the gateway to load the updated policy, then Bob's next tool
+   call is denied.
 3. Alice restores access with `MCP_PLATFORM_API_PROFILE=alice mcp-runtime
    access grant enable payments-to-globex --namespace mcp-team-acme`.
 
@@ -204,16 +218,18 @@ allowed.
 
 - Two isolated team namespaces with RBAC and NetworkPolicy
 - A server owned by one team, accessed by another via an explicit grant
-- A revocable, time-limited session that records the consuming team's identity
+- A revocable, time-limited grant and a session that records the consuming
+  team's identity
 - A full audit trail of cross-team tool calls
 
 ## Production checklist before going live
 
-- [ ] TLS enabled (`--with-tls --tls-cluster-issuer ...`)
-- [ ] Registry mode `bundled-https` or external registry
-- [ ] Sessions have reasonable `--expires-in` (4h–24h for day-to-day work)
+- [ ] TLS enabled (`setup --with-tls`, with `--acme-email` or `--tls-cluster-issuer`)
+- [ ] Adapter-certificate identity enabled (`--mtls-cluster-issuer`, requires `--with-tls`)
+- [ ] Registry mode `bundled-https` or `external` (`--registry-mode`)
+- [ ] Grants have a reasonable `--expires-in` (4h–24h for day-to-day work)
 - [ ] Admin credentials rotated from default
-- [ ] `cluster diagnostics` passes all post-setup checks
+- [ ] `mcp-runtime cluster diagnostics` passes all post-setup checks
 - [ ] Troubleshooting page bookmarked: [Troubleshooting](../troubleshooting.md)
 
 **You have completed the MCP Runtime learning path.**

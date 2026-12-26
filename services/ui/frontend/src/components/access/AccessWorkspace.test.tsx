@@ -481,3 +481,88 @@ it("offers a way back when a linked record cannot be found", async () => {
   expect(onClear).toHaveBeenCalled();
   expect(screen.getByRole("heading", { name: "Access control" })).toBeInTheDocument();
 });
+
+describe("AccessWorkspace guidance", () => {
+  const sessionsWith = (extra: Record<string, unknown>) => ({ body: { sessions: [{ ...SESSIONS.sessions[0], ...extra }] } });
+
+  it("warns that restoring a session of a retired server will be refused", async () => {
+    const user = userEvent.setup();
+    stubAccessApi({ "/runtime/sessions": sessionsWith({ revoked: true, revocationCause: "server_retired" }) });
+    renderAccess(ADMIN);
+    await screen.findByTestId("sessions-table");
+    expect(screen.getByTestId("sessions-table")).toHaveTextContent("Server was retired");
+    await user.click(screen.getByLabelText("Actions for session sess-1"));
+    await user.click(screen.getByTestId("session-toggle"));
+    expect(await screen.findByTestId("access-confirm")).toHaveTextContent("Restoring will be refused while the server remains retired");
+  });
+
+  it("warns that restoring a session of a deactivated agent will be refused", async () => {
+    const user = userEvent.setup();
+    stubAccessApi({ "/runtime/sessions": sessionsWith({ revoked: true, revocationCause: "agent_deactivated" }) });
+    renderAccess(ADMIN);
+    await screen.findByTestId("sessions-table");
+    await user.click(screen.getByLabelText("Actions for session sess-1"));
+    await user.click(screen.getByTestId("session-toggle"));
+    expect(await screen.findByTestId("access-confirm")).toHaveTextContent("Restoring will be refused while the agent remains deactivated");
+  });
+
+  it("says restoring an expired session will not make it usable", async () => {
+    const user = userEvent.setup();
+    stubAccessApi({ "/runtime/sessions": sessionsWith({ revoked: true, revocationCause: "manual", expiresAt: "2020-01-01T00:00:00Z" }) });
+    renderAccess(ADMIN);
+    await screen.findByTestId("sessions-table");
+    await user.click(screen.getByLabelText("Actions for session sess-1"));
+    await user.click(screen.getByTestId("session-toggle"));
+    expect(await screen.findByTestId("access-confirm")).toHaveTextContent("restoring it will not make it usable");
+  });
+
+  it("keeps the plain restore wording for a manually revoked live session", async () => {
+    const user = userEvent.setup();
+    stubAccessApi({ "/runtime/sessions": sessionsWith({ revoked: true, revocationCause: "manual" }) });
+    renderAccess(ADMIN);
+    await screen.findByTestId("sessions-table");
+    await user.click(screen.getByLabelText("Actions for session sess-1"));
+    await user.click(screen.getByTestId("session-toggle"));
+    expect(await screen.findByTestId("access-confirm")).toHaveTextContent("The session becomes usable again until its expiry");
+  });
+
+  it("labels grant buttons, explains revocation and renames the summary tile", async () => {
+    const user = userEvent.setup();
+    stubAccessApi();
+    renderAccess(ADMIN);
+    await screen.findByTestId("grants-table");
+    expect(screen.getByTestId("access-stats")).toHaveTextContent("Revoked or expired sessions");
+    expect(screen.getByTestId("access-stats")).not.toHaveTextContent("Other sessions");
+    await user.click(screen.getByLabelText("Actions for grant acme-readonly"));
+    expect(screen.getAllByTestId("grant-toggle")[0]).toHaveTextContent("Disable grant");
+    await user.click(screen.getAllByTestId("grant-toggle")[0]);
+    expect(await screen.findByTestId("access-confirm")).toHaveTextContent("Disable grant");
+    await user.click(screen.getByTestId("access-confirm-cancel"));
+    await user.click(screen.getAllByTestId("grant-revoke-sessions")[0]);
+    expect(await screen.findByTestId("access-confirm")).toHaveTextContent("The grant itself remains enabled");
+    await user.click(screen.getByTestId("access-confirm-cancel"));
+    await user.click(screen.getByLabelText("Actions for session sess-1"));
+    await user.click(screen.getByTestId("session-toggle"));
+    const dialog = await screen.findByTestId("access-confirm");
+    expect(dialog).toHaveTextContent("denied immediately");
+    expect(dialog).toHaveTextContent("mcp-runtime access session unrevoke sess-1");
+  });
+
+  it("shows why an access record could not be loaded", async () => {
+    stubAccessApi({ "/runtime/grants": { status: 500, body: { error: "grant store offline" } } });
+    render(<AppProviders><AccessWorkspace auth={ADMIN} onSignIn={() => {}} params={{ kind: "grant", namespace: "mcp-servers-org", name: "acme-readonly" }} /></AppProviders>);
+    expect(await screen.findByText("Access record is unavailable.", {}, { timeout: 8000 })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(/grant store offline/i);
+  });
+  it("shows next steps for denial reasons and says when a revocation time is not recorded", async () => {
+    stubAccessApi({
+      "/runtime/sessions": sessionsWith({ revoked: true, revocationCause: "access_revoked" }),
+      "/events": { body: { events: [{ timestamp: new Date().toISOString(), namespace: "mcp-servers-org", tool_name: "add", decision: "deny", payload: { reason: "session_expired", matched_session: "sess-1", matched_session_namespace: "mcp-servers-org" } }] } },
+    });
+    render(<AppProviders><AccessWorkspace auth={ADMIN} onSignIn={() => {}} params={{ kind: "session", namespace: "mcp-servers-org", name: "sess-1" }} /></AppProviders>);
+    expect(await screen.findByText("Not recorded")).toBeInTheDocument();
+    expect(screen.getByText("Session revoked")).toBeInTheDocument();
+    expect(await screen.findByText(/The session has expired/)).toBeInTheDocument();
+  });
+});
+

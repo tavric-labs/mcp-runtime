@@ -1,8 +1,9 @@
 # Follow an MCP request
 
 This walkthrough is for platform operators who need to explain an allowed and a
-denied tool call. Use an existing demo server, active agent, grant and enrolled
-adapter. See [Client Connections](connect-clients.md) for enrollment and
+denied tool call. Prerequisites: an existing demo server, active agent, grant
+and enrolled adapter; platform administrator access for the console and Grafana
+steps; and, for the optional Kubernetes checks, a read-only kubeconfig. See [Client Connections](connect-clients.md) for enrollment and
 [Teams and Access](teams-and-access.md) for policy setup.
 
 ## Quickest path: explain a denied call
@@ -102,7 +103,7 @@ completion log's `trace_id`. When no valid span context exists, the header is
 absent. An ID alone does not guarantee a retained trace: unsampled requests still
 have an ID, and export failures or retention expiry can make Tempo lookup empty. A request with propagated
 W3C context shares the ingress trace; without incoming context, an instrumented
-hop creates a new root. Do not assume a MCPSnoop-exported span automatically
+hop creates a new root. Do not assume an MCPSnoop-exported span automatically
 shares the same trace until its propagation is verified.
 
 For an allowed call, expect the gateway's `inspect`, `policy`, `auth`, `authz`

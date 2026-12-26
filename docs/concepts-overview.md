@@ -1,8 +1,12 @@
 # Concepts and Architecture
 
 This section explains the resource model, identity and policy decisions, and
-how the platform components work together. It is useful before designing a
-deployment, choosing access rules, or contributing a change.
+how the platform components work together.
+
+**Audience:** anyone designing a deployment, choosing access rules, reviewing
+security, or contributing a change.
+**Prerequisites:** none. To try the product first, start with
+[Getting Started](start-here.md).
 
 ## Recommended reading order
 
@@ -12,8 +16,8 @@ deployment, choosing access rules, or contributing a change.
    human and agent identity, delegated access, session lifetime, and enforcement.
 3. [SPIFFE Agent Identity](spiffe-agent-identity.md): how session-bound SPIFFE
    certificates are issued, validated and checked on each request.
-4. [Architecture](architecture.md): control, runtime, policy, and observability
-   planes and the paths between their components.
+4. [Architecture](architecture.md): the components, namespaces and layers of
+   the platform, and the request path between them.
 
 ## Put the model to work
 

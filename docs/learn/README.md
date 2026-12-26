@@ -1,5 +1,8 @@
 # Learn MCP Runtime
 
+This page is for new users and operators. Do the modules in order. Modules 2 and 3
+list their prerequisites.
+
 Three modules take you from the core concepts to a sample server and then to
 multi-team access. Module 2 uses the public reference platform for user and
 team workflows. Module 3 needs an installation in your own environment
@@ -9,8 +12,9 @@ because it covers platform administration. Start with the
 
 ## Module 1: Core concepts
 
-**What you will learn:** The key abstractions (MCPServer, Grant, Session, Gateway,
-Adapter) and how they fit together.
+**What you will learn:** The six building blocks (managed agent directory,
+`MCPServer`, `MCPAccessGrant`, `MCPAgentSession`, gateway, adapter) and how they
+fit together.
 
 **Time:** 15 minutes reading
 
@@ -45,4 +49,4 @@ successful governed calls.
 
 - [CLI reference](../cli-reference.md): every command with flags
 - [Troubleshooting](../troubleshooting.md): common errors and fixes
-- [API reference](../api-reference.md): full CRD field documentation
+- [API reference](../api-reference.md): CRDs, gateway headers and platform HTTP APIs

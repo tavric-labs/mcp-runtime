@@ -8,7 +8,7 @@ Typical flow:
     --agent-id <agent-id> --tool <tool>
   mcp-runtime access grant apply --file grant.yaml
   mcp-runtime adapter proxy --runtime-url <server-url> --server <server> \
-    --namespace <namespace> --agent <agent-id>
+    --namespace <namespace> --agent-id <agent-id>
 
 A team's namespace is mcp-team-<team-slug>.
 

@@ -38,4 +38,4 @@ failures, with bounded attempts and backoff. It does not retry `tools/call`.
 Applications should not blindly retry a call after a timeout or disconnect:
 the upstream may have committed the side effect before the response was lost.
 
-Source: [`services/mcp-gateway/proxy.go`](https://github.com/mcp-runtime/mcp-runtime/blob/main/services/mcp-gateway/proxy.go), [`pkg/policy/evaluator.go`](https://github.com/mcp-runtime/mcp-runtime/blob/main/pkg/policy/evaluator.go), and [`internal/agentadapter/transport.go`](https://github.com/mcp-runtime/mcp-runtime/blob/main/internal/agentadapter/transport.go).
+Source: [`services/mcp-gateway/proxy.go`](https://github.com/tavric-labs/mcp-runtime/blob/main/services/mcp-gateway/proxy.go), [`pkg/policy/evaluator.go`](https://github.com/tavric-labs/mcp-runtime/blob/main/pkg/policy/evaluator.go), and [`internal/agentadapter/transport.go`](https://github.com/tavric-labs/mcp-runtime/blob/main/internal/agentadapter/transport.go).

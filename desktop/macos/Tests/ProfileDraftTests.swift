@@ -29,6 +29,12 @@ enum ProfileDraftTests {
         draft.server = "Cully Server"
         expect(draft.localSlug == "cully-server", "preview matches daemon slug")
 
+        // Editing a profile reuses the Add sheet's Agent ID rule.
+        expect(ProfileDraft.agentValidationMessage(" agt_new ") == nil, "edit accepts a trimmed agent ID")
+        expect(ProfileDraft.agentValidationMessage("  ")?.contains("Agent ID") == true, "edit rejects a blank agent ID")
+        expect(ProfileDraft.agentValidationMessage("") == ProfileDraft(server: "x", agent: "", namespace: "", runtimeURL: "https://h", exactEndpoint: false).validationMessage, "edit and add share one message")
+        expect(ProfileDraft.trimmedAgentID(" agt_new \n") == "agt_new", "edit sends the trimmed agent ID")
+
         expect(AdapterTimestamp.date("2026-10-21T06:24:26.359055Z") != nil, "display fractional daemon timestamps")
         expect(AdapterTimestamp.date("2026-10-21T06:24:26Z") != nil, "display whole-second timestamps")
         expect(AdapterTimestamp.date("unavailable") == nil, "invalid timestamp fallback")
@@ -55,6 +61,18 @@ enum ProfileDraftTests {
         expect(ProfileCopy.statusError(raw: socketError, installed: true)?.contains("adapterd.sock") == false, "socket path hidden")
         expect(ProfileCopy.statusError(raw: "unexpected response", installed: false) == "unexpected response", "other errors pass through")
         expect(AdapterCommands.signInHint.contains("--api-url <platform-url>"), "on-screen hint shows the placeholder")
+        expect(AdapterState.label("enrolled") == "Enrolled", "enrolled label")
+        expect(AdapterState.label("sign_in_required") == "Authorization required", "sign-in label")
+        expect(AdapterState.label("renewal_failed") == "Renewal failed", "renewal label")
+        expect(AdapterState.label("enrolling") == "Not enrolled", "daemon-emitted states keep the Not enrolled label")
+        expect(AdapterState.label("listener_conflict") == "Not enrolled", "listener conflict keeps its label")
+        expect(AdapterState.label("brand_new") == "Unknown (brand_new)", "unrecognised states show the raw value")
+        expect(AdapterState.nextStep("renewal_failed").contains("Sign in again with \(AdapterCommands.signInHint)"), "renewal hint tells the user to sign in")
+        expect(AdapterState.nextStep("other").contains("adapter service") && !AdapterState.nextStep("other").contains("daemon"), "default hint avoids daemon jargon")
+        expect(!AdapterState.nextStep("sign_in_required").contains("remove this profile"), "no unproven Agent ID advice")
+        expect(AdapterState.nextStep("enrolled").contains("local URL"), "enrolled hint")
+        draft.server = ""
+        expect(draft.validationMessage == "Enter the server's platform name.", "server name message")
         print("Profile form and timestamp checks passed")
     }
 

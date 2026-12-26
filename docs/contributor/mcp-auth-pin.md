@@ -1,5 +1,9 @@
 # Bundled MCP Auth pin
 
+Audience: maintainers reviewing or applying a bump of the bundled MCP Auth
+image. Prerequisites: a source checkout and write access to open a PR. Read
+top to bottom: how the pin works, how a bump happens, the manual fallback.
+
 The default image for `setup --with-mcp-auth-server` is pinned in one file:
 [`config/release/mcp-auth/Dockerfile`](https://github.com/tavric-labs/mcp-runtime/blob/main/config/release/mcp-auth/Dockerfile).
 It is a single `FROM docker.io/princekrroshan01/mcp-auth-server:<MAJOR.MINOR.PATCH>`
@@ -7,8 +11,9 @@ line. The file is never built; it exists so Dependabot's `docker` ecosystem can
 update the tag and so the CLI can embed it (`config/release/mcp-auth/assets.go`,
 the `--mcp-auth-server-image` default). The default is never `latest`.
 
-Nothing else repeats the number. `setup --help`, the docs and the deployment
-profile point at the pin file, and the setup golden stores `mcp-auth-server:<pinned>`.
+Nothing else repeats the number. The docs and the deployment profile point at
+the pin file, `setup --help` prints the embedded default, and the setup help
+golden stores a `<pinned>` placeholder instead of the number.
 
 ## How a bump happens
 
@@ -24,8 +29,8 @@ profile point at the pin file, and the setup golden stores `mcp-auth-server:<pin
 3. Review MCP Auth's release notes, then add a `CHANGELOG.md` `Unreleased`
    `Changed` entry if the bump changes behavior users or operators see.
    Merging does not roll out anything: existing installs keep their image until
-   `mcp-runtime update --only mcp-auth` or the hosted deploy's
-   `mcp_auth_version` input (which does not use the default).
+   `mcp-runtime update --only mcp-auth` or a manual run of the hosted deploy
+   workflow with its optional `mcp_auth_version` input.
 4. The [release gate](release-gate.md) still applies. Run the Pre-release
    Regression, which exercises the bundled MCP Auth, before tagging a release
    that carries a new pin.

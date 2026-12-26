@@ -49,4 +49,4 @@ tokens in URLs, logs, issue comments, or server arguments. The adapter resolves
 configured credential sources locally for each request and targets the
 configured HTTPS Runtime route.
 
-Source: [`services/mcp-gateway/filter_auth.go`](https://github.com/mcp-runtime/mcp-runtime/blob/main/services/mcp-gateway/filter_auth.go), [`services/mcp-gateway/oauth.go`](https://github.com/mcp-runtime/mcp-runtime/blob/main/services/mcp-gateway/oauth.go), and [`internal/agentadapter/credential_headers.go`](https://github.com/mcp-runtime/mcp-runtime/blob/main/internal/agentadapter/credential_headers.go).
+Source: [`services/mcp-gateway/filter_auth.go`](https://github.com/tavric-labs/mcp-runtime/blob/main/services/mcp-gateway/filter_auth.go), [`services/mcp-gateway/oauth.go`](https://github.com/tavric-labs/mcp-runtime/blob/main/services/mcp-gateway/oauth.go), and [`internal/agentadapter/credential_headers.go`](https://github.com/tavric-labs/mcp-runtime/blob/main/internal/agentadapter/credential_headers.go).

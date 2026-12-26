@@ -205,7 +205,7 @@ async function main() {
         await verifyTeamDirectory(allTeams[0]);
         await go('#/workspace');
         await openWorkspaceScope(page);
-        await page.getByText(/Administrator authority is platform-wide/).waitFor();
+        await page.getByText(/Administrators have access across the platform/).waitFor();
         await page.getByRole('link', { name: 'Platform overview', exact: true }).first().click();
         await page.getByRole('heading', { name: 'Platform overview', exact: true }).waitFor();
         const directory = await json('/api/ui/v1/admin/overview/directory');

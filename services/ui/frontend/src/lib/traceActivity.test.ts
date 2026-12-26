@@ -45,4 +45,13 @@ describe("isTraceID", () => {
     expect(isTraceID("0".repeat(32))).toBe(false);
     expect(isTraceID("abc")).toBe(false);
   });
+
+  it("carries a gateway payload reason onto tool-call rows only when present", () => {
+    const rows = mergeTraceActivity([], [
+      { timestamp: "2026-10-28T10:00:05Z", namespace: "a", server: "s", tool_name: "x", decision: "deny", payload: { reason: "no_matching_grant" } },
+      { timestamp: "2026-10-28T10:00:04Z", namespace: "a", server: "s", tool_name: "y", decision: "allow", payload: { reason: 3 } },
+    ]);
+    expect(rows[0].reason).toBe("no_matching_grant");
+    expect(rows[1].reason).toBeUndefined();
+  });
 });

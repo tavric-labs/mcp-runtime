@@ -12,13 +12,16 @@ type SignInPanelProps = {
   onSubmit: (input: LoginInput) => Promise<void>;
   onCancel?: () => void;
   error: string;
+  // Called when the sign-in method changes, so a stale error from the other
+  // method can be cleared by the owner of `error`.
+  onModeChange?: () => void;
   busy: boolean;
   description?: string;
 };
 
 type Mode = "account" | "api-key";
 
-export function SignInPanel({ onSubmit, onCancel, error, busy, description }: SignInPanelProps) {
+export function SignInPanel({ onSubmit, onCancel, error, onModeChange, busy, description }: SignInPanelProps) {
   const [mode, setMode] = useState<Mode>("account");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -41,6 +44,8 @@ export function SignInPanel({ onSubmit, onCancel, error, busy, description }: Si
   function switchMode(next: Mode) {
     setMode(next);
     setValidation({});
+    setGoogleError("");
+    if (next !== mode) onModeChange?.();
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -103,7 +108,7 @@ export function SignInPanel({ onSubmit, onCancel, error, busy, description }: Si
               data-testid="signin-mode-api-key"
               onClick={() => switchMode("api-key")}
             >
-              API key
+              Admin console key
             </button>
           </fieldset>
 
@@ -137,7 +142,7 @@ export function SignInPanel({ onSubmit, onCancel, error, busy, description }: Si
               </>
             ) : (
               <TextField
-                label="API key"
+                label="Admin console key"
                 type="password"
                 autoComplete="off"
                 spellCheck={false}
@@ -181,8 +186,8 @@ export function SignInPanel({ onSubmit, onCancel, error, busy, description }: Si
           <div style={{ marginTop: "var(--space-4)" }}>
             <p className="field-hint">
               {googleClientId
-                ? "No account? Sign in with Google, or ask a platform administrator to create one."
-                : "No account? Ask a platform administrator to create one."}
+                ? "No account, or forgot your password? Sign in with Google, or ask a platform administrator for help."
+                : "No account, or forgot your password? Ask a platform administrator for help."}
             </p>
             <p className="field-hint" style={{ overflowWrap: "anywhere" }}>
               Same from the CLI: <code>mcp-runtime auth login --api-url {platformUrl}</code>

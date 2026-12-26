@@ -55,6 +55,9 @@ export function ToolCatalog({
     onFiltersChange({ ...filters, ...next });
   }
 
+  const optionLabel = (options: { value: string; label: string }[], value: string) =>
+    options.find((option) => option.value === value)?.label ?? value;
+
   const chips: FilterChip[] = [];
   if (filters.search.trim()) {
     chips.push({ id: "search", label: "Search", value: filters.search.trim(), onRemove: () => patch({ search: "" }) });
@@ -68,10 +71,10 @@ export function ToolCatalog({
     });
   }
   if (filters.risk) {
-    chips.push({ id: "risk", label: "Risk", value: filters.risk, onRemove: () => patch({ risk: "" }) });
+    chips.push({ id: "risk", label: "Risk", value: optionLabel(RISK_OPTIONS, filters.risk), onRemove: () => patch({ risk: "" }) });
   }
   if (filters.drift) {
-    chips.push({ id: "drift", label: "Drift", value: filters.drift, onRemove: () => patch({ drift: "" }) });
+    chips.push({ id: "drift", label: "Drift", value: optionLabel(DRIFT_OPTIONS, filters.drift), onRemove: () => patch({ drift: "" }) });
   }
 
   const count =
@@ -136,7 +139,9 @@ export function ToolCatalog({
             ? "No tools match these filters."
             : serversFiltered
               ? "No tools because no server matches the filters above."
-              : "No tools are published in this scope."
+              : filters.serverKey
+                ? "No tools are published for this server."
+                : "No tools are published in this scope."
         }
         pageSize={25}
       />

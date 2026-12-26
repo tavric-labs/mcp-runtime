@@ -4,6 +4,13 @@ This page maps the main test suites to the code they protect. Prefer the
 narrowest suite while iterating, then broaden before pushing when the change
 touches shared contracts.
 
+Audience: contributors and maintainers. Prerequisites: the Go version in
+`go.mod`; the Kind-based sections also need the cluster from
+[Local Kind and Test Mode](../contributor/local-kind.md). Read
+[Isolate unit tests from live clusters](#isolate-unit-tests-from-live-clusters)
+first, then use [Choosing Coverage](#choosing-coverage) at the end of the page
+to pick the minimum check for your change.
+
 ## Isolate unit tests from live clusters
 
 Before running Go tests, pre-commit, or a commit whose hooks run tests, use an
@@ -56,8 +63,9 @@ requested versions independently of SDK message wording or JSON whitespace.
 ### Gateway filter boundaries
 
 The gateway's `Filter[In, Out]` contract in `services/mcp-gateway/filter.go`
-models five phases: `RequestInput` → `InspectedRequest` → `PolicyRequest` →
-`AuthenticatedRequest` → `AuthorizedRequest` → `PermittedRequest` → upstream. Each filter returns
+runs five filter slots (`Inspect`, `Policy`, `Auth`, `Authz`, `Upstream`) over
+these types: `RequestInput` → `InspectedRequest` → `PolicyRequest` →
+`AuthenticatedRequest` → `EvaluatedRequest` → `PermittedRequest` → upstream. Each filter returns
 its phase output and an optional `*FilterResponse`: `nil` continues; a non-nil
 response describes a terminal outcome and carries its decision. The runner
 renders denials and public metadata; the upstream stage owns proxy streaming.
@@ -68,8 +76,8 @@ orchestration, start with `server.buildPipeline()` and replace a named slot:
 
 ```go
 pipeline := server.buildPipeline()
-pipeline.Upstream = FilterFunc[PermittedRequest, AuthorizedRequest](
-    func(permitted PermittedRequest) (AuthorizedRequest, *FilterResponse) {
+pipeline.Upstream = FilterFunc[PermittedRequest, EvaluatedRequest](
+    func(permitted PermittedRequest) (EvaluatedRequest, *FilterResponse) {
         in := permitted.request
         // Assert the captured policy, identity and authorization decision.
         return in, forwardedResponse(in.Decision)
@@ -261,8 +269,9 @@ Useful local runs (first prepare the cluster with
 [Local Kind and Test Mode](../contributor/local-kind.md)):
 
 ```bash
+# Kind kubeconfig only; never an ambient or production context.
 export KUBECONFIG="$HOME/.kube/test-mcp-runtime-config"
-export CLUSTER_NAME=mcp-runtime
+export CLUSTER_NAME=mcp-runtime   # the script default is mcp-e2e
 E2E_SCENARIOS=smoke-auth bash test/e2e/qa-e2e.sh
 E2E_SCENARIOS=api-platform bash test/e2e/qa-e2e.sh
 E2E_SCENARIOS=ui-auth bash test/e2e/qa-e2e.sh
@@ -276,7 +285,10 @@ E2E_CACHE_MODE=1 E2E_SCENARIOS=smoke-auth bash test/e2e/qa-e2e.sh
 
 Supported scenario selectors are `all`, `smoke-auth`, `governance`, `trust`,
 `oauth`, `observability`, `multitenancy`, `api-platform`, `ui-auth`,
-`adapter-proxy`, and `cli-platform`. The targeted PR-only selectors map to
+`adapter-proxy`, `adapter-certificates`, `cli-platform`, `platform-update`,
+and `credential-broker` (the last needs `E2E_CREDENTIAL_BROKER_URL` and skips
+loudly without it). `observability` requires the traffic scenarios `smoke-auth`,
+`governance`, `trust` and `oauth`. The targeted PR-only selectors map to
 request-path surfaces: `api-platform` covers platform API auth, user, registry,
 team, runtime, deployment, and admin routes; `ui-auth` covers direct UI and
 gateway cookie auth/static routes, including the real Traefik Grafana gate:
@@ -319,7 +331,7 @@ Registry. QA E2E pushes a tag after each miss; Staging E2E only reads them:
 
 | Env | Meaning |
 |-----|---------|
-| `E2E_IMAGE_CACHE=1` | Enable pull-or-build in QA prebuild and setup; enabled by default in both E2E runners |
+| `E2E_IMAGE_CACHE=1` | Enable pull-or-build in QA prebuild and setup; the CI workflows set it and Staging E2E defaults to it |
 | `MCP_SETUP_IMAGE_CACHE=1` | Same cache inside `setup` image publish, including Staging E2E's strict production setup |
 | `E2E_GHCR_PUSH=1` | After a cache miss build, push `ghcr.io/<owner>/mcp-runtime/<component>:<hash>-<architecture>` |
 | `E2E_IMAGE_CACHE_REGISTRY` | Override registry prefix (default `ghcr.io/<owner>/mcp-runtime`) |
@@ -399,7 +411,7 @@ contains the gateway service, `mcp-ingest`, `mcp-processor`,
 and the `kafka.produce`, `kafka.consume`, `clickhouse.insert_event`, and
 `clickhouse.insert_batch` spans.
 
-For [#498](https://github.com/mcp-runtime/mcp-runtime/issues/498), the same
+For [#498](https://github.com/tavric-labs/mcp-runtime/issues/498), the same
 scenario follows the controlled invalid-token MCP request by its audit trace ID
 through Grafana. It requires an error span from the OAuth-protected gateway and
 a Loki `event=gateway.request` log with the matching trace ID, HTTP 401, and

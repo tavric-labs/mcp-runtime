@@ -10,11 +10,12 @@ Examples:
   mcp-runtime agent list acme --status active --limit 50
 
 Flags:
-      --cursor string   Continue a paginated result
+      --cursor string   Continue from the token printed after a previous list ("More agents are available; pass --cursor ...")
   -h, --help            help for list
       --limit int       Maximum records (1-200) (default 50)
-      --query string    Filter by agent name
-      --status string   Filter by active or inactive status
+  -o, --output string   Output format: text or json (default "text")
+      --query string    Show only agents whose name contains this text (case-insensitive)
+      --status string   Show only agents with this status: active or inactive
 
 Global Flags:
       --debug   Enable debug mode with structured error logging

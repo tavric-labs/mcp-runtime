@@ -8,6 +8,9 @@ Results:
   NOT CONFIGURED  the platform API URL is missing or cannot be used
   NOT READY       the check failed; see the error for the cause
 
+The result line (Status: ...) goes to stdout and the cause goes to stderr. The exit
+code is 1 whenever the result is not READY.
+
 This does not check cluster health. Administrators can use
 "mcp-runtime cluster diagnostics" and "mcp-runtime ops status".
 

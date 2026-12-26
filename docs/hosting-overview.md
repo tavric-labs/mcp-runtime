@@ -14,12 +14,15 @@ affect commands and configuration. You can apply the same deployment
 lifecycle while selecting another Kubernetes distribution, registry, ingress
 controller, storage system, or compatible identity provider.
 
-To use the existing public platform, follow the
-[Public Platform Walkthrough](hosted-quickstart.md) to try user and team paths.
+To use the existing public platform, follow
+[Explore the public reference platform](hosted-quickstart.md) to try user and team paths.
 To try platform setup and administration, install it in your own environment.
-The pages in this section are for
-operators hosting their own platform or learning how the public reference is
-operated.
+
+**Audience:** operators hosting their own platform or learning how the public
+reference is operated.
+
+**Reading order:** Installation, then Public reference (optional worked
+example), then Operations.
 
 <span id="follow-the-deployment-lifecycle"></span>
 

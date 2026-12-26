@@ -1,7 +1,13 @@
 # Module 1: Core concepts
 
+**Audience:** anyone new to MCP Runtime. **Prerequisites:** none; this module
+needs no installation. **Reading order:** this is the first of three modules,
+followed by [Module 2](02-first-governed-server.md) and
+[Module 3](03-multi-team-access.md).
+
 MCP Runtime has six core building blocks: a managed agent directory, three
-Kubernetes resources, and two runtime components.
+resources (`MCPServer`, `MCPAccessGrant`, `MCPAgentSession`), and two runtime
+components (the gateway and the adapter).
 
 !!! tip "Hold one picture in your head"
     Think of MCP Runtime as a secure office building: the `MCPServer` is a lease,
@@ -43,17 +49,17 @@ Team owners and platform admins create agents. Members can see active agents
 covered by an applicable grant or their own active session. List them with
 `mcp-runtime agent list <team-slug> --status active`; use the ID shown in the
 output. See [Managed agents](../core-concepts.md#managed-agents) for deactivation
-and access details. The ID is like a directory number: it gives policy and
-audit records a stable name, while the certificate or OAuth token proves the
-request's authentication.
+and access details. In the building picture, the ID is a directory number: it
+gives policy and audit records a stable name, while the certificate or OAuth
+token authenticates the request.
 
 ### 2. MCPServer
 
-A Kubernetes CRD that describes a running MCP server. You create it with
+A Kubernetes custom resource that describes a running MCP server. You create it with
 `mcp-runtime server deploy`. The operator reconciles it into a `Deployment`,
 `Service`, and `Ingress`.
 
-```
+```text
 MCPServer
   name: payments
   image: registry.example.com/acme/payments:v1
@@ -76,7 +82,7 @@ server up to a trust level.
 For platform API and adapter flows, use an active managed agent ID from the
 team directory. The ID in these examples shows the required format.
 
-```
+```text
 MCPAccessGrant
   serverRef: payments
   subject:
@@ -96,12 +102,12 @@ The gateway denies by default: without a grant, the agent has no access.
 
 ### 4. MCPAgentSession
 
-A time-bounded platform record, stored in Postgres, that records a human, agent, and team identity for one
-server, along with the trust the user consented to, an expiry, and revocation
-state. It is not an OAuth token. The adapter's certificate proves which session
+A time-bounded platform record, stored in Postgres, that records a human,
+agent, and team identity for one server, along with the trust the user
+consented to, an expiry, and revocation state. It is not an OAuth token. The adapter's certificate proves which session
 is calling.
 
-```
+```text
 MCPAgentSession
   serverRef: payments
   subject:
@@ -116,7 +122,8 @@ When `session.required: true`, the gateway checks for an active matching
 session on each tool call. `server init` enables this by default. Servers with
 optional sessions use the grant's `maxTrust` when no session matches.
 
-`MCPAgentSession` YAML is an admin platform-apply input, not a Kubernetes CRD.
+`MCPAgentSession` YAML is an admin platform-apply input, not a Kubernetes
+resource.
 Gateways poll platform session changes every 500 ms and authorize from memory.
 
 The adapter creates or reuses a session at startup when you provide `--server`
@@ -137,7 +144,7 @@ Every request passes through it. On each tool call it:
 
 Your server code does not change.
 
-```
+```text
 MCP client → gateway sidecar (port 8091) → your server (port 8088)
 ```
 
@@ -149,7 +156,7 @@ A local proxy that runs on your machine or inside an agent process. It:
 - Presents a session-bound client certificate and, for OAuth-enabled targets, a bearer token to the gateway
 - Refreshes the certificate before it expires (`--auto-refresh`)
 
-```
+```text
 MCP client → adapter proxy (localhost:8099) → gateway → server
 ```
 

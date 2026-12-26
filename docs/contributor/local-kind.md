@@ -3,6 +3,18 @@
 Use this flow when you need a full local platform: API, UI, operator, registry,
 Traefik, platform services, and real MCP ingress routes.
 
+**Audience:** contributors working from a source checkout. For a shared or
+public install, see [Deployment Options](../deployment-targets.md) instead.
+
+**Prerequisites:** the host tools listed under
+[Prerequisites](#prerequisites) and enough CPU, memory and disk for the full
+stack ([host sizing](#host-cpu-and-memory)).
+
+**Reading order:** [Prerequisites](#prerequisites) →
+[Create or reuse the Kind cluster](#create-or-reuse-the-kind-cluster) →
+[Install MCP Runtime](#install-mcp-runtime) → [Seeded Logins](#seeded-logins).
+The resource-capture, mcp-auth and Cilium sections are optional.
+
 ## Prerequisites
 
 ### Test replica modes
@@ -154,7 +166,7 @@ after Colima's default VM-image downloader timed out on this host. For a
 the constrained 6GiB measurement configuration as a universal recommendation.
 
 From a source checkout at the repository root, install Docker, Kind, `kubectl`,
-Go `1.26+`, Make, `curl`, `jq`, and Python 3. Then build the
+Go (the version in `go.mod`), Make, `curl`, `jq`, and Python 3. Then build the
 CLI:
 
 ```bash
@@ -270,8 +282,7 @@ Run preflight checks, then install with the HTTP ingress overlay:
 
 ./bin/mcp-runtime cluster doctor
 
-MCP_SETUP_WAIT_TIMEOUT=900 \
-  ./bin/mcp-runtime setup --test-mode \
+./bin/mcp-runtime setup --test-mode \
   --kubeconfig "$TEST_KUBECONFIG" \
   --ingress-manifest config/ingress/overlays/http
 ```
@@ -279,16 +290,14 @@ MCP_SETUP_WAIT_TIMEOUT=900 \
 First-time image downloads can take longer than the defaults on a constrained
 host or slow connection. Check pod events and logs before treating a timeout
 as a failed service. If the pods are progressing, rerun the same supported
-setup with `MCP_SETUP_WAIT_TIMEOUT=1800` and
-`MCP_DEPLOYMENT_TIMEOUT=30m`; completed builds and persistent data are reused.
-The setup timeout uses seconds; the deployment timeout uses a duration such
-as `30m`. Longer waits do not repair crash loops, failed image pulls, or
-insufficient CPU/memory.
+setup with `MCP_DEPLOYMENT_TIMEOUT=30m` (a duration; the per-resource rollout
+default is 5m); completed builds and persistent data are reused. Longer waits
+do not repair crash loops, failed image pulls, or insufficient CPU/memory.
 
 For a fresh cluster that needs the normal multi-replica profile, use:
 
 ```bash
-MCP_SETUP_WAIT_TIMEOUT=1800 MCP_DEPLOYMENT_TIMEOUT=30m \
+MCP_DEPLOYMENT_TIMEOUT=30m \
   ./bin/mcp-runtime setup --test-mode --test-multi-replica \
   --kubeconfig "$TEST_KUBECONFIG" \
   --ingress-manifest config/ingress/overlays/http
@@ -411,13 +420,21 @@ kubectl get pods -n mcp-runtime -o wide
 kubectl get pods -n mcp-platform -o wide
 kubectl get mcpservers -A \
   -o custom-columns='NAMESPACE:.metadata.namespace,NAME:.metadata.name,TEAM:.spec.teamID,PATH:.spec.ingressPath,READY:.status.deploymentReady,GW:.status.gatewayReady'
-mcp-runtime access grant list --all-namespaces
-mcp-runtime access session list --all-namespaces
 kubectl get ingress -A
 ```
 
+Grants and sessions come from the platform API, so sign in first with
+`./bin/mcp-runtime auth login --api-url <platform-url>` (see
+[Seeded Logins](#seeded-logins)), then list them:
+
+```bash
+./bin/mcp-runtime access grant list --all-namespaces
+./bin/mcp-runtime access session list --all-namespaces
+```
+
 Remove stale test resources through the CLI after logging in with an account
-that can administer the server:
+that can administer the server. Team resources live in `mcp-team-<team-slug>`;
+the default namespace is `mcp-servers-org`:
 
 ```bash
 ./bin/mcp-runtime access session delete <session-name> --namespace <namespace>

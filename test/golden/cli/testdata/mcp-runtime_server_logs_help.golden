@@ -6,8 +6,14 @@ snapshot. Platform defaults are the last 1h and 100 lines (maximum 24h and 500).
 Use --use-kube for direct kubectl logs, including --follow, --previous, and
 the historical --tail default of 200.
 
+Requires mcp-runtime auth login. In the console: Servers.
+
 Usage:
   mcp-runtime server logs <name> [flags]
+
+Examples:
+  mcp-runtime server logs payments --namespace mcp-team-acme
+  mcp-runtime server logs payments --since 30m --limit 200
 
 Flags:
       --end string         Platform API: window end as RFC3339 with timezone
@@ -19,7 +25,7 @@ Flags:
       --previous           Show logs from the previous container instance (direct Kubernetes mode only)
       --since string       Only return logs newer than a relative duration like 5m or 1h
       --start string       Platform API: window start as RFC3339 with timezone
-      --tail int           Kubernetes: recent log lines to show (-1 for all). Platform API: explicit positive value mapped to --limit (default 200)
+      --tail int           Recent log lines. Default 200 applies only with --use-kube (-1 for all); the platform API uses --limit (default 100), and a positive --tail there is treated as --limit (default 200)
 
 Global Flags:
       --debug      Enable debug mode with structured error logging

@@ -3,6 +3,7 @@ package kubebinding
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -56,5 +57,20 @@ func TestSavePinsContextAndStoresOnlyReferences(t *testing.T) {
 	}
 	if err := Remove(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSaveErrorsNameTheFlagsNotBindAgain(t *testing.T) {
+	t.Setenv("MCP_RUNTIME_CONFIG_DIR", t.TempDir())
+	_, err := Save("", "")
+	if err == nil || !strings.Contains(err.Error(), "Example: mcp-runtime cluster bind --kubeconfig") {
+		t.Fatalf("missing-flag error = %v", err)
+	}
+	_, err = Save(filepath.Join(t.TempDir(), "absent"), "ctx")
+	if err == nil || !strings.Contains(err.Error(), "--kubeconfig path") || strings.Contains(err.Error(), "bind` again") {
+		t.Fatalf("save-time unreadable error = %v", err)
+	}
+	if err := (Binding{Kubeconfig: filepath.Join(t.TempDir(), "absent"), Context: "ctx"}).Validate(); err == nil || !strings.Contains(err.Error(), "bind` again") {
+		t.Fatalf("load-time error must keep bind-again wording: %v", err)
 	}
 }

@@ -15,7 +15,8 @@ export function CliKeyHint() {
   return (
     <>
       Use it with the CLI: run <code>mcp-runtime auth login --api-url {window.location.origin}</code> and paste
-      the key when asked. In CI, pipe it with <code>--token-stdin</code>.
+      the key when asked. In CI, save it to a file and run{" "}
+      <code>mcp-runtime auth login --api-url {window.location.origin} --token-stdin &lt; key.txt</code>.
     </>
   );
 }
@@ -58,8 +59,8 @@ export function OneTimeKeyNotice({ name, value, onDismiss }: OneTimeKeyNoticePro
         <Icon name="key" size={15} /> Copy your new API key now
       </h3>
       <p id="one-time-key-help" className="muted" style={{ marginTop: "var(--space-2)" }}>
-        This is the only time the key for <strong>{name}</strong> is shown. Copy it before you close this
-        message. If you lose it, create a new key.
+        This is the only time the key for <strong>{name}</strong> is shown. Copy it, then choose{" "}
+        <strong>I have saved it</strong>. The key is not shown again; if you lose it, create a new key.
       </p>
       <output className="one-time-key-value" data-testid="one-time-key-value">
         {value}

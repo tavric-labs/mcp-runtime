@@ -120,6 +120,7 @@ function SubjectFields({
             <>
               <TextField
                 label="Team ID"
+                hint="Enter the team ID exactly as it appears."
                 value={subject.teamID}
                 data-testid={`${testPrefix}-team-custom`}
                 onChange={(event) => onChange({ ...subject, teamID: event.target.value })}
@@ -182,6 +183,7 @@ function SubjectFields({
           <>
             <TextField
               label="Human ID"
+              hint="Enter the user ID exactly as it appears."
               value={subject.humanID}
               data-testid={`${testPrefix}-human-custom`}
               onChange={(event) => onChange({ ...subject, humanID: event.target.value })}
@@ -336,6 +338,12 @@ export function subjectIsCrossTeam(servers: ServerSummary[], draft: { namespace:
 export function defaultCrossTeamExpiry(): string {
   const date = new Date(Date.now() + 24 * 60 * 60 * 1000);
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+function localTimeHint(required: boolean): string {
+  let zone = "";
+  try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { zone = ""; }
+  return `Your local time${zone ? ` (${zone})` : ""}.${required ? "" : " Leave empty for no expiry."}`;
 }
 
 export function withCrossTeamExpiry<T extends { namespace: string; server: string; teamID: string; expiresAt: string }>(
@@ -541,7 +549,7 @@ export function GrantForm({
             required={crossTeam}
             error={errors.expiresAt}
             announceError
-            hint="After this time, the grant cannot authorize calls or session refreshes."
+            hint={`After this time, the grant cannot authorize calls or session refreshes. ${localTimeHint(crossTeam)}`}
             data-testid="grant-expires-at"
             onChange={(event) => updateDraft({ ...draft, expiresAt: event.target.value })}
           />
@@ -591,7 +599,7 @@ export function GrantForm({
 
       <div className="form-footer">
         <span className="form-footer-note">
-          Per-tool rules are not set from this form.
+          This grant allows every tool within the trust and side-effect limits. To allow only named tools, use mcp-runtime access grant init --tool &lt;name&gt; ... then access grant apply.
         </span>
         <Button variant="ghost" onClick={onCancel} disabled={busy}>
           Cancel
@@ -732,7 +740,7 @@ export function SessionForm({
             required={crossTeam}
             error={errors.expiresAt}
             announceError
-            hint="Leave empty for no expiry."
+            hint={localTimeHint(crossTeam)}
             data-testid="session-expires"
             onChange={(event) => updateDraft({ ...draft, expiresAt: event.target.value })}
           />

@@ -72,3 +72,20 @@ func TestRequestedTrustEnvironmentAndFlagPrecedence(t *testing.T) {
 		t.Fatal("explicit flag did not override the environment")
 	}
 }
+
+func TestAgentFlagAcceptsBothSpellings(t *testing.T) {
+	for _, arg := range []string{"--agent-id", "--agent"} {
+		var f platformSessionFlags
+		cmd := &cobra.Command{}
+		bindPlatformSessionFlags(cmd, &f)
+		if err := cmd.ParseFlags([]string{arg, "agt_1"}); err != nil {
+			t.Fatalf("%s: %v", arg, err)
+		}
+		if f.agent != "agt_1" {
+			t.Fatalf("%s: agent = %q", arg, f.agent)
+		}
+		if cmd.Flags().Lookup("agent-id") == nil || strings.Contains(cmd.Flags().FlagUsages(), "--agent ") {
+			t.Fatalf("-id must be the canonical flag:\n%s", cmd.Flags().FlagUsages())
+		}
+	}
+}

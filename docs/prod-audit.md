@@ -10,6 +10,14 @@ external HTTP client, shell or filesystem tools. Its job is to produce
 controlled successes, writes, revision conflicts, errors and cancellations so
 the platform's gateway, grants, sessions and telemetry can be checked.
 
+**Audience:** maintainers and platform operators who verify a production
+deployment. It is not a customer guide. **Prerequisites:** a checkout of this
+repository, the Go version in `go.mod`, and, for the production sections,
+`mcp-runtime auth login` plus the reviewed release
+CLI. **Reading order:** Tools, Data and limits, Local checks (any machine),
+then Production deployment and the shared post-deployment auditor (operators
+only).
+
 ## Tools
 
 | Tool | Effect | Purpose |
@@ -36,7 +44,7 @@ authenticated users: authorized auditors who possess a run identifier can use
 that run. Do not store real user data or secrets here.
 
 Data lives only in memory: 128 runs, 64 records per run, 4 KiB per value and
-64 ASCII characters per key. Runs expire after 15 minutes by default, at most
+64 characters per key (letters, digits, `_` and `-`). Runs expire after 15 minutes by default, at most
 one hour. Expired records are inaccessible immediately and are swept at least
 every 30 seconds while the process is running. Restarting the single replica
 clears all runs. A write with `expected_revision: 0` requires a missing key;
@@ -50,6 +58,9 @@ request headers, bearer tokens or run identifiers.
 
 ## Local checks
 
+Run these on an isolated, non-production runner; `hack/ci/go-test.sh` refuses a
+host with system k3s credentials.
+
 ```sh
 hack/ci/go-test.sh . -race -count=1 ./hack/prod-audit/...
 go vet ./hack/prod-audit/...
@@ -57,7 +68,7 @@ go build ./hack/prod-audit/cmd/...
 go run ./hack/prod-audit/cmd/server
 ```
 
-The default listener is `127.0.0.1:8080`. In another terminal:
+`go run` starts the fixture and keeps running. The default listener is `127.0.0.1:8080`. In another terminal:
 
 ```sh
 go run ./hack/prod-audit/cmd/check --endpoint http://127.0.0.1:8080/mcp --write
@@ -102,15 +113,16 @@ go run ./hack/prod-audit/cmd/check --endpoint http://127.0.0.1:8099/mcp --write
 ```
 
 The checker refuses an endpoint whose MCP implementation name is not
-`prod-audit`. The fixture checker does not create agents, grants or platform sessions itself; the post-deployment helper manages the full lifecycle.
-See the checked-in audit skill (`.codex/skills/prod-audit/SKILL.md`) for the actual platform checks
-and the difference between an allowed request and a successful tool call.
+`prod-audit`. The fixture checker does not create agents, grants or platform
+sessions itself; the post-deployment helper manages the full lifecycle. See the
+checked-in audit skill (`.codex/skills/prod-audit/SKILL.md`) for the actual
+platform checks and the difference between an allowed request and a successful tool call.
 
 ## Shared post-deployment auditor
 
-The development auditor (`hack/prod-audit/cmd/postdeploy`) owns the checks previously split between Runtime's
-`post-deploy-check.sh`, `check-calls.py` and its deployment workflow. The
-workflow supplies reviewed configuration and invokes this program.
+The development auditor (`hack/prod-audit/cmd/postdeploy`) owns the
+post-deployment checks. The deployment workflow supplies reviewed configuration
+and invokes this program.
 
 ```sh
 go build -o /tmp/prod-audit-postdeploy ./hack/prod-audit/cmd/postdeploy
@@ -122,9 +134,8 @@ go build -o /tmp/prod-audit-postdeploy ./hack/prod-audit/cmd/postdeploy
   --mcp-auth-version 0.9.1 --cluster-login --report /private/path/audit.json
 ```
 
-Use a Runtime CLI that supports `adapter proxy --requested-trust`; the
-v0.17.0 CLI does not have this option. The auditor checks support before
-creating any test access. A medium/high-capable grant is a ceiling, so the
+Use a Runtime CLI that supports `adapter proxy --requested-trust`; the auditor
+checks support before creating any test access. A medium/high-capable grant is a ceiling, so the
 audit session explicitly requests high trust for its synthetic cleanup tools.
 The platform still caps consent at the grant's ceiling.
 
@@ -158,4 +169,11 @@ manual analytics/trace correlation use the skill's additional checks and must
 be recorded separately. The production audit exercises the persistent fixture;
 the release gate's isolated Kind/staging runs cover new server publishing.
 
-The fixture and shared checks belong to the MCP Runtime Go module: `hack/prod-audit/internal/{fixture,server,audit}`. Development entry points are `hack/prod-audit/cmd/{server,check,postdeploy}`. They are not customer CLI commands or release assets; there is no separate repository or auditor release dependency.
+## Where the code lives
+
+- Fixture and shared checks: `hack/prod-audit/internal/{fixture,server,audit}`,
+  part of the MCP Runtime Go module.
+- Development entry points: `hack/prod-audit/cmd/{server,check,postdeploy}`.
+
+They are not customer CLI commands or release assets; there is no separate
+repository or auditor release dependency.

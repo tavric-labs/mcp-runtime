@@ -172,6 +172,8 @@ describe("catalog search semantics", () => {
     await user.selectOptions(screen.getByTestId("tool-drift-filter"), "missing");
     expect(screen.getAllByTestId("tool-row")).toHaveLength(1);
     expect(screen.getByTestId("tool-table")).toHaveTextContent("refund_invoice");
+    // The chip shows the option label, not the raw filter value.
+    expect(screen.getByTestId("catalog-summary")).toHaveTextContent(/Drift:\s*Missing/);
   });
 
   it("counts tools with drift rather than calling everything healthy", async () => {
@@ -329,6 +331,30 @@ describe("server inspector", () => {
     expect(config).toHaveTextContent('"mcpServers"');
     expect(config).toHaveTextContent("workspace-assistant");
     expect(screen.getByTestId("server-detail-copy-config")).toBeInTheDocument();
+  });
+
+  it("copies exactly what the active client tab displays", async () => {
+    const user = userEvent.setup();
+    stubCatalog();
+
+    renderWorkspace();
+    await screen.findByTestId("server-list");
+    await user.click(screen.getAllByTestId("server-card-details")[0]);
+    await screen.findByTestId("server-detail-config");
+
+    for (const name of ["Claude Desktop", "Cursor", "VS Code", "Raw JSON"]) {
+      await user.click(screen.getByRole("tab", { name }));
+      const shown = screen.getByTestId("server-detail-config").textContent ?? "";
+      expect(shown).not.toBe("");
+      await user.click(screen.getByTestId("server-detail-copy-config"));
+      expect(await navigator.clipboard.readText(), name).toBe(shown);
+      expect(screen.getByTestId("server-detail-copy-config")).toHaveAccessibleName(
+        name === "Raw JSON" ? /Copy raw JSON/ : new RegExp(`Copy ${name} config`)
+      );
+    }
+    await user.click(screen.getByRole("tab", { name: "VS Code" }));
+    await user.click(screen.getByTestId("server-detail-copy-config"));
+    expect(await navigator.clipboard.readText()).toContain('"servers"');
   });
 
   it("lists every tool the server publishes in one scrollable region", async () => {

@@ -22,11 +22,11 @@ Flags:
       --api-url string         Platform URL, required (scheme and host, no /api path)
       --email string           Platform account email for password login
   -h, --help                   help for login
-      --password string        Platform account password (omit with --email to be asked with hidden input)
+      --password string        Platform account password (visible in shell history and the process list; omit with --email to be asked with hidden input)
       --profile string         Profile name to save as (defaults to admin, the email local part, or default)
       --registry-host string   Image registry host:port to use with docker (optional)
       --skip-verify            Save the API key without checking it with the platform
-      --token string           API key (or use --token-stdin, or the prompt)
+      --token string           API key (visible in shell history and the process list; prefer --token-stdin or the prompt)
       --token-stdin            Read the API key from stdin (non-interactive)
       --username string        Alias for --email
 

@@ -6,25 +6,41 @@
 public reference deployment. With a user account and team access, you can
 publish and deploy a sample MCP server, create grants, connect a client, and
 explore the user and team views. You do not need your own Kubernetes cluster.
-Allow about 10 minutes once you have an account.
+**Audience:** a user or team member who wants to try the workflows.
+
+**Reading order:** follow steps 1 to 5 in order.
+
+**Prerequisites**
+
+- A user account on the platform and membership of a team
+- Your team slug (step 2 shows where to find it)
+- An agent ID in your team; ask a team owner to create one if you have none
+- Permission to apply grants (team owner or platform administrator)
+- Git
+- Go `1.27+` (step 3 builds the example server)
+- Docker, with its daemon running
 
 This platform is for getting a feel for the user and team workflows. To try
 platform setup and administration, install MCP Runtime in your own cloud or
 on-premises environment; see [Platform Installation](self-hosting.md).
 
 One limit: the public platform cannot verify which agent makes the example
-tool calls, so it denies them. You can still try the deployment, grant,
-connection, and console workflows below.
+tool calls, so it denies them. On the public platform, a **Denied** call with
+reason `missing_identity` (`401`) is the expected end state; see
+[401 missing_identity](troubleshooting.md#401-missing_identity). You can still
+try the deployment, grant, connection, and console workflows below.
 
 ## 1. Install the CLI
 
 === "macOS"
 
     ```bash
-    curl -fsSL https://raw.githubusercontent.com/mcp-runtime/mcp-runtime/main/install.sh | MCP_RUNTIME_OS=darwin sh
+    curl -fsSL https://raw.githubusercontent.com/mcp-runtime/mcp-runtime/main/install.sh | sh
     ```
 
-    The installer detects your CPU and installs the binary to `~/.local/bin`.
+    The installer detects your OS and CPU and installs the binary to
+    `~/.local/bin`. Set `MCP_RUNTIME_OS` (`darwin` or `linux`) only to override
+    detection in an unusual environment.
 
     On macOS 13+, add `--with-desktop` to install the universal Adapter app in
     `~/Applications` too:
@@ -33,18 +49,22 @@ connection, and console workflows below.
     curl -fsSL https://raw.githubusercontent.com/mcp-runtime/mcp-runtime/main/install.sh | sh -s -- --with-desktop
     ```
 
-    This is an unsigned desktop preview; macOS may require allowing it in
-    **System Settings → Privacy & Security**. Downloads are checksum-verified
+    This is an unsigned desktop preview; if macOS blocks it, follow the
+    [unsigned-app note](connect-clients.md#allow-the-unsigned-app). Open the app,
+    choose **Install and start**, then run `~/.local/bin/mcp-runtime auth login --api-url <platform-url>` (by default the CLI goes to `~/.local/bin`; set `MCP_RUNTIME_INSTALL_DIR` to change it) and choose
+    **Add your first profile**. Downloads are checksum-verified
     and existing app bundles are preserved. See the
     [macOS adapter guide](connect-clients.md#macos-background-adapter-and-companion).
 
 === "Linux"
 
     ```bash
-    curl -fsSL https://raw.githubusercontent.com/mcp-runtime/mcp-runtime/main/install.sh | MCP_RUNTIME_OS=linux sh
+    curl -fsSL https://raw.githubusercontent.com/mcp-runtime/mcp-runtime/main/install.sh | sh
     ```
 
-    The installer detects your CPU and installs the binary to `~/.local/bin`.
+    The installer detects your OS and CPU and installs the binary to
+    `~/.local/bin`. Set `MCP_RUNTIME_OS` only to override detection in an
+    unusual environment.
 
 === "Windows (amd64)"
 
@@ -63,7 +83,7 @@ shows download progress, and retries failed transfers. Color is automatic in a
 terminal; set `NO_COLOR=1` to disable it.
 
 Browse all binaries on the
-[latest GitHub release](https://github.com/mcp-runtime/mcp-runtime/releases/latest).
+[latest GitHub release](https://github.com/tavric-labs/mcp-runtime/releases/latest).
 If macOS or Linux cannot find `mcp-runtime`, add `~/.local/bin` to your shell's
 `PATH`, for example with `export PATH="$HOME/.local/bin:$PATH"`.
 
@@ -95,21 +115,22 @@ mcp-runtime auth login \
 mcp-runtime auth status    # confirm the profile is active
 ```
 
-You are prompted for your password.
+You are prompted for your password (hidden input).
 
 Your team slug is your team's short ID. Open **My workspace**: the namespace
-under your team name is `mcp-team-<team-slug>`.
+under your team name is `mcp-team-<team-slug>`. From the CLI, run
+`mcp-runtime team list` to see team slugs.
 
 ## 3. Deploy an example server
 
-This example needs Git, Go `1.26+`, and Docker with its daemon running.
+This example needs Git, Go `1.27+`, and Docker with its daemon running.
 These are example build prerequisites; installing the release CLI does not
 require Go.
 
 Clone the repo to get the example server source:
 
 ```bash
-git clone https://github.com/mcp-runtime/mcp-runtime
+git clone https://github.com/tavric-labs/mcp-runtime
 cd mcp-runtime/examples/oauth-example-go-2025-11-25
 ```
 
@@ -124,8 +145,9 @@ mcp-runtime server init workspace-demo \
 
 `--tool` declares each tool as read, low trust; edit `.mcp/servers.yaml` to
 change that. The folder's `.mcp/servers.yaml` already describes this example as
-`oauth-example-go-2025-11-25-gateway`, and this command adds a second entry
-called `workspace-demo`.
+`oauth-example-go-2025-11-25-gateway`; that entry is untouched. This command
+adds `workspace-demo` as a second, simple entry, built from the Dockerfile in
+the current folder.
 
 Validate the metadata, build the image, push it, and deploy:
 
@@ -152,13 +174,8 @@ mcp-runtime server status workspace-demo --namespace mcp-team-<team-slug>
 
 ## 4. Grant access and connect
 
-On the public platform, success looks like this: the server is ready, the grant
-is listed, the client connects, and a tool call appears as **Denied** with the
-reason `missing_identity`. The denial is expected.
-
-Create a grant that allows an agent to call `echo` and `add`. Replace
-`<team-slug>` with your team slug. First choose an active agent ID from your team's
-directory:
+First choose an active agent ID from your team's directory. Replace
+`<team-slug>` with your team slug:
 
 ```bash
 mcp-runtime agent list <team-slug> --status active
@@ -170,6 +187,10 @@ Agent display names such as `Cursor` are not IDs. Use the Agent ID returned
 by `mcp-runtime agent create` or shown by `mcp-runtime agent list`. Members see
 only agents covered by an applicable grant or their own active session; ask a
 team owner for an ID if the list is empty.
+
+Create a grant that allows that agent to call `echo` and `add`. Only a team
+owner or a platform administrator may run `access grant apply`; if you are a
+member, ask one of them to apply the grant file.
 
 ```bash
 mcp-runtime access grant init workspace-cursor \

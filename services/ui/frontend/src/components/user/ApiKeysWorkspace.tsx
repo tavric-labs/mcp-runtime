@@ -24,7 +24,7 @@ type ApiKeysWorkspaceProps = {
 
 export function mutationErrorMessage(err: unknown, fallback = "The request failed. Try again."): string {
   if (err instanceof CSRFError) {
-    return "Your session security token expired. Reload the page and try again.";
+    return "This page is out of date. Reload it and try again.";
   }
   if (err instanceof UnauthorizedError) {
     return "Your session expired. Sign in again to continue.";
@@ -110,8 +110,13 @@ export function ApiKeysWorkspace({ auth, onSignIn }: ApiKeysWorkspaceProps) {
         <EmptyState
           icon="key"
           title="This sign-in has no personal account."
-          detail="Sign in with your platform account to create and manage API keys."
+          detail="The console admin key has no personal account, so it has no keys of its own. Sign out, then sign in with your email and password to create and manage API keys."
           testId="keys-no-identity"
+          action={
+            <Button variant="primary" icon="login" onClick={onSignIn}>
+              Sign in
+            </Button>
+          }
         />
       </>
     );
@@ -167,7 +172,7 @@ export function ApiKeysWorkspace({ auth, onSignIn }: ApiKeysWorkspaceProps) {
         title="API keys"
         description={
           <>
-            API keys let agents and CI jobs act as you. Revoking a key takes effect immediately.{" "}
+            API keys let agents and CI jobs act as you. A key has the same access as your account, so keep it in a secret store and create one per machine or job. Revoking a key takes effect immediately.{" "}
             {/* The new-key notice carries the same line while it is open. */}
             {oneTimeKey ? null : <CliKeyHint />}
           </>
@@ -176,7 +181,12 @@ export function ApiKeysWorkspace({ auth, onSignIn }: ApiKeysWorkspaceProps) {
 
       <CreateKeyForm
         onCreate={async (name) => {
-          await createMutation.mutateAsync(name).catch(() => {});
+          try {
+            await createMutation.mutateAsync(name);
+            return true;
+          } catch {
+            return false;
+          }
         }}
         busy={createMutation.isPending}
         error={createError}

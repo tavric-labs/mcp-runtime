@@ -153,8 +153,8 @@ if [ "$with_desktop" = true ]; then
   fi
   mv "$app_stage/MCPRuntimeAdapter.app" "$app_dir/MCPRuntimeAdapter.app"
   success "Installed Adapter preview to ${app_dir}/MCPRuntimeAdapter.app"
-  info 'Unsigned preview: macOS may require allowing the app in System Settings > Privacy & Security.'
-  info 'Open the app and choose Install and start. For an existing service, choose Service > Update service from this app.'
+  info 'Unsigned preview: macOS may block the app. See System Settings > Privacy & Security.'
+  info "Open the app, choose Install and start, then run \`${install_dir}/mcp-runtime auth login --api-url <platform-url>\` and choose Add your first profile. For an existing service, choose Service > Update service from this app."
 fi
 case ":${PATH}:" in
   *":${install_dir}:"*) ;;

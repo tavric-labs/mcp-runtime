@@ -151,15 +151,22 @@ enum ControlClient {
         }
     }
 
+    static func updateProfile(id: String, agent: String) throws {
+        let body = try JSONSerialization.data(withJSONObject: ["agent": agent])
+        _ = try request(method: "PATCH", path: "/v1/profiles/\(id)", body: body)
+    }
+
     static func removeProfile(id: String) throws {
         _ = try request(method: "DELETE", path: "/v1/profiles/\(id)?purge=true", body: nil)
     }
 
     static func manage(_ action: String) throws {
         let allowed = ["install", "start", "stop", "restart", "uninstall"]
-        guard allowed.contains(action),
-              let executable = bundledCLI() else {
-            throw ControlClientError.socket("The bundled adapter CLI is unavailable. Reinstall the companion app.")
+        guard allowed.contains(action) else {
+            throw ControlClientError.socket("\(action) is not a service action this app can run.")
+        }
+        guard let executable = bundledCLI() else {
+            throw ControlClientError.socket(missingHelperMessage)
         }
         let process = Process()
         process.executableURL = executable
@@ -193,7 +200,7 @@ enum ControlClient {
         process.waitUntilExit()
         guard process.terminationStatus == 0 else {
             let detail = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            throw ControlClientError.http(detail.isEmpty ? "adapter service \(action) failed" : detail)
+            throw ControlClientError.http(manageFailureMessage(action: action, detail: detail))
         }
         if ["install", "start", "restart"].contains(action) {
             let deadline = Date().addingTimeInterval(20)
@@ -201,8 +208,30 @@ enum ControlClient {
                 if let current = try? status(), current.listenerReady { return }
                 Thread.sleep(forTimeInterval: 0.2)
             }
-            throw ControlClientError.http("The service launched, but its local listener did not become ready. Open Logs or inspect a port conflict on 127.0.0.1:8099.")
+            throw ControlClientError.http(listenerTimeoutMessage)
         }
+    }
+
+    static let missingHelperMessage = "This build of the companion app does not include the adapter helper (Contents/Helpers/mcp-runtime). Install a release build, or run `mcp-runtime adapter service install` in Terminal."
+    static let listenerTimeoutMessage = "The service started, but nothing is listening on 127.0.0.1:8099 after 20 seconds. Another program may be using that port: run `lsof -nP -iTCP:8099 -sTCP:LISTEN` in Terminal, quit it, then choose Restart service. Logs has details."
+
+    static let notReadyMessage = "The service did not become ready. Check the profile directory permissions, and whether another program is using 127.0.0.1:8099 (run `lsof -nP -iTCP:8099 -sTCP:LISTEN` in Terminal). Logs has details."
+
+    /// Maps known CLI output to app-voice text; unknown output is kept verbatim.
+    static func manageFailureMessage(action: String, detail: String) -> String {
+        let lower = detail.lowercased()
+        var friendly: String?
+        if lower.contains("foreground") && lower.contains("running") {
+            friendly = "The adapter is running in a Terminal window. Close it there, then try again."
+        } else if lower.contains("has not stopped") {
+            friendly = "The service has not stopped yet. Choose Stop again, or open Logs."
+        } else if lower.contains("did not become ready") {
+            friendly = notReadyMessage
+        }
+        if let friendly = friendly {
+            return detail.isEmpty ? friendly : friendly + "\n\n" + detail
+        }
+        return detail.isEmpty ? "Could not \(action) the adapter service." : detail
     }
 
     static func bundledCLI(in appURL: URL = Bundle.main.bundleURL) -> URL? {

@@ -3,7 +3,7 @@
 The Go package browser at [docs.pkg.mcpruntime.org](https://docs.pkg.mcpruntime.org/github.com/mcp-runtime/mcp-runtime)
 runs the [official pkgsite server](https://github.com/golang/pkgsite) on the same
 host as the MkDocs site. Its image is built from each main-branch source
-snapshot by [Go Package Docs](https://github.com/mcp-runtime/mcp-runtime/actions/workflows/deploy-go-docs.yaml).
+snapshot by [Go Package Docs](https://github.com/tavric-labs/mcp-runtime/actions/workflows/deploy-go-docs.yaml).
 
 ## How deployment works
 
@@ -27,7 +27,7 @@ The public route lives on the production k3s cluster, whose Traefik also
 serves `docs.mcpruntime.org`. The docs host is that cluster's node, and the
 `web/web` Ingress reaches the MkDocs, website, and articles containers through
 selectorless Services with a manual EndpointSlice for each host port.
-[`hack/deploy/pkgsite/route.yaml`](https://github.com/mcp-runtime/mcp-runtime/blob/main/hack/deploy/pkgsite/route.yaml)
+[`hack/deploy/pkgsite/route.yaml`](https://github.com/tavric-labs/mcp-runtime/blob/main/hack/deploy/pkgsite/route.yaml)
 adds the same for pkgsite: a `web/pkgsite` Service and EndpointSlice for port
 `8083`, and its own Ingress with a `letsencrypt-prod` certificate
 (`docs-pkg-tls`). It never edits `web/web`. Apply it once, with the production
@@ -55,7 +55,7 @@ On the docs host, read-only diagnostics are:
 ```bash
 docker ps --filter name=mcp-runtime-pkgsite
 docker logs --tail 80 mcp-runtime-pkgsite
-curl -fsSI http://127.0.0.1:8083/github.com/mcp-runtime/mcp-runtime/pkg/access
+curl -fsSI http://127.0.0.1:8083/github.com/tavric-labs/mcp-runtime/pkg/access
 ```
 
 For a local image build, pass the same module-derived toolchain explicitly:
@@ -76,7 +76,7 @@ Several repository modules use short names such as `mcp-runtime` and
 `mcp-runtime-api`. Pkgsite interprets a bare first path segment as a standard
 library path. The image therefore rewrites only its **documentation copy** of
 each `go.mod` module declaration and local Go import literal to a canonical
-URL under `github.com/mcp-runtime/mcp-runtime`. This keeps links between
+URL under `github.com/tavric-labs/mcp-runtime`. This keeps links between
 rendered package symbols working. The source modules used by builds and
 releases are not changed. Service and example modules are discovered from
 their `go.mod` files, so a new module appears after the next main-branch

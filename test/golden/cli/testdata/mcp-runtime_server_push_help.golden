@@ -12,7 +12,7 @@ Examples:
 
 Flags:
   -h, --help           help for push
-      --image string   Local image to push (required)
+      --image string   Local image to push (required); use the ref printed by server build image <name>, also saved in .mcp/servers.yaml
       --name string    Override target repository/name
       --scope string   Publish scope: tenant or org
 

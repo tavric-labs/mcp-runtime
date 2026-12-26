@@ -19,6 +19,13 @@ the current public deployment. A five-node variant is covered below. The
 control plane is not highly available; a production K3s control plane needs
 its HA topology with three server nodes and separate datastore backups.
 
+**Audience:** operators building a cluster for the reference deployment.
+**Prerequisites:** the nodes, DNS and network access listed under
+[Prerequisites](#prerequisites). **Reading order:** choose a
+[front door](#choose-the-front-door), install and join k3s, configure `kubectl`,
+pin ServiceLB, run the preflight checks, then continue to
+[Install MCP Runtime](#install-mcp-runtime).
+
 This guide provisions the Runtime cluster. The reference deployment's external
 Keycloak identity provider runs separately; its VM and Docker/Caddy lifecycle
 are covered in [Public Reference Deployment](reference-deployment.md#identity-provider).
@@ -220,7 +227,7 @@ chmod 0600 "$PROD_KUBECONFIG"
 kubectl --kubeconfig "$PROD_KUBECONFIG" get nodes -o wide
 ```
 
-For macOS, the `sed -i.bak` form works with the default BSD `sed`.
+The `sed -i.bak` form works with both GNU and the default macOS BSD `sed`.
 Treat the kubeconfig as a cluster-admin credential and do not commit it.
 Keep production out of the default kubeconfig and do not export it as the
 ambient `KUBECONFIG`; pass the production file explicitly on each command.
@@ -345,9 +352,14 @@ address or a company range in server metadata.
 
 Run the platform checks:
 
+`mcp-runtime status` checks your sign-in and the platform API. `cluster
+diagnostics` has no `--kubeconfig` flag and uses the current kube context, so
+set `KUBECONFIG` for that one command only. With a source build, use
+`./bin/mcp-runtime`.
+
 ```bash
-./bin/mcp-runtime status
-./bin/mcp-runtime cluster diagnostics
+mcp-runtime status
+KUBECONFIG="$PROD_KUBECONFIG" mcp-runtime cluster diagnostics
 kubectl --kubeconfig "$PROD_KUBECONFIG" get pods -A
 kubectl --kubeconfig "$PROD_KUBECONFIG" get ingress -A
 kubectl --kubeconfig "$PROD_KUBECONFIG" get certificate -A
@@ -395,8 +407,10 @@ your enterprise issuer, or pre-created TLS secrets.
 **Reinstalling on the same public domain** (app-namespace wipe, setup rerun):
 Let's Encrypt limits duplicate certificates to five per domain set per seven days.
 Use [Reference Deployment - Step 0](reference-deployment.md#step-0-back-up-platform-runtime-state-before-any-wipe)
-or `hack/deploy/reference/reset.sh --yes` to back up platform-runtime TLS
-before delete. Review an explicit recovery snapshot, then run `restore.sh --snapshot PATH --yes` separately; setup never restores automatically.
+or the `backup.sh` helper to back up platform-runtime TLS before any delete.
+`reset.sh --yes` also requires `--confirm-cluster` and `--recovery-snapshot`.
+Review the recovery snapshot, then run `restore.sh --snapshot PATH --yes`
+separately; setup never restores automatically.
 
 Back up cert-manager `Certificate`, `Issuer` or `ClusterIssuer`, and TLS
 `Secret` objects when migrating an existing public install that already

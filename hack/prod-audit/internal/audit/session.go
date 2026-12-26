@@ -79,7 +79,7 @@ func (r *postRunner) exercise(ctx context.Context, dir string) (err error) {
 			}
 		}
 		if agent != "" {
-			if _, e := r.cli(cleanup, "agent", "deactivate", agent); e != nil {
+			if _, e := r.cli(cleanup, "agent", "deactivate", agent, "--yes"); e != nil {
 				err = errors.Join(err, fmt.Errorf("temporary agent cleanup: %w", e))
 			}
 		}

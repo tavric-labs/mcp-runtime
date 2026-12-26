@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -167,6 +168,7 @@ func newServiceStatusCmd() *cobra.Command {
 					return enc.Encode(adapterd.Status{Protocol: adapterd.ProtocolVersion, ProcessRunning: false, CheckedAt: time.Now().UTC()})
 				}
 				fmt.Fprintln(cmd.OutOrStdout(), "adapter daemon is not running")
+				fmt.Fprintln(cmd.ErrOrStderr(), daemonDownHint)
 				return nil
 			}
 			if output == "json" {
@@ -174,15 +176,56 @@ func newServiceStatusCmd() *cobra.Command {
 				enc.SetIndent("", "  ")
 				return enc.Encode(st)
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "running listen=%s ready=%t profiles=%d\n", st.ListenAddr, st.ListenerReady, len(st.Profiles))
-			for _, p := range st.Profiles {
-				fmt.Fprintf(cmd.OutOrStdout(), "%s %s auth=%s\n", p.Server, p.LocalURL, p.AuthState)
-			}
+			printServiceStatus(cmd.OutOrStdout(), cmd.ErrOrStderr(), st)
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&output, "output", "text", "Output format: text or json")
 	return cmd
+}
+
+// daemonDownHint says how to bring the daemon up when status cannot reach it.
+const daemonDownHint = "Start it with: mcp-runtime adapter service start (if it was never installed: mcp-runtime adapter service install)"
+
+// profileRecoveryHint is the next step for a profile that is not enrolled. A
+// daemon restart only remounts stored credentials; adding the profile again
+// (or Reconnect in the macOS app) re-enrolls it with the saved platform sign-in.
+const profileRecoveryHint = "Next: sign in with `mcp-runtime auth login --api-url <platform-url>`, then remove the profile and add it again (the macOS adapter app also has a Reconnect action)"
+
+// printServiceStatus keeps the stdout line format unchanged; profile IDs and
+// errors are diagnostics on stderr so scripts parsing stdout are unaffected.
+func printServiceStatus(out, errOut io.Writer, st adapterd.Status) {
+	fmt.Fprintf(out, "running listen=%s ready=%t profiles=%d\n", st.ListenAddr, st.ListenerReady, len(st.Profiles))
+	for _, p := range st.Profiles {
+		fmt.Fprintf(out, "%s %s auth=%s\n", p.Server, p.LocalURL, p.AuthState)
+		if msg := firstNonEmpty(p.LastError, p.RenewalError); msg != "" {
+			fmt.Fprintf(errOut, "  %s (profile ID %s): %s\n", p.Server, p.ID, msg)
+		}
+	}
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// printProfileAdded reports a new profile. The stdout lines are unchanged; when
+// enrollment did not complete, why and what to do next go to errOut.
+func printProfileAdded(out, errOut io.Writer, p adapterd.Profile, localURL string) {
+	fmt.Fprintf(out, "local URL: %s\n", localURL)
+	fmt.Fprintf(out, "profile ID: %s\n", p.ID)
+	fmt.Fprintf(out, "write client credentials with: mcp-runtime adapter service profile client-config %s --output FILE\n", p.ID)
+	if p.AuthState != "" && p.AuthState != adapterd.AuthEnrolled {
+		fmt.Fprintf(errOut, "auth: %s\n", p.AuthState)
+		if p.LastError != "" {
+			fmt.Fprintf(errOut, "error: %s\n", p.LastError)
+		}
+		fmt.Fprintln(errOut, profileRecoveryHint)
+	}
 }
 
 func newServiceLogsCmd() *cobra.Command {
@@ -233,7 +276,7 @@ func newServiceProfileCmd() *cobra.Command {
 			req.Server, _ = cmd.Flags().GetString("server")
 			req.Namespace, _ = cmd.Flags().GetString("namespace")
 			req.Team, _ = cmd.Flags().GetString("team")
-			req.Agent, _ = cmd.Flags().GetString("agent")
+			req.Agent, _ = cmd.Flags().GetString("agent-id")
 			req.PlatformURL, _ = cmd.Flags().GetString("platform-url")
 			req.RuntimeURL, _ = cmd.Flags().GetString("runtime-url")
 			var created struct {
@@ -245,18 +288,17 @@ func newServiceProfileCmd() *cobra.Command {
 			if err := controlJSON(http.MethodPost, "/v1/profiles", body, &created); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "local URL: %s\n", created.LocalURL)
-			fmt.Fprintf(cmd.OutOrStdout(), "profile ID: %s\n", created.Profile.ID)
-			fmt.Fprintf(cmd.OutOrStdout(), "write client credentials with: mcp-runtime adapter service profile client-config %s --output FILE\n", created.Profile.ID)
+			printProfileAdded(cmd.OutOrStdout(), cmd.ErrOrStderr(), created.Profile, created.LocalURL)
 			return nil
 		},
 	}
 	add.Flags().String("server", "", "Server name (required)")
 	add.Flags().String("namespace", "", "Namespace of the server")
 	add.Flags().String("team", "", "Team label shown in status")
-	add.Flags().String("agent", "", "Agent ID (agt_...; see mcp-runtime agent list <team-slug>)")
+	add.Flags().String("agent-id", "", "Agent ID (agt_...; see mcp-runtime agent list <team-slug>)")
 	add.Flags().String("platform-url", "", "Platform URL (default: your sign-in)")
 	add.Flags().String("runtime-url", "", "Server URL, https://<mcp-host>/<server>/mcp (required)")
+	core.AliasFlags(add.Flags(), map[string]string{"agent": "agent-id"})
 	_ = add.MarkFlagRequired("server")
 	_ = add.MarkFlagRequired("runtime-url")
 	remove := &cobra.Command{
@@ -367,11 +409,11 @@ func stateDir() (string, error) {
 func enrollProfile(ctx context.Context, p adapterd.Profile) (material adapterd.Material, err error) {
 	token, base, _, err := authfile.ResolveToken()
 	if err != nil {
-		return adapterd.Material{}, fmt.Errorf("sign-in required; run mcp-runtime auth login --api-url <platform-url>")
+		return adapterd.Material{}, fmt.Errorf("sign-in required: no saved platform credentials. Run: mcp-runtime auth login --api-url <platform-url> (%w)", err)
 	}
 	base = platformapi.NormalizeBaseURL(base)
 	if p.PlatformURL != "" && platformapi.NormalizeBaseURL(p.PlatformURL) != base {
-		return adapterd.Material{}, fmt.Errorf("sign-in required; select the profile's platform login")
+		return adapterd.Material{}, fmt.Errorf("sign-in required: this profile uses platform %s but the saved sign-in is for %s. Run: mcp-runtime auth login --api-url %s, or switch with: mcp-runtime auth use <profile>", platformapi.NormalizeBaseURL(p.PlatformURL), base, platformapi.NormalizeBaseURL(p.PlatformURL))
 	}
 	client, err := platformapi.NewCredentialClient(base, token)
 	if err != nil {
@@ -389,7 +431,7 @@ func enrollProfile(ctx context.Context, p adapterd.Profile) (material adapterd.M
 	}()
 	if p.Session != "" {
 		if !p.SessionExpires.After(time.Now()) {
-			return adapterd.Material{}, fmt.Errorf("session expired; reauthorize this profile interactively")
+			return adapterd.Material{}, fmt.Errorf("session expired: remove this profile and add it again to authorize a new session (the macOS adapter app also has a Reconnect action)")
 		}
 		renewalProfile := p
 		renewalProfile.PlatformURL = base
@@ -486,7 +528,11 @@ func controlJSON(method, path string, body []byte, dest any) error {
 		return err
 	}
 	if resp.StatusCode >= 300 {
-		return fmt.Errorf("adapter daemon: %s", payload)
+		msg := strings.TrimSpace(string(payload))
+		if resp.StatusCode == http.StatusNotFound && strings.HasPrefix(path, "/v1/profiles/") {
+			msg += "; list profile IDs with: mcp-runtime adapter service status"
+		}
+		return fmt.Errorf("adapter daemon: %s", msg)
 	}
 	if dest == nil || len(payload) == 0 {
 		return nil

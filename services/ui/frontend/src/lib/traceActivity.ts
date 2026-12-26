@@ -13,6 +13,8 @@ export type TraceActivityRow = {
   outcome: string;
   traceId: string;
   requestId: string;
+  /** Gateway policy reason code for a tool call; display-only. */
+  reason?: string;
 };
 
 export const TRACE_KIND_LABEL: Record<TraceActivityKind, string> = {
@@ -67,6 +69,7 @@ export function mergeTraceActivity(audit: AuditLogEntry[], events: GatewayEvent[
       outcome: event.decision || "unknown",
       traceId: event.trace_id || "",
       requestId: "",
+      reason: typeof payload.reason === "string" && payload.reason ? payload.reason : undefined,
     });
   });
   return rows.sort((a, b) => (Date.parse(b.time) || 0) - (Date.parse(a.time) || 0));

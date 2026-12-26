@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -233,5 +234,21 @@ func TestMaskToken(t *testing.T) {
 	}
 	if g := MaskToken("abcdefghijklmnop"); g != "****mnop" {
 		t.Fatalf("long: %q", g)
+	}
+}
+
+func TestSelectedAccountErrorsListSavedProfiles(t *testing.T) {
+	c := &Credentials{Current: "admin", Accounts: map[string]CredentialAccount{
+		"admin": {APIBaseURL: "https://p.example.com", Token: "t1"},
+		"dev":   {APIBaseURL: "https://p.example.com", Token: "t2"},
+	}}
+	_, _, err := c.SelectedAccount("missing")
+	if err == nil || !strings.Contains(err.Error(), `profile "missing" not found; saved profiles: admin, dev`) || !strings.Contains(err.Error(), "mcp-runtime auth use <profile>") {
+		t.Fatalf("missing profile error = %v", err)
+	}
+	c.Current = ""
+	_, _, err = c.SelectedAccount("")
+	if err == nil || !strings.Contains(err.Error(), "saved profiles: admin, dev") || !strings.Contains(err.Error(), "auth use <profile>") {
+		t.Fatalf("no-current error = %v", err)
 	}
 }

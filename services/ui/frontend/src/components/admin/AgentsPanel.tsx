@@ -204,6 +204,7 @@ export function AgentsPanel({ onSignIn, auth, initialTeam, initialAgent, onTeamC
     ? "No agents yet. An agent is a team-owned identity your MCP client uses. Choose Create agent identity, then grant it access to a server."
     : "No agents yet. Ask a team owner or administrator to create one.";
 
+  const createDisabledReason = teamsQuery.isPending ? "Loading teams…" : teamsQuery.error ? "Teams could not be loaded." : manageableTeams.length === 0 ? "Create a team first." : "";
   if (selectedAgent) return <AgentDetailPanel key={selectedAgent} initialView={initialView} onViewChange={onViewChange} id={selectedAgent} platformAdmin={platformAdmin} onBack={() => { setSelectedAgent(""); onAgentChange?.(""); }} />;
 
   return (
@@ -215,6 +216,7 @@ export function AgentsPanel({ onSignIn, auth, initialTeam, initialAgent, onTeamC
             aria-expanded={creating} aria-controls={creating ? "agent-create-form" : undefined}
             onClick={openCreate}>Create agent identity</Button>
         ) : undefined} />
+      {platformAdmin || manageableTeams.length > 0 ? (createDisabledReason ? <p className="section-note" data-testid="agent-create-disabled-reason">Create agent identity is unavailable: {createDisabledReason}</p> : null) : teamsQuery.isSuccess ? <p className="section-note" data-testid="agent-manage-note">Only team owners and platform administrators can create or change agents.</p> : null}
       {notice ? <p className="notice notice-success agent-creation-notice" role="status" data-testid="agent-action-notice">{notice}{createdAgent ? <> <a href={`#/agents?team=${encodeURIComponent(createdAgent.team_slug)}&agent=${encodeURIComponent(createdAgent.id)}`}>Open agent details and connection steps</a></> : null}</p> : null}
       {error ? <p className="notice notice-danger" role="alert" data-testid="agent-action-error">{error}</p> : null}
 
@@ -223,7 +225,7 @@ export function AgentsPanel({ onSignIn, auth, initialTeam, initialAgent, onTeamC
         <p className="section-note">Choose the team that owns this identity. After creation, open the agent to grant access and connect a client.</p>
         <form onSubmit={submitCreate}>
           <div className="form-grid">
-            <SelectField label="Identity team" value={createTeam} required disabled={busy} options={[{ value: "", label: "Choose a team" }, ...manageableTeams.map(team => ({ value: team.slug, label: team.name || team.slug }))]} onChange={event => setCreateTeam(event.target.value)} />
+            <SelectField label="Owning team" hint="The team that owns this agent identity. Its owners can manage the agent." value={createTeam} required disabled={busy} options={[{ value: "", label: "Choose a team" }, ...manageableTeams.map(team => ({ value: team.slug, label: `${team.name || team.slug} (${team.slug})` }))]} onChange={event => setCreateTeam(event.target.value)} />
             <TextField ref={createNameRef} label="New agent name" value={createName} required autoFocus maxLength={64} disabled={busy} data-testid="agent-create-name" hint="1–64 characters. The platform creates a permanent agent ID." onChange={event => setCreateName(event.target.value)} />
           </div>
           <div className="inline-actions">
@@ -254,7 +256,7 @@ export function AgentsPanel({ onSignIn, auth, initialTeam, initialAgent, onTeamC
       </section>
 
       <section className="section" aria-label="Agents">
-        {teamsQuery.isPending ? <LoadingState label="Loading teams…" testId="agents-teams-loading" /> : teamsQuery.error ? <ErrorState title="Teams could not be loaded." detail="Retry the request before viewing agents." onRetry={() => void teamsQuery.refetch()} testId="agents-teams-error" /> : !teamSlug ? <EmptyState title="No teams are available." testId="agents-no-team" /> : (
+        {teamsQuery.isPending ? <LoadingState label="Loading teams…" testId="agents-teams-loading" /> : teamsQuery.error ? <ErrorState title="Teams could not be loaded." detail={readableError(teamsQuery.error, "Retry the request before viewing agents.")} onRetry={() => void teamsQuery.refetch()} testId="agents-teams-error" /> : !teamSlug ? <EmptyState title="No teams are available." detail={platformAdmin ? <>Agents belong to teams. Create a team under Administration &gt; <a href="#/admin/teams">Teams</a>, then create an agent for it.</> : "Agents belong to teams. Ask a team owner or platform administrator to add you to a team."} testId="agents-no-team" /> : (
           <AsyncSection query={teamSlug === "*" ? allAgentsQuery : agentsQuery} loadingLabel="Loading agents…" errorTitle="Agents could not be loaded." onRetry={() => void (teamSlug === "*" ? allAgentsQuery.refetch() : agentsQuery.refetch())} onSignIn={onSignIn} testId="agents">
             <DataTable columns={columns} rows={agents} rowKey={(agent) => agent.id} caption="Team agents with their agent ID, status and actions." regionLabel="Team agents" testId="agents-table" emptyMessage={emptyMessage} />
             {hasPrevious || hasNext ? <div className="inline-actions agents-pagination" aria-label="Agent directory pagination">

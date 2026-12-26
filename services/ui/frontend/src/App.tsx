@@ -14,8 +14,10 @@ import { adminSection } from "./components/admin/adminSections";
 import { visibleWorkspaceTabs } from "./components/WorkspaceNavigation";
 import { useHashRoute } from "./routing/useHashRoute";
 import { grafanaReturnPath } from "./routing/grafanaReturn";
-import type { WorkspaceId } from "./routing/route";
+import { nextRouteHash, signInRoute } from "./routing/nextRoute";
+import { parseRoute, type WorkspaceId } from "./routing/route";
 import { login, logout, readAuthStatus, type LoginInput } from "./api/auth";
+import { APIRequestError } from "./api/client";
 import { isAdmin, type AuthStatus } from "./api/types";
 
 type ThemeMode = "dark" | "light";
@@ -29,13 +31,21 @@ function initialTheme(): ThemeMode {
   }
 }
 
-function loginErrorMessage(err: unknown): string {
+function loginErrorMessage(err: unknown, input?: LoginInput): string {
   const raw = err instanceof Error ? err.message : "";
   if (raw.includes("api_key_not_configured")) {
     return "API key sign-in is not enabled on this installation. Use your account email and password.";
   }
+  if (err instanceof TypeError || (err instanceof APIRequestError && [502, 503, 504].includes(err.status))) {
+    return "Could not reach the platform. Check your connection and try again in a moment.";
+  }
+  if (err instanceof APIRequestError && err.status >= 500) {
+    return "The platform had a problem signing you in. Try again in a moment.";
+  }
   if (!raw || raw.includes("unauthorized") || raw.includes("401")) {
-    return "That email, password, or API key was not accepted.";
+    if (input && "apiKey" in input) return "That API key was not accepted.";
+    if (input && "idToken" in input) return "That Google sign-in was not accepted.";
+    return "That email or password was not accepted.";
   }
   if (raw.includes("too_many_requests")) {
     return "Too many sign-in attempts. Wait a moment and try again.";
@@ -93,19 +103,21 @@ export function App() {
 
   // A workspace that role gating no longer permits must not stay rendered, and
   // a shared deep link into one must not either. Both fall back to Servers.
+  // A signed-out visitor keeps the route: each workspace renders its own
+  // signed-out state with a sign-in prompt.
   useEffect(() => {
-    if (!authReady || route.workspace === "signin") {
+    if (!authReady || !auth.authenticated || route.workspace === "signin") {
       return;
     }
     const allowed = allowedTabs.some((tab) => tab.id === route.workspace);
     if (!allowed) {
       navigate({ workspace: "servers" }, { replace: true });
     }
-  }, [authReady, allowedTabs, route.workspace, navigate]);
+  }, [authReady, auth.authenticated, allowedTabs, route.workspace, navigate]);
 
   // Second line of defence behind AdminGuard.
   useEffect(() => {
-    if (authReady && route.workspace === "admin" && !isAdmin(auth)) {
+    if (authReady && auth.authenticated && route.workspace === "admin" && !isAdmin(auth)) {
       navigate({ workspace: "servers" }, { replace: true });
     }
   }, [authReady, route.workspace, auth, navigate]);
@@ -114,8 +126,15 @@ export function App() {
     setLoginError("");
     queryClient.clear();
     setAuth({ authenticated: false });
-    navigate({ workspace: "signin" });
-  }, [queryClient, navigate]);
+    navigate(signInRoute(route));
+  }, [queryClient, navigate, route]);
+
+  const returnToOrigin = useCallback(
+    (options?: { replace?: boolean }) => {
+      navigate(parseRoute(nextRouteHash(route.params.next)), options);
+    },
+    [navigate, route.params.next]
+  );
 
   const handleSubmit = useCallback(
     async (input: LoginInput) => {
@@ -133,14 +152,14 @@ export function App() {
           }
           return;
         }
-        navigate({ workspace: "servers" }, { replace: true });
+        returnToOrigin({ replace: true });
       } catch (err) {
-        setLoginError(loginErrorMessage(err));
+        setLoginError(loginErrorMessage(err, input));
       } finally {
         setAuthBusy(false);
       }
     },
-    [queryClient, navigate, grafanaReturn]
+    [queryClient, returnToOrigin, grafanaReturn]
   );
 
   const handleSignOut = useCallback(async () => {
@@ -174,8 +193,9 @@ export function App() {
     content = (
       <SignInPanel
         onSubmit={handleSubmit}
-        onCancel={() => navigate({ workspace: "servers" })}
+        onCancel={() => returnToOrigin()}
         error={loginError}
+        onModeChange={() => setLoginError("")}
         busy={authBusy}
         description={grafanaReturn ? "Sign in with a platform administrator account to open Grafana. Grafana has a separate login after this step." : undefined}
       />
