@@ -2,7 +2,6 @@ package doctor
 
 import (
 	"errors"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -13,10 +12,21 @@ import (
 
 // nodeLookups scripts `get nodes` answers and records every node-lookup call.
 type nodeLookups struct {
-	mu      sync.Mutex
-	kubelet []mockAnswer // consumed in order; the last repeats
-	names   []mockAnswer
-	calls   []string
+	mu                     sync.Mutex
+	kubelet                []mockAnswer // consumed in order; the last repeats
+	names                  []mockAnswer
+	specs                  []core.ExecSpec // every node-lookup invocation, in order
+	kubeletUsed, namesUsed int
+}
+
+// unconsumedKubelet reports how many scripted kubelet answers were never asked for.
+func (n *nodeLookups) unconsumedKubelet() int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.kubeletUsed >= len(n.kubelet) {
+		return 0
+	}
+	return len(n.kubelet) - n.kubeletUsed
 }
 
 type mockAnswer struct {
@@ -34,7 +44,6 @@ func (n *nodeLookups) executor() *core.MockExecutor {
 		}
 		return answers[used]
 	}
-	kubeletUsed, namesUsed := 0, 0
 	return &core.MockExecutor{CommandFunc: func(spec core.ExecSpec) *core.MockCommand {
 		n.mu.Lock()
 		defer n.mu.Unlock()
@@ -42,14 +51,14 @@ func (n *nodeLookups) executor() *core.MockExecutor {
 		case contains(spec.Args, "current-context"):
 			return &core.MockCommand{OutputData: []byte("production")}
 		case contains(spec.Args, "jsonpath={.items[*].status.nodeInfo.kubeletVersion}"):
-			n.calls = append(n.calls, strings.Join(spec.Args, " "))
-			a := next(n.kubelet, kubeletUsed)
-			kubeletUsed++
+			n.specs = append(n.specs, spec)
+			a := next(n.kubelet, n.kubeletUsed)
+			n.kubeletUsed++
 			return &core.MockCommand{OutputData: []byte(a.out), OutputErr: a.err}
 		case contains(spec.Args, "jsonpath={.items[*].metadata.name}"):
-			n.calls = append(n.calls, strings.Join(spec.Args, " "))
-			a := next(n.names, namesUsed)
-			namesUsed++
+			n.specs = append(n.specs, spec)
+			a := next(n.names, n.namesUsed)
+			n.namesUsed++
 			return &core.MockCommand{OutputData: []byte(a.out), OutputErr: a.err}
 		}
 		return &core.MockCommand{}
@@ -70,11 +79,11 @@ func TestDetectDistributionRetriesATransientNodeLookupFailure(t *testing.T) {
 func TestDetectDistributionLetsNodeLookupsTakeLongerThanTwoSeconds(t *testing.T) {
 	lookups := &nodeLookups{kubelet: []mockAnswer{{out: "v1.36.4+k3s1"}}}
 	DetectDistribution(core.NewTestKubectlClient(lookups.executor()))
-	if len(lookups.calls) == 0 {
+	if len(lookups.specs) == 0 {
 		t.Fatal("no node lookup was made")
 	}
 	var timeout time.Duration
-	for _, arg := range strings.Fields(lookups.calls[0]) {
+	for _, arg := range lookups.specs[0].Args {
 		if value, ok := strings.CutPrefix(arg, "--request-timeout="); ok {
 			parsed, err := time.ParseDuration(value)
 			if err != nil {
@@ -89,28 +98,34 @@ func TestDetectDistributionLetsNodeLookupsTakeLongerThanTwoSeconds(t *testing.T)
 }
 
 func TestDetectDistributionDoesNotRetryAnAnsweredLookup(t *testing.T) {
-	lookups := &nodeLookups{kubelet: []mockAnswer{{out: "v1.34.0"}}, names: []mockAnswer{{out: "kind-control-plane"}}}
+	// The second scripted kubelet answer is a poison value: it would only be
+	// consumed if a clean first answer were retried.
+	lookups := &nodeLookups{
+		kubelet: []mockAnswer{{out: "v1.34.0"}, {err: errors.New("must not be asked")}},
+		names:   []mockAnswer{{out: "kind-control-plane"}},
+	}
 	if got := DetectDistribution(core.NewTestKubectlClient(lookups.executor())); got != DistroKind {
 		t.Fatalf("DetectDistribution() = %q, want %q", got, DistroKind)
 	}
-	kubeletCalls := 0
-	for _, call := range lookups.calls {
-		if strings.Contains(call, "kubeletVersion") {
-			kubeletCalls++
-		}
-	}
-	if kubeletCalls != 1 {
-		t.Fatalf("kubelet lookup ran %d times, want 1: a clean answer is not retried", kubeletCalls)
+	if left := lookups.unconsumedKubelet(); left != 1 {
+		t.Fatalf("%d scripted kubelet answers left unconsumed, want 1: a clean answer is not retried", left)
 	}
 }
 
 func TestDetectDistributionGivesUpQuicklyWhenTheAPIIsDown(t *testing.T) {
 	down := errors.New("connection refused")
-	lookups := &nodeLookups{kubelet: []mockAnswer{{err: down}}, names: []mockAnswer{{err: down}}}
+	// Three failures followed by a k3s answer: only unbounded retrying would
+	// ever reach the answer and misreport the distribution.
+	lookups := &nodeLookups{
+		kubelet: []mockAnswer{{err: down}, {err: down}, {err: down}, {out: "v1.36.4+k3s1"}},
+		names:   []mockAnswer{{err: down}},
+	}
 	if got := DetectDistribution(core.NewTestKubectlClient(lookups.executor())); got != DistroGeneric {
 		t.Fatalf("DetectDistribution() = %q with the API down, want %q", got, DistroGeneric)
 	}
-	if len(lookups.calls) > 4 {
-		t.Fatalf("made %d node lookups against a down API (%s), want a small bounded number", len(lookups.calls), strconv.Itoa(len(lookups.calls)))
+	// The one explicit retry bound: a down API must not be asked more than
+	// three times (each ask can block for the request timeout).
+	if left := lookups.unconsumedKubelet(); left < 1 {
+		t.Fatalf("every scripted kubelet answer was consumed (%d lookups): retries against a down API are unbounded", len(lookups.specs))
 	}
 }
