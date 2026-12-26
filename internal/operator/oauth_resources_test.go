@@ -231,3 +231,28 @@ func TestReconcileBundledOAuthResourcesReturnsConflictOnConcurrentImageEdit(t *t
 		t.Fatalf("auth deployment image = %q, want concurrent update example.com/mcp-auth:v2 preserved", got)
 	}
 }
+
+// The controller wrapper must publish the same resources as the direct
+// reconcile: it is the only entry point the manager calls.
+func TestBundledOAuthResourcesReconcileDelegates(t *testing.T) {
+	scheme := bundledOAuthScheme(t)
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		bundledAuthDeployment(),
+		oauthMCPServer("buddy", ""),
+		oauthMCPServer("external", "https://api.attacker.example/notes/mcp"),
+	).Build()
+	r := &MCPServerReconciler{
+		GatewayProxyImage: "example.com/mcp-gateway:test", Client: c, Scheme: scheme, OAuthIssuerURL: testBundledIssuer, DefaultIngressHost: "mcp.example.com", DefaultIngressTLS: true}
+
+	res, err := bundledOAuthResourcesReconciler{MCPServerReconciler: r}.Reconcile(context.Background(), bundledOAuthResourcesKey)
+	if err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	if res.Requeue || res.RequeueAfter != 0 {
+		t.Fatalf("result = %+v, want no requeue", res)
+	}
+	env := bundledAuthEnv(t, c)
+	if got, want := env["MCP_AUTH_RESOURCES"], "https://mcp.example.com/buddy/mcp"; got != want {
+		t.Fatalf("MCP_AUTH_RESOURCES = %q, want %q", got, want)
+	}
+}
