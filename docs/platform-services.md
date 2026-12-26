@@ -4,6 +4,21 @@
 
 These are the bundled services for gateway enforcement, audit, query, the governance UI, and observability. They govern **live MCP requests** only. They ship in `services/` and install by default with `mcp-runtime setup` (skip with `--without-platform-stack`).
 
+**Audience:** platform operators, security reviewers and contributors who need
+to know what each bundled service does, what it can reach, and how to observe
+it. It is a reference, not a first-run tutorial; to install, start with the
+[Getting Started](README.md) pages and [Namespaces](namespaces.md).
+
+**Prerequisites:** a cluster installed with `mcp-runtime setup`. Commands below
+assume `mcp-runtime` is on your PATH; with a source build use `./bin/mcp-runtime`.
+
+**Reading order:** [Services](#services) and
+[Kubernetes awareness and hardening](#kubernetes-awareness-and-hardening) for
+the component map, then [Event path](#event-path) and
+[Storage and observability](#storage-and-observability) for audit and telemetry
+flow, then [Service HTTP reference](#service-http-reference) and
+[Grafana access](#grafana-access) for routes and tenant observability.
+
 Install placement, Service DNS, and credential Secret names are in
 [Namespaces](namespaces.md).
 
@@ -442,15 +457,15 @@ trace's spans. Tempo is single-tenant, so the API enforces isolation itself:
 - Search results are rebuilt from the matched spans only; Tempo's trace-wide
   root service and root operation names are never copied.
 
-Servers created before this release export spans without the UID until their
-pods restart; the operator rolls them on its next reconcile after upgrade, and
-until then their traces appear empty. Runtime-api reaches Tempo on TCP 3200 under
+Servers whose pods were created before the operator stamped the UID export
+spans without it; the operator rolls them on its next reconcile after an
+update, and until then their traces appear empty. Runtime-api reaches Tempo on TCP 3200 under
 the same scoped telemetry policy (`TEMPO_API_URL` overrides the in-cluster
 address). The console does not render traces yet.
 
 ### Scoped Grafana migration
 
-Existing installs must refresh setup using this release's CLI/source and the
+Existing installs must refresh setup using the CLI built from the target release or source and the
 same host, TLS, storage, registry, and mcp-auth choices used to install them.
 For the contributor Kind cluster, the supported refresh is:
 
