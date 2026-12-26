@@ -227,3 +227,113 @@ func TestUpdateStatusSkipsDeletedServer(t *testing.T) {
 		t.Fatalf("updateStatus created %d MCPServer objects for a deleted server; want 0", len(list.Items))
 	}
 }
+
+func int32Ptr(v int32) *int32 { return &v }
+
+func readyDeployment(name string, replicas int32) *appsv1.Deployment {
+	return &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "team", Generation: 1},
+		Spec:       appsv1.DeploymentSpec{Replicas: int32Ptr(replicas)},
+		Status: appsv1.DeploymentStatus{
+			ObservedGeneration: 1,
+			Replicas:           replicas,
+			UpdatedReplicas:    replicas,
+			ReadyReplicas:      replicas,
+			AvailableReplicas:  replicas,
+		},
+	}
+}
+
+func TestCheckCanaryDeploymentReady(t *testing.T) {
+	canaryServer := newStatusTestServer()
+	canaryServer.Spec.Rollout = &mcpv1alpha1.RolloutConfig{Strategy: mcpv1alpha1.RolloutStrategyCanary}
+
+	oldReplicas := readyDeployment("demo-canary", 2)
+	oldReplicas.Status.UpdatedReplicas = 1 // one pod still runs the previous template
+	notObserved := readyDeployment("demo-canary", 1)
+	notObserved.Generation = 2
+
+	tests := []struct {
+		name   string
+		server *mcpv1alpha1.MCPServer
+		objs   []client.Object
+		want   bool
+	}{
+		{name: "rollout not canary needs no canary deployment", server: newStatusTestServer(), want: true},
+		{name: "rolling update strategy needs no canary deployment", server: func() *mcpv1alpha1.MCPServer {
+			s := newStatusTestServer()
+			s.Spec.Rollout = &mcpv1alpha1.RolloutConfig{Strategy: mcpv1alpha1.RolloutStrategyRollingUpdate}
+			return s
+		}(), want: true},
+		{name: "canary deployment missing", server: canaryServer, want: false},
+		{name: "canary deployment with old replicas", server: canaryServer, objs: []client.Object{oldReplicas}, want: false},
+		{name: "canary deployment generation not observed", server: canaryServer, objs: []client.Object{notObserved}, want: false},
+		{name: "canary deployment ready", server: canaryServer, objs: []client.Object{readyDeployment("demo-canary", 1)}, want: true},
+		{name: "stable deployment alone does not satisfy canary", server: canaryServer, objs: []client.Object{readyDeployment("demo", 1)}, want: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r, _ := statusTestReconciler(t, tc.objs...)
+			got, err := r.checkCanaryDeploymentReady(context.Background(), tc.server)
+			if err != nil {
+				t.Fatalf("checkCanaryDeploymentReady error: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("checkCanaryDeploymentReady = %v; want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCheckDeploymentReadyRequiresCurrentRevision(t *testing.T) {
+	stale := readyDeployment("demo", 1)
+	stale.Status.UpdatedReplicas = 0
+
+	tests := []struct {
+		name string
+		objs []client.Object
+		want bool
+	}{
+		{name: "missing deployment is not ready", want: false},
+		{name: "deployment with stale revision is not ready", objs: []client.Object{stale}, want: false},
+		{name: "complete deployment is ready", objs: []client.Object{readyDeployment("demo", 1)}, want: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r, _ := statusTestReconciler(t, tc.objs...)
+			got, err := r.checkDeploymentReady(context.Background(), newStatusTestServer())
+			if err != nil || got != tc.want {
+				t.Fatalf("checkDeploymentReady = %v, %v; want %v, nil", got, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestCheckPolicyConfigMapReady(t *testing.T) {
+	gatewayServer := newStatusTestServer()
+	gatewayServer.Spec.Gateway = &mcpv1alpha1.GatewayConfig{Enabled: mcpv1alpha1.BoolPtr(true), Port: 8091}
+	noGateway := newStatusTestServer()
+	noGateway.Spec.Gateway = &mcpv1alpha1.GatewayConfig{Enabled: mcpv1alpha1.BoolPtr(false)}
+	policyName := gatewayPolicyConfigMapName("demo")
+
+	tests := []struct {
+		name   string
+		server *mcpv1alpha1.MCPServer
+		objs   []client.Object
+		want   bool
+	}{
+		{name: "gateway disabled ignores a leftover policy configmap", server: noGateway, objs: []client.Object{&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: policyName, Namespace: "team"}, Data: map[string]string{gatewayPolicyFileName: "{}"}}}, want: false},
+		{name: "policy configmap missing", server: gatewayServer, want: false},
+		{name: "configmap without policy file", server: gatewayServer, objs: []client.Object{&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: policyName, Namespace: "team"}, Data: map[string]string{"other": "x"}}}, want: false},
+		{name: "configmap with policy file", server: gatewayServer, objs: []client.Object{&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: policyName, Namespace: "team"}, Data: map[string]string{gatewayPolicyFileName: "{}"}}}, want: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r, _ := statusTestReconciler(t, tc.objs...)
+			got, err := r.checkPolicyConfigMapReady(context.Background(), tc.server)
+			if err != nil || got != tc.want {
+				t.Fatalf("checkPolicyConfigMapReady = %v, %v; want %v, nil", got, err, tc.want)
+			}
+		})
+	}
+}
