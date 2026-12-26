@@ -626,18 +626,36 @@ if [[ "${E2E_CAPTURE_RESOURCES}" == "1" ]]; then
   RESOURCE_CAPTURE_PID="$!"
 fi
 
+# shellcheck source=lib/poll.sh
+source "${PROJECT_ROOT}/test/e2e/lib/poll.sh"
+
+# wait_port keeps its overall deadline (default 60s) but probes quickly.
 wait_port() {
   local port="$1"
-  local tries="${2:-60}"
-  local i
-  for i in $(seq 1 "${tries}"); do
-    if port_is_listening "${port}"; then
-      return 0
-    fi
-    sleep 1
-  done
+  local deadline="${2:-60}"
+  if poll_until "${deadline}" 0.1 0.25 port_is_listening "${port}"; then
+    return 0
+  fi
   echo "timed out waiting for localhost:${port}" >&2
   return 1
+}
+
+# wait_port_released waits (max 3s) for nothing to be listening on the port.
+# It is not fatal: callers go on to bind the port and fail loudly there.
+port_has_no_listener() {
+  local port="$1"
+  if ! command -v lsof >/dev/null 2>&1; then
+    return 0
+  fi
+  [[ -z "$(lsof -ti "tcp:${port}" -sTCP:LISTEN 2>/dev/null || true)" ]]
+}
+
+wait_port_released() {
+  local port="$1"
+  if ! poll_until 3 0.1 0.25 port_has_no_listener "${port}"; then
+    echo "[port-forward] localhost:${port} still has a listener after 3s" >&2
+  fi
+  return 0
 }
 
 wait_ports_parallel() {
@@ -677,10 +695,10 @@ wait_managed_port() {
   local log_file="$3"
   local label="$4"
   local tries="${5:-60}"
-  local i
   local stable_listen_checks=0
+  local deadline=$((SECONDS + tries))
 
-  for i in $(seq 1 "${tries}"); do
+  while (( SECONDS < deadline )); do
     if ! kill -0 "${pid}" >/dev/null 2>&1; then
       echo "[error] ${label} exited before localhost:${port} became available" >&2
       if [[ -s "${log_file}" ]]; then
@@ -694,14 +712,17 @@ wait_managed_port() {
       # its selected pod is terminating. Require a brief stable window so
       # port_forward_bg can retry that transient failure instead of returning
       # a dead listener to the caller.
+      # Poll fast until the first bind, then keep the 1s spacing of the stable
+      # window so the 3-consecutive-listen requirement is not weakened.
       stable_listen_checks=$((stable_listen_checks + 1))
       if (( stable_listen_checks >= 3 )); then
         return 0
       fi
+      sleep 1
     else
       stable_listen_checks=0
+      sleep 0.2
     fi
-    sleep 1
   done
 
   echo "timed out waiting for ${label} on localhost:${port}" >&2
@@ -712,21 +733,24 @@ wait_managed_port() {
   return 1
 }
 
+http_probe_ok() {
+  local url="$1"
+  local header="${2:-}"
+  local curl_args=(-fsS "${url}")
+  if [[ -n "${header}" ]]; then
+    curl_args=(-fsS -H "${header}" "${url}")
+  fi
+  curl "${curl_args[@]}" >/dev/null 2>&1
+}
+
+# wait_http keeps the old overall deadline (tries x 2s, default 120s).
 wait_http() {
   local url="$1"
   local header="${2:-}"
   local tries="${3:-60}"
-  local i
-  for i in $(seq 1 "${tries}"); do
-    local curl_args=(-fsS "${url}")
-    if [[ -n "${header}" ]]; then
-      curl_args=(-fsS -H "${header}" "${url}")
-    fi
-    if curl "${curl_args[@]}" >/dev/null 2>&1; then
-      return 0
-    fi
-    sleep 2
-  done
+  if poll_until $((tries * 2)) 0.25 2 http_probe_ok "${url}" "${header}"; then
+    return 0
+  fi
   echo "timed out waiting for ${url}" >&2
   return 1
 }
@@ -748,27 +772,11 @@ traefik_tls_responding() {
 }
 
 wait_for_traefik_http_response() {
-  local tries="${1:-10}"
-  local attempt
-  for attempt in $(seq 1 "${tries}"); do
-    if traefik_http_responding; then
-      return 0
-    fi
-    sleep 1
-  done
-  return 1
+  poll_until "${1:-10}" 0.1 0.5 traefik_http_responding
 }
 
 wait_for_traefik_tls_response() {
-  local tries="${1:-10}"
-  local attempt
-  for attempt in $(seq 1 "${tries}"); do
-    if traefik_tls_responding; then
-      return 0
-    fi
-    sleep 1
-  done
-  return 1
+  poll_until "${1:-10}" 0.1 0.5 traefik_tls_responding
 }
 
 assert_file_contains() {
@@ -876,7 +884,7 @@ port_forward_bg() {
     if ! grep -Eq 'lost connection to pod|connection refused|error forwarding port|timed out waiting' "${log_file}" 2>/dev/null; then
       return 1
     fi
-    sleep 2
+    wait_port_released "${local_port}"
   done
   return 1
 }
@@ -905,9 +913,18 @@ port_forward_resource_bg() {
     if ! grep -Eq 'lost connection to pod|connection refused|error forwarding port|timed out waiting' "${log_file}" 2>/dev/null; then
       return 1
     fi
-    sleep 2
+    wait_port_released "${local_port}"
   done
   return 1
+}
+
+# note_traefik_forward_recovery counts every real Traefik forward rebuild and
+# bumps the generation that header proxies are bound to, so flakiness stays
+# visible in the log and stale proxy upstreams are recycled.
+note_traefik_forward_recovery() {
+  TRAEFIK_FORWARD_RECOVERIES=$(( ${TRAEFIK_FORWARD_RECOVERIES:-0} + 1 ))
+  TRAEFIK_FORWARD_GENERATION=$(( ${TRAEFIK_FORWARD_GENERATION:-0} + 1 ))
+  echo "[recover] traefik-forward n=${TRAEFIK_FORWARD_RECOVERIES}" >&2
 }
 
 recover_traefik_port_forward_if_needed() {
@@ -923,6 +940,7 @@ recover_traefik_port_forward_if_needed() {
   fi
   TRAEFIK_PORT_FORWARD_PID=""
 
+  note_traefik_forward_recovery
   local attempt log_file
   for attempt in 1 2 3; do
     TRAEFIK_PORT_FORWARD_RESTARTS=$((TRAEFIK_PORT_FORWARD_RESTARTS + 1))
@@ -939,7 +957,7 @@ recover_traefik_port_forward_if_needed() {
     fi
     stop_listener_on_port "${TRAEFIK_PORT}"
     TRAEFIK_PORT_FORWARD_PID=""
-    sleep 2
+    wait_port_released "${TRAEFIK_PORT}"
   done
   echo "[error] Traefik port-forward on localhost:${TRAEFIK_PORT} did not return HTTP responses after 3 attempts" >&2
   return 1
@@ -963,6 +981,7 @@ recover_traefik_tls_port_forward_if_needed() {
   TRAEFIK_TLS_PORT_FORWARD_PID=""
   stop_listener_on_port "${TRAEFIK_TLS_PORT}"
 
+  note_traefik_forward_recovery
   local attempt log_file
   for attempt in 1 2 3; do
     TRAEFIK_TLS_PORT_FORWARD_RESTARTS=$((TRAEFIK_TLS_PORT_FORWARD_RESTARTS + 1))
@@ -979,7 +998,7 @@ recover_traefik_tls_port_forward_if_needed() {
     fi
     stop_listener_on_port "${TRAEFIK_TLS_PORT}"
     TRAEFIK_TLS_PORT_FORWARD_PID=""
-    sleep 2
+    wait_port_released "${TRAEFIK_TLS_PORT}"
   done
   echo "[error] Traefik TLS port-forward on localhost:${TRAEFIK_TLS_PORT} did not complete a TLS handshake after 3 attempts" >&2
   return 1
@@ -1045,10 +1064,42 @@ stop_listener_on_port() {
   fi
   # shellcheck disable=SC2086
   kill ${pids} 2>/dev/null || true
-  sleep 1
+  wait_port_released "${port}"
 }
 
+# traefik_forward_healthy reports whether a managed forward is alive, bound and
+# serving real HTTP/TLS responses.
+traefik_forward_healthy() {
+  local kind="$1"
+  local pid port
+  if [[ "${kind}" == "tls" ]]; then
+    pid="${TRAEFIK_TLS_PORT_FORWARD_PID:-}"
+    port="${TRAEFIK_TLS_PORT}"
+  else
+    pid="${TRAEFIK_PORT_FORWARD_PID:-}"
+    port="${TRAEFIK_PORT}"
+  fi
+  if [[ -z "${pid}" ]] || ! kill -0 "${pid}" >/dev/null 2>&1 || ! port_is_listening "${port}"; then
+    return 1
+  fi
+  if [[ "${kind}" == "tls" ]]; then
+    traefik_tls_responding
+  else
+    traefik_http_responding
+  fi
+}
+
+# restart_traefik_port_forward_force [--force] is idempotent: it rebuilds the
+# Traefik forwards only when one is dead, unbound or not answering, or when
+# --force is passed (after Traefik or the server really restarted).
 restart_traefik_port_forward_force() {
+  local force=0
+  [[ "${1:-}" == "--force" ]] && force=1
+  if (( force == 0 )) && traefik_forward_healthy http \
+    && { [[ -z "${TRAEFIK_TLS_PORT_FORWARD_PID:-}" ]] || traefik_forward_healthy tls; }; then
+    return 0
+  fi
+  note_traefik_forward_recovery
   if [[ -n "${TRAEFIK_PORT_FORWARD_PID:-}" ]] && kill -0 "${TRAEFIK_PORT_FORWARD_PID}" 2>/dev/null; then
     kill "${TRAEFIK_PORT_FORWARD_PID}" 2>/dev/null || true
     wait "${TRAEFIK_PORT_FORWARD_PID}" 2>/dev/null || true
@@ -1069,8 +1120,22 @@ restart_traefik_port_forward_force() {
   fi
 }
 
+# mcp_header_proxy_serving reports whether a header proxy answers with a real
+# HTTP response through to Traefik (a proxy-generated 502/503/504 means the
+# upstream is stale).
+mcp_header_proxy_serving() {
+  local status
+  status="$(curl -sS --connect-timeout 2 --max-time 3 -o /dev/null -w '%{http_code}' \
+    "http://127.0.0.1:$1/" 2>/dev/null || true)"
+  [[ "${status}" =~ ^[1-5][0-9]{2}$ && ! "${status}" =~ ^50[234]$ ]]
+}
+
+# start_mcp_ingress_header_proxies [--force] reuses proxies that were started
+# against the current Traefik forward generation and upstream and still serve;
+# otherwise it recycles all of them.
+# shellcheck disable=SC2119,SC2120 # optional --force; current callers rely on reuse
 start_mcp_ingress_header_proxies() {
-  restart_traefik_port_forward_force
+  restart_traefik_port_forward_force "$@"
   local proxy_ports=(
     "${MCP_CURL_ANON_PORT}"
     "${MCP_CURL_IDENTITY_PORT}"
@@ -1084,6 +1149,22 @@ start_mcp_ingress_header_proxies() {
     upstream_origin="https://127.0.0.1:${TRAEFIK_TLS_PORT}"
     insecure_args=(--insecure-upstream)
   fi
+  local proxy_key="${upstream_origin}|${TRAEFIK_FORWARD_GENERATION:-0}"
+  local reuse=0
+  if [[ "${MCP_HEADER_PROXY_KEY:-}" == "${proxy_key}" ]]; then
+    reuse=1
+    for port in "${proxy_ports[@]}"; do
+      if ! mcp_header_proxy_serving "${port}"; then
+        reuse=0
+        break
+      fi
+    done
+  fi
+  if (( reuse == 1 )); then
+    echo "[proxy] reusing local ingress proxies for curl MCP checks (${upstream_origin})"
+    return 0
+  fi
+  MCP_HEADER_PROXY_KEY=""
   for port in "${proxy_ports[@]}"; do
     stop_listener_on_port "${port}"
   done
@@ -1113,6 +1194,7 @@ start_mcp_ingress_header_proxies() {
     --host-header "${SERVER_HOST}" \
     ${insecure_args[@]+"${insecure_args[@]}"} \
     --header "Mcp-Protocol-Version=${MCP_PROTOCOL_VERSION}"
+  MCP_HEADER_PROXY_KEY="${proxy_key}"
 }
 
 ensure_ui_port_forward() {
@@ -1230,7 +1312,8 @@ PY
 
 recover_ingress_mcp_path() {
   log_line ingress "recovering Traefik ingress MCP path"
-  restart_traefik_port_forward_force
+  # The caller saw 404/502/503/504 through the ingress, so rebuild for real.
+  restart_traefik_port_forward_force --force
   wait_port "${TRAEFIK_PORT}"
   start_mcp_ingress_header_proxies
   refresh_mcp_proxy_urls
