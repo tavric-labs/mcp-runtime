@@ -14,7 +14,8 @@ import { adminSection } from "./components/admin/adminSections";
 import { visibleWorkspaceTabs } from "./components/WorkspaceNavigation";
 import { useHashRoute } from "./routing/useHashRoute";
 import { grafanaReturnPath } from "./routing/grafanaReturn";
-import type { WorkspaceId } from "./routing/route";
+import { nextRouteHash, signInRoute } from "./routing/nextRoute";
+import { parseRoute, type WorkspaceId } from "./routing/route";
 import { login, logout, readAuthStatus, type LoginInput } from "./api/auth";
 import { APIRequestError } from "./api/client";
 import { isAdmin, type AuthStatus } from "./api/types";
@@ -125,8 +126,15 @@ export function App() {
     setLoginError("");
     queryClient.clear();
     setAuth({ authenticated: false });
-    navigate({ workspace: "signin" });
-  }, [queryClient, navigate]);
+    navigate(signInRoute(route));
+  }, [queryClient, navigate, route]);
+
+  const returnToOrigin = useCallback(
+    (options?: { replace?: boolean }) => {
+      navigate(parseRoute(nextRouteHash(route.params.next)), options);
+    },
+    [navigate, route.params.next]
+  );
 
   const handleSubmit = useCallback(
     async (input: LoginInput) => {
@@ -144,14 +152,14 @@ export function App() {
           }
           return;
         }
-        navigate({ workspace: "servers" }, { replace: true });
+        returnToOrigin({ replace: true });
       } catch (err) {
         setLoginError(loginErrorMessage(err, input));
       } finally {
         setAuthBusy(false);
       }
     },
-    [queryClient, navigate, grafanaReturn]
+    [queryClient, returnToOrigin, grafanaReturn]
   );
 
   const handleSignOut = useCallback(async () => {
@@ -185,7 +193,7 @@ export function App() {
     content = (
       <SignInPanel
         onSubmit={handleSubmit}
-        onCancel={() => navigate({ workspace: "servers" })}
+        onCancel={() => returnToOrigin()}
         error={loginError}
         onModeChange={() => setLoginError("")}
         busy={authBusy}

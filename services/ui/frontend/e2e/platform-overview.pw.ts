@@ -126,13 +126,16 @@ for (const role of ["user", ""]) {
     const requests = await fixture(page, role, "member");
     await page.goto("/#/admin/overview");
     if (role) await expect(page.getByRole("heading", { name: "Servers", exact: true })).toBeVisible();
-    else await expect(page.getByTestId("catalog-signed-out")).toBeVisible();
+    else {
+      await expect(page.getByTestId("admin-signed-out")).toBeVisible();
+      await expect(page).toHaveURL(/#\/admin\/overview$/);
+    }
     await expect(page.locator(".platform-overview")).toHaveCount(0);
     await expect(page.getByTestId("admin-section-overview")).toHaveCount(0);
     expect(requests.filter(item => item.path.startsWith("/admin/") || item.path === "/runtime/components")).toEqual([]);
     await page.goto("/#/agents");
     if (role) await expect(page.getByRole("heading", { name: "Agents", exact: true })).toBeVisible();
-    else await expect(page.getByTestId("catalog-signed-out")).toBeVisible();
+    else await expect(page).toHaveURL(/#\/agents$/);
     await expect(page.getByRole("button", { name: "Create agent identity" })).toHaveCount(0);
   });
 }

@@ -389,4 +389,48 @@ describe("App", () => {
 
     await waitFor(() => expect(window.location.hash).toBe("#/servers"));
   });
+
+  it("returns to the originating route after signing in from a deep link", async () => {
+    const user = userEvent.setup();
+    window.location.hash = "#/keys";
+    stubRoutes({
+      "/auth/status": SIGNED_OUT,
+      "/auth/login": { status: 200, body: { authenticated: true, principal: { role: "user", subject: "me" } } },
+      ...EMPTY_CATALOG,
+    });
+
+    renderApp();
+    await openAccountSignIn(user);
+    await user.type(screen.getByTestId("login-email"), "admin@mcpruntime.org");
+    await user.type(screen.getByTestId("login-password"), "admin@123");
+    await user.click(screen.getByTestId("login-submit"));
+
+    await waitFor(() => expect(window.location.hash).toBe("#/keys"));
+  });
+
+  it("returns to the originating route, with its parameters, when sign-in is cancelled", async () => {
+    const user = userEvent.setup();
+    window.location.hash = "#/access?team=acme";
+    stubRoutes({ "/auth/status": SIGNED_OUT, ...EMPTY_CATALOG });
+
+    renderApp();
+    await openAccountSignIn(user);
+    expect(window.location.hash).toContain("#/signin?next=");
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+
+    await waitFor(() => expect(window.location.hash).toBe("#/access?team=acme"));
+  });
+
+  it("ignores a hostile next parameter and returns to Servers", async () => {
+    const user = userEvent.setup();
+    window.location.hash = "#/signin?next=https%3A%2F%2Fevil.example%2F";
+    stubRoutes({ "/auth/status": SIGNED_OUT, "/auth/login": ADMIN, ...EMPTY_CATALOG });
+
+    renderApp();
+    await user.type(await screen.findByTestId("login-email"), "admin@mcpruntime.org");
+    await user.type(screen.getByTestId("login-password"), "admin@123");
+    await user.click(screen.getByTestId("login-submit"));
+
+    await waitFor(() => expect(window.location.hash).toBe("#/servers"));
+  });
 });
