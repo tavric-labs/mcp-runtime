@@ -49,7 +49,7 @@ export function PlatformHealthPanel({ onSignIn }: PlatformHealthPanelProps) {
     setNotice("");
     try {
       await restartComponent(component);
-      setNotice(`${label} restarting. Readiness updates as the rollout progresses.`);
+      setNotice(`Restart requested for ${label}.`);
       reload();
     } catch (cause) {
       setError(readableError(cause, "The restart could not be started. Try again."));
@@ -73,10 +73,10 @@ export function PlatformHealthPanel({ onSignIn }: PlatformHealthPanelProps) {
           { label: "Components", value: loaded ? components.length : undefined, icon: "server" },
           { label: "Ready", value: loaded ? readyCount : undefined, icon: "check", tone: "success" },
           {
-            label: "Not ready",
-            value: loaded ? components.length - readyCount : undefined,
+            label: "Needs attention",
+            value: loaded ? attentionCount : undefined,
             icon: "alert",
-            tone: loaded && components.length - readyCount > 0 ? "danger" : "default",
+            tone: loaded && attentionCount > 0 ? "danger" : "default",
           },
         ]}
       />
@@ -107,7 +107,7 @@ export function PlatformHealthPanel({ onSignIn }: PlatformHealthPanelProps) {
         {components.length === 0 ? (
           <EmptyState
             icon="server"
-            title="No platform services reported yet. Use Refresh."
+            title="No platform components were reported. You can also run mcp-runtime ops status."
             testId="platform-empty"
           />
         ) : (
@@ -136,7 +136,7 @@ export function PlatformHealthPanel({ onSignIn }: PlatformHealthPanelProps) {
 
                     <div className="component-card-foot">
                       <span>
-                        {component.kind} · ready <span className="num">{component.ready || "—"}</span>
+                        {component.kind} · {component.ready ? <>ready <span className="num">{component.ready}</span></> : "ready count not reported"}
                       </span>
                       <Button
                         variant="ghost"
@@ -174,7 +174,7 @@ export function PlatformHealthPanel({ onSignIn }: PlatformHealthPanelProps) {
         <p>
           This restarts every platform component at once. Expect the console, gateway, and
           analytics to be briefly unavailable. Refreshing this page is a safe read and does not restart
-          anything.
+          anything. CLI equivalent: <code>mcp-runtime ops restart --all</code>
         </p>
         <Button
           variant="danger"
@@ -185,7 +185,7 @@ export function PlatformHealthPanel({ onSignIn }: PlatformHealthPanelProps) {
           onClick={() =>
             setConfirm({
               title: "Restart every platform component?",
-              body: `This restarts all ${components.length} components listed above at the same time. In-flight MCP calls may fail until the rollout completes.`,
+              body: `This restarts all ${components.length} components at the same time: ${components.map((item) => item.display || item.key).join(", ")}. In-flight MCP calls may fail until the rollout completes.`,
               confirmLabel: "Restart all components",
               destructive: true,
               onConfirm: () => restart("all", "All components"),

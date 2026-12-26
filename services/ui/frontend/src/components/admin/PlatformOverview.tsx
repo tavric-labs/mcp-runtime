@@ -51,6 +51,7 @@ export function PlatformOverview({ onSignIn }: { onSignIn: () => void }) {
     </section>
     <section className="section" aria-labelledby="overview-deployments-title">
       <h2 id="overview-deployments-title">Deployment issues</h2>
+      <p className="section-note">Servers reported as Error, Failed or Degraded. Select one to see its events and logs.</p>
       <AsyncSection query={servers} loadingLabel="Loading server health…" errorTitle="Server totals and deployment issues are unavailable." onRetry={() => void servers.refetch()} onSignIn={onSignIn} testId="overview-servers">
         {fleet?.failures.length ? <ul className="overview-issue-list">{fleet.failures.map(item => <li key={`${item.namespace}/${item.name}`}>
           <div><Icon name="alert" /><a href={`#/servers?namespace=${encodeURIComponent(item.namespace)}&server=${encodeURIComponent(`${item.namespace}/${item.name}`)}`}>{item.namespace}/{item.name}</a></div>
@@ -63,7 +64,7 @@ export function PlatformOverview({ onSignIn }: { onSignIn: () => void }) {
       <div className="overview-section-head"><div><h2 id="overview-audit-title">Recent activity</h2><p className="section-note">The latest eight audit entries across the platform, with who did each one.</p></div><ButtonLink size="sm" href="#/admin/operations">View audit trail</ButtonLink></div>
       <AsyncSection query={operations} loadingLabel="Loading recent activity…" errorTitle="Could not load recent activity. This does not mean there was none." onRetry={() => void operations.refetch()} onSignIn={onSignIn} testId="overview-audit">
         {operations.data?.audit_logs.length ? <ul className="overview-audit-list">{operations.data.audit_logs.slice(0, 8).map((item, index) => <li key={`${item.created_at}:${index}`}>
-          <div><strong>{item.action}</strong><span>{item.resource}</span>{item.auth_identity || item.user_id ? <span title={item.auth_identity || item.user_id}>by {actorName(item)}</span> : null}</div>
+          <div><strong>{item.action}</strong><span>{item.resource}</span><span title={item.auth_identity || item.user_id || undefined}>{actorName(item) ? `by ${actorName(item)}` : "actor not recorded"}</span></div>
           <time dateTime={item.created_at}>{formatTimestamp(item.created_at)}</time>
           <StatusBadge tone={outcomeTone(item.status)}>{item.status || "Unknown"}</StatusBadge>
         </li>)}</ul> : <p className="section-note">No activity yet. Changes made on the platform are listed here.</p>}
