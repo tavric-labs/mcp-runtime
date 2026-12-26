@@ -1812,7 +1812,7 @@ mcp-runtime catalog tool <name> [flags]
       --risk string          Informational risk level filter: low, medium, high
       --server string        Server name filter
       --side-effect string   Side effect filter: read, write, destructive
-      --team string          Team ID filter, not the slug (see team_id in -o json output)
+      --team string          Filter to a team slug (for example, acme); a team ID is also accepted
       --trust string         Required trust filter: low, medium, high
 
 # List tools across the servers you can see
@@ -1824,7 +1824,7 @@ mcp-runtime catalog tools [flags]
       --risk string          Informational risk level filter: low, medium, high
       --server string        Server name filter
       --side-effect string   Side effect filter: read, write, destructive
-      --team string          Team ID filter, not the slug (see team_id in -o json output)
+      --team string          Filter to a team slug (for example, acme); a team ID is also accepted
       --trust string         Required trust filter: low, medium, high
 ```
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 
@@ -83,7 +84,7 @@ type catalogFilters struct {
 func bindToolFilterFlags(cmd *cobra.Command, filters *catalogFilters) {
 	cmd.Flags().StringVarP(&filters.Query, "query", "q", "", "Search text")
 	cmd.Flags().StringVar(&filters.Namespace, "namespace", "", "Namespace filter")
-	cmd.Flags().StringVar(&filters.Team, "team", "", "Team ID filter, not the slug (see team_id in -o json output)")
+	cmd.Flags().StringVar(&filters.Team, "team", "", "Filter to a team slug (for example, acme); a team ID is also accepted")
 	cmd.Flags().StringVar(&filters.Server, "server", "", "Server name filter")
 	cmd.Flags().StringVar(&filters.SideEffect, "side-effect", "", "Side effect filter: read, write, destructive")
 	cmd.Flags().StringVar(&filters.Trust, "trust", "", "Required trust filter: low, medium, high")
@@ -97,7 +98,11 @@ func (m *Manager) ListTools(filters catalogFilters) error {
 	if err != nil {
 		return platformapi.AuthRequiredError(err)
 	}
-	rows, err := client.ListRuntimeTools(context.Background(), filters.queryMap())
+	query := filters.queryMap()
+	if query["team"], err = resolveTeamFilter(context.Background(), client, filters.Team); err != nil {
+		return err
+	}
+	rows, err := client.ListRuntimeTools(context.Background(), query)
 	if err != nil {
 		return err
 	}
@@ -113,6 +118,9 @@ func (m *Manager) GetTool(name string, filters catalogFilters) error {
 	client, err := platformapi.NewPlatformClient()
 	if err != nil {
 		return platformapi.AuthRequiredError(err)
+	}
+	if filtersMap["team"], err = resolveTeamFilter(context.Background(), client, filters.Team); err != nil {
+		return err
 	}
 	rows, err := client.ListRuntimeTools(context.Background(), filtersMap)
 	if err != nil {
@@ -131,6 +139,28 @@ func (m *Manager) GetTool(name string, filters catalogFilters) error {
 		return core.NewWithBase(nil, fmt.Sprintf("tool %q not found. List names with: mcp-runtime catalog tools", name))
 	}
 	return printToolRows(matched, filters.Output, filters.active())
+}
+
+// resolveTeamFilter turns the --team value into the team ID the tools API
+// filters on. The value is a team slug, as in server list and server deploy.
+// A team ID is still accepted: if no team has that slug and the value is a
+// UUID (team IDs are UUIDs), it is passed through as an ID.
+func resolveTeamFilter(ctx context.Context, client *platformapi.PlatformClient, value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "", nil
+	}
+	team, err := client.GetTeam(ctx, value)
+	if err == nil {
+		if strings.TrimSpace(team.ID) == "" {
+			return "", core.NewWithBase(nil, fmt.Sprintf("team %q has no ID; cannot filter tools", value))
+		}
+		return team.ID, nil
+	}
+	if _, parseErr := uuid.Parse(value); parseErr == nil && strings.HasPrefix(err.Error(), "API 404") {
+		return value, nil
+	}
+	return "", err
 }
 
 func (f catalogFilters) queryMap() map[string]string {
