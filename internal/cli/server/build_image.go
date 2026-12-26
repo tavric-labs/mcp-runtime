@@ -94,6 +94,7 @@ func buildImage(ctx context.Context, logger *zap.Logger, serverName, dockerfile,
 			map[string]any{"server": serverName, "image": fullImage, "dockerfile": dockerfile, "component": "build"},
 		)
 		core.Error("Failed to build image")
+		core.Info(fmt.Sprintf("Check that Docker is running and that the Dockerfile %q and build context %q exist (see --dockerfile and --context).", dockerfile, contextDir))
 		core.LogStructuredError(logger, wrappedErr, "Failed to build image")
 		return wrappedErr
 	}
@@ -240,6 +241,20 @@ func missingServerDetail(serverName, metadataDir string) string {
 	return fmt.Sprintf("%s lists %s, not %s; check the name or run `mcp-runtime server init %s`", metadataDir, strings.Join(known, ", "), serverName, serverName)
 }
 
+// missingServerInFileDetail names the servers an explicit metadata file lists
+// when it does not contain serverName.
+func missingServerInFileDetail(serverName, file string) string {
+	registry, err := blueprint.LoadFromFile(file)
+	if err != nil || len(registry.Servers) == 0 {
+		return fmt.Sprintf("%s defines no servers; run `mcp-runtime server init %s` first", file, serverName)
+	}
+	known := make([]string, 0, len(registry.Servers))
+	for _, s := range registry.Servers {
+		known = append(known, s.Name)
+	}
+	return fmt.Sprintf("%s lists %s, not %s; check the name or run `mcp-runtime server init %s`", file, strings.Join(known, ", "), serverName, serverName)
+}
+
 func updateMetadataImage(serverName, imageName, tag, metadataFile, metadataDir string) error {
 	// Find the metadata file containing this server
 	var targetFile string
@@ -281,7 +296,7 @@ func updateMetadataImage(serverName, imageName, tag, metadataFile, metadataDir s
 	registry, err := loadMetadataForRewrite(targetFile)
 	if err != nil {
 		wrappedErr := core.WrapWithBase(core.ErrLoadMetadataFailed, err, fmt.Sprintf("failed to load metadata: %v", err))
-		core.Error("Failed to load metadata")
+		core.Error(fmt.Sprintf("Failed to load metadata %s: %v", targetFile, err))
 		// Note: No logger available in this helper function
 		return wrappedErr
 	}
@@ -298,8 +313,9 @@ func updateMetadataImage(serverName, imageName, tag, metadataFile, metadataDir s
 	}
 
 	if !updated {
-		err := core.NewWithBase(core.ErrServerNotFoundInMetadata, fmt.Sprintf("server %s not found in metadata", serverName))
-		core.Error("Server not found in metadata")
+		detail := missingServerInFileDetail(serverName, targetFile)
+		err := core.NewWithBase(core.ErrServerNotFoundInMetadata, fmt.Sprintf("server %s not found in metadata: %s", serverName, detail))
+		core.Error("Server not found in metadata: " + detail)
 		// Note: No logger available in this helper function
 		return err
 	}

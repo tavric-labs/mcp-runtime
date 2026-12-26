@@ -2,6 +2,11 @@ Print the settings that connect an MCP client (Claude, Cursor or VS Code) to a
 server. Team servers live in mcp-team-<slug>, so pass --namespace for them.
 Requires mcp-runtime auth login.
 
+The claude, cursor and json clients print the same mcpServers shape; vscode
+prints the servers shape. Cursor reads ~/.cursor/mcp.json (mcpServers) and VS
+Code reads the user mcp.json (servers); Claude Code can add the entry with
+claude mcp add. Your agent also needs an access grant to call tools.
+
 In the console: Servers.
 
 Usage:
@@ -12,10 +17,10 @@ Examples:
   mcp-runtime server connect-config payments --namespace mcp-team-acme --client vscode
 
 Flags:
-      --client string      Client config: claude, cursor, vscode, or json (default "json")
+      --client string      Client config shape: claude, cursor and json print mcpServers; vscode prints servers (default "json")
   -h, --help               help for connect-config
       --namespace string   Namespace (team servers: mcp-team-<slug>; see server list) (default "mcp-servers-org")
-  -o, --output string      Output format: text, json, or yaml (default "text")
+  -o, --output string      Output encoding (not the client): text prints the same JSON as json; yaml prints YAML. Use --client to pick the client shape (default "text")
 
 Global Flags:
       --debug      Enable debug mode with structured error logging

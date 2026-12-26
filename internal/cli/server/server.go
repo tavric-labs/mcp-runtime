@@ -150,8 +150,9 @@ Requires mcp-runtime auth login. In the console: Servers.`,
 	getCmd := &cobra.Command{
 		Use:   "get <name>",
 		Short: "Show the details of one server",
-		Long: `Show the details of one server as JSON. Team servers live in mcp-team-<slug>,
-so pass --namespace for them. Requires mcp-runtime auth login.
+		Long: `Show the details of one server as JSON (YAML with --use-kube, admin only).
+Team servers live in mcp-team-<slug>, so pass --namespace for them. Requires
+mcp-runtime auth login.
 
 In the console: Servers.`,
 		Args: cobra.ExactArgs(1),
@@ -291,6 +292,7 @@ In the console: Servers.`,
 		Use:   "delete <name>",
 		Short: "Delete an MCP server",
 		Long: `Delete a server from the platform. Agents can no longer call its tools.
+Deletion is immediate and cannot be undone; publish the server again to restore it.
 Team servers live in mcp-team-<slug>, so pass --namespace for them.
 Requires mcp-runtime auth login.
 
@@ -320,7 +322,11 @@ Team servers live in mcp-team-<slug>, so pass --namespace for them.
 By default this uses the authenticated platform API and returns a bounded
 snapshot. Platform defaults are the last 1h and 100 lines (maximum 24h and 500).
 Use --use-kube for direct kubectl logs, including --follow, --previous, and
-the historical --tail default of 200.`,
+the historical --tail default of 200.
+
+Requires mcp-runtime auth login. In the console: Servers.`,
+		Example: `  mcp-runtime server logs payments --namespace mcp-team-acme
+  mcp-runtime server logs payments --since 30m --limit 200`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.handleServerLogs(serverLogsRequest{
@@ -346,7 +352,7 @@ the historical --tail default of 200.`,
 	logsCmd.Flags().StringVar(&logsNamespace, "namespace", core.DefaultServerNamespace, "Namespace (team servers: mcp-team-<slug>; see server list)")
 	logsCmd.Flags().BoolVar(&follow, "follow", false, "Follow log output (direct Kubernetes mode only)")
 	logsCmd.Flags().BoolVar(&previous, "previous", false, "Show logs from the previous container instance (direct Kubernetes mode only)")
-	logsCmd.Flags().IntVar(&tail, "tail", 200, "Kubernetes: recent log lines to show (-1 for all). Platform API: explicit positive value mapped to --limit")
+	logsCmd.Flags().IntVar(&tail, "tail", 200, "Recent log lines. Default 200 applies only with --use-kube (-1 for all); the platform API uses --limit (default 100), and a positive --tail there is treated as --limit")
 	logsCmd.Flags().StringVar(&since, "since", "", "Only return logs newer than a relative duration like 5m or 1h")
 	logsCmd.Flags().StringVar(&logsStart, "start", "", "Platform API: window start as RFC3339 with timezone")
 	logsCmd.Flags().StringVar(&logsEnd, "end", "", "Platform API: window end as RFC3339 with timezone")
@@ -358,8 +364,9 @@ the historical --tail default of 200.`,
 		Use:   "status [name]",
 		Short: "Show whether servers are ready",
 		Long: `Show whether the servers in a namespace are ready. Pass a server name to
-inspect one server. Team servers live in mcp-team-<slug>, so pass --namespace
-for them. Requires mcp-runtime auth login. With --use-kube (admin only), also
+inspect one server. It checks only the given namespace (default: the organization
+catalog); team servers live in mcp-team-<slug>, so pass --namespace for them, or
+run server list to see every server. Requires mcp-runtime auth login. With --use-kube (admin only), also
 show images and pods.
 
 In the console: Servers.`,
@@ -409,6 +416,11 @@ In the console: Servers.`,
 server. Team servers live in mcp-team-<slug>, so pass --namespace for them.
 Requires mcp-runtime auth login.
 
+The claude, cursor and json clients print the same mcpServers shape; vscode
+prints the servers shape. Cursor reads ~/.cursor/mcp.json (mcpServers) and VS
+Code reads the user mcp.json (servers); Claude Code can add the entry with
+claude mcp add. Your agent also needs an access grant to call tools.
+
 In the console: Servers.`,
 		Example: `  mcp-runtime server connect-config payments --namespace mcp-team-acme --client claude
   mcp-runtime server connect-config payments --namespace mcp-team-acme --client vscode`,
@@ -418,8 +430,8 @@ In the console: Servers.`,
 		},
 	}
 	connectCmd.Flags().StringVar(&connectNamespace, "namespace", core.DefaultServerNamespace, "Namespace (team servers: mcp-team-<slug>; see server list)")
-	connectCmd.Flags().StringVar(&connectClient, "client", "json", "Client config: claude, cursor, vscode, or json")
-	connectCmd.Flags().StringVarP(&connectOutput, "output", "o", "text", "Output format: text, json, or yaml")
+	connectCmd.Flags().StringVar(&connectClient, "client", "json", "Client config shape: claude, cursor and json print mcpServers; vscode prints servers")
+	connectCmd.Flags().StringVarP(&connectOutput, "output", "o", "text", "Output encoding (not the client): text prints the same JSON as json; yaml prints YAML. Use --client to pick the client shape")
 
 	var policyNamespace string
 	policyCmd := &cobra.Command{
@@ -466,7 +478,7 @@ Next step: server deploy.`,
 			return registrycli.RunRegistryPush(cmd.Context(), registryManager, pushImage, "", pushName, pushScope)
 		},
 	}
-	pushCmd.Flags().StringVar(&pushImage, "image", "", "Local image to push (required)")
+	pushCmd.Flags().StringVar(&pushImage, "image", "", "Local image to push (required); use the ref printed by server build image <name>, also saved in .mcp/servers.yaml")
 	pushCmd.Flags().StringVar(&pushName, "name", "", "Override target repository/name")
 	pushCmd.Flags().StringVar(&pushScope, "scope", "", "Publish scope: tenant or org")
 

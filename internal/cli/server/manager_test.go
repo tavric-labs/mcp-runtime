@@ -532,7 +532,7 @@ func TestServerManager_CreateServer(t *testing.T) {
 		mgr := newKubeTestServerManager(kubectl)
 
 		err := mgr.CreateServer("my-server", "test-ns", "", "latest")
-		if err != core.ErrImageRequired {
+		if !errors.Is(err, core.ErrImageRequired) {
 			t.Fatalf("expected core.ErrImageRequired, got %v", err)
 		}
 		if len(mock.Commands) > 0 {

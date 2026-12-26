@@ -1,4 +1,5 @@
 Delete a server from the platform. Agents can no longer call its tools.
+Deletion is immediate and cannot be undone; publish the server again to restore it.
 Team servers live in mcp-team-<slug>, so pass --namespace for them.
 Requires mcp-runtime auth login.
 

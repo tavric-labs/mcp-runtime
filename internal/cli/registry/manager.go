@@ -152,7 +152,7 @@ func RunRegistryPush(ctx context.Context, mgr *RegistryManager, image, registryU
 		ctx = context.Background()
 	}
 	if image == "" {
-		err := core.NewWithBase(core.ErrImageRequired, "image is required (use --image)")
+		err := core.NewWithBase(core.ErrImageRequired, "image is required (use --image with the image ref printed by `server build image <name>`, also saved in .mcp/servers.yaml)")
 		core.Error("Image required")
 		core.LogStructuredError(mgr.logger, err, "Image required")
 		return err
@@ -184,7 +184,7 @@ func RunAdminRegistryPush(ctx context.Context, mgr *RegistryManager, image, regi
 		return err
 	}
 	if image == "" {
-		err := core.NewWithBase(core.ErrImageRequired, "image is required (use --image)")
+		err := core.NewWithBase(core.ErrImageRequired, "image is required (use --image with the image ref printed by `server build image <name>`, also saved in .mcp/servers.yaml)")
 		core.Error("Image required")
 		core.LogStructuredError(mgr.logger, err, "Image required")
 		return err

@@ -27,8 +27,11 @@ func ValidateManifestField(field, value string) (string, error) {
 // invalid-name error message ("server name", "resource name"); nameBase
 // (may be nil) selects the base error category.
 func ValidateK8sNameAndNamespace(nameLabel string, nameBase error, name, namespace string) (string, string, error) {
+	if strings.TrimSpace(name) == "" {
+		return "", "", NewWithBase(nameBase, fmt.Sprintf("%s is required", nameLabel))
+	}
 	if !ValidK8sName.MatchString(name) {
-		return "", "", NewWithBase(nameBase, fmt.Sprintf("invalid %s %q: must be lowercase alphanumeric with optional hyphens", nameLabel, name))
+		return "", "", NewWithBase(nameBase, fmt.Sprintf("invalid %s %q: use lowercase letters, digits and hyphens, starting and ending with a letter or digit (for example my-server)", nameLabel, name))
 	}
 	var err error
 	if name, err = ValidateManifestField("name", name); err != nil {

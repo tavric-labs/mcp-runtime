@@ -168,3 +168,103 @@ func TestUntargetableImageWarning(t *testing.T) {
 		t.Fatalf("warning missing: %q", printed.String())
 	}
 }
+
+func TestNamespaceHintErrAddsTeamHintOnlyForDefaultNamespace(t *testing.T) {
+	base := errors.New("API 404: server not found")
+	got := namespaceHintErr(base, core.DefaultServerNamespace)
+	if !errors.Is(got, base) {
+		t.Fatalf("hinted error must keep the original in its chain: %v", got)
+	}
+	if !strings.Contains(got.Error(), "mcp-team-<slug>") || !strings.Contains(got.Error(), "server list") {
+		t.Fatalf("expected the team namespace hint, got %q", got)
+	}
+	if other := namespaceHintErr(base, "mcp-team-acme"); other != base {
+		t.Fatalf("non-default namespace must not be rewritten: %v", other)
+	}
+	server := errors.New("API 500: boom")
+	if other := namespaceHintErr(server, core.DefaultServerNamespace); other != server {
+		t.Fatalf("only 403/404 get the hint: %v", other)
+	}
+}
+
+func TestGetServerNotFoundInDefaultNamespaceHintsTeamNamespace(t *testing.T) {
+	mgr := usabilityPlatform(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":"server not found"}`))
+	})
+	err := mgr.GetServer("payments", core.DefaultServerNamespace)
+	if err == nil || !strings.Contains(err.Error(), "mcp-team-<slug>") {
+		t.Fatalf("expected team namespace hint, got %v", err)
+	}
+}
+
+func TestServerStatusNamedPrintsNextStepHint(t *testing.T) {
+	mgr := usabilityPlatform(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"name":"payments","namespace":"mcp-team-acme","ready":"1/1","status":"Running"}`))
+	})
+	var stdout string
+	stderr, err := captureStderr(t, func() error {
+		var runErr error
+		stdout = captureStdout(t, func() error { runErr = mgr.ServerStatus("mcp-team-acme", "payments"); return runErr })
+		return runErr
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = stdout
+	if !strings.Contains(stderr, "server logs payments --namespace mcp-team-acme") || !strings.Contains(stderr, "server metrics payments --namespace mcp-team-acme") {
+		t.Fatalf("expected logs/metrics hint with real name and namespace, got %q", stderr)
+	}
+}
+
+func TestCreateServerWithoutImageSaysHowToFixIt(t *testing.T) {
+	err := newKubeTestServerManager(core.NewTestKubectlClient(&core.MockExecutor{})).CreateServer("my-server", "ns", "", "latest")
+	if !errors.Is(err, core.ErrImageRequired) || !strings.Contains(err.Error(), "--image") || !strings.Contains(err.Error(), "--file") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestNoServersMessageExplainsTeamNamespaces(t *testing.T) {
+	msg := noServersInNamespaceMessage("mcp-servers-org")
+	for _, want := range []string{"mcp-servers-org", "mcp-team-<slug>", "server list", "--namespace"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("%q missing %q", msg, want)
+		}
+	}
+}
+
+func TestValidateCountsErrorsAndWarningsSeparately(t *testing.T) {
+	dir := t.TempDir()
+	meta := filepath.Join(dir, "servers.yaml")
+	if err := os.WriteFile(meta, []byte("version: v1\nservers:\n  - name: payments\n    image: example/payments\n    port: 8080\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := newValidateCmd()
+	cmd.SetArgs([]string{"--metadata-file", meta, "--grant-file", filepath.Join(dir, "missing.yaml")})
+	cmd.SilenceUsage = true
+	cmd.SilenceErrors = true
+	var err error
+	captureStdout(t, func() error {
+		_, _ = captureStderr(t, func() error { err = cmd.Execute(); return nil })
+		return nil
+	})
+	want := "validation found 1 error(s) and 1 warning(s) - fix the errors before deploying"
+	if err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %q", err, want)
+	}
+}
+
+func TestServerLogsAndMetricsNotFoundHintTeamNamespace(t *testing.T) {
+	mgr := usabilityPlatform(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":"forbidden"}`))
+	})
+	err := mgr.viewServerLogsAPI(serverLogsRequest{Name: "payments", Namespace: core.DefaultServerNamespace})
+	if err == nil || !strings.Contains(err.Error(), "mcp-team-<slug>") {
+		t.Fatalf("logs: expected team hint, got %v", err)
+	}
+	err = mgr.ServerMetrics("payments", core.DefaultServerNamespace, "text", false)
+	if err == nil || !strings.Contains(err.Error(), "mcp-team-<slug>") {
+		t.Fatalf("metrics: expected team hint, got %v", err)
+	}
+}

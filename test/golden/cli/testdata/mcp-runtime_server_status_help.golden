@@ -1,6 +1,7 @@
 Show whether the servers in a namespace are ready. Pass a server name to
-inspect one server. Team servers live in mcp-team-<slug>, so pass --namespace
-for them. Requires mcp-runtime auth login. With --use-kube (admin only), also
+inspect one server. It checks only the given namespace (default: the organization
+catalog); team servers live in mcp-team-<slug>, so pass --namespace for them, or
+run server list to see every server. Requires mcp-runtime auth login. With --use-kube (admin only), also
 show images and pods.
 
 In the console: Servers.

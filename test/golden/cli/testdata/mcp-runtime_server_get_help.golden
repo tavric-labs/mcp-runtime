@@ -1,5 +1,6 @@
-Show the details of one server as JSON. Team servers live in mcp-team-<slug>,
-so pass --namespace for them. Requires mcp-runtime auth login.
+Show the details of one server as JSON (YAML with --use-kube, admin only).
+Team servers live in mcp-team-<slug>, so pass --namespace for them. Requires
+mcp-runtime auth login.
 
 In the console: Servers.
 
