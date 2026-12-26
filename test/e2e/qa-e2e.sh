@@ -2299,33 +2299,31 @@ expected = {
 headers = {"x-api-key": api_key}
 url = f"{api_base}/events?{urllib.parse.urlencode({'server': server_name, 'limit': '1000'})}"
 last = {}
-last_error = None
 
-for _ in range(60):
-    try:
-        req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            last = json.loads(resp.read().decode())
-        methods = {
-            payload.get("rpc_method")
-            for payload in (
-                event.get("payload", {})
-                for event in last.get("events", [])
-                if isinstance(event.get("payload"), dict)
-            )
-            if payload.get("rpc_method")
-        }
-        if methods >= expected:
-            ok(f"{label} audit events include full MCP curl method set")
-            break
-    except Exception as exc:
-        last_error = exc
-    time.sleep(2)
-else:
+
+def audit_methods_ready():
+    global last
+    last = fetch_json(url, headers)
+    methods = {
+        payload.get("rpc_method")
+        for payload in (
+            event.get("payload", {})
+            for event in last.get("events", [])
+            if isinstance(event.get("payload"), dict)
+        )
+        if payload.get("rpc_method")
+    }
+    return methods >= expected
+
+
+try:
+    wait_for(audit_methods_ready, 120, 0.5)
+    ok(f"{label} audit events include full MCP curl method set")
+except WaitTimeout as timeout:
     if last:
         fail(f"timed out waiting for {label} audit methods: {json.dumps(last, indent=2)}")
-    if last_error is not None:
-        raise last_error
+    if timeout.last_error is not None:
+        raise timeout.last_error
     fail(f"timed out waiting for {label} audit methods")
 PY
 }
@@ -5285,30 +5283,27 @@ url = f"{api_base}/events?{params}"
 headers = {"x-api-key": api_key}
 last_doc = {}
 
-for _ in range(60):
-    req = urllib.request.Request(url, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            last_doc = json.loads(resp.read().decode())
-    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError):
-        time.sleep(2)
-        continue
-    events = last_doc.get("events", [])
-    if events:
-        payload = events[0].get("payload", {})
-        check(
-            payload.get("human_id") == human_id
-            and payload.get("agent_id") == agent_id
-            and payload.get("session_id") == session_id
-            and payload.get("tool_name") == "add"
-            and payload.get("decision") == "allow",
-            "oauth bearer token identity appeared in allow audit event",
-            f"unexpected oauth allow audit payload: {payload}",
-        )
-        break
-    time.sleep(2)
-else:
+
+def oauth_allow_events():
+    global last_doc
+    last_doc = fetch_json(url, headers)
+    return last_doc.get("events", [])
+
+
+try:
+    events = wait_for(oauth_allow_events, 120, 0.5)
+except WaitTimeout:
     fail(f"timed out waiting for oauth allow audit event: {json.dumps(last_doc, indent=2)}")
+payload = events[0].get("payload", {})
+check(
+    payload.get("human_id") == human_id
+    and payload.get("agent_id") == agent_id
+    and payload.get("session_id") == session_id
+    and payload.get("tool_name") == "add"
+    and payload.get("decision") == "allow",
+    "oauth bearer token identity appeared in allow audit event",
+    f"unexpected oauth allow audit payload: {payload}",
+)
 PY
   wait_for_http_result \
     "${MCP_OAUTH_DIRECT_URL}" \
@@ -5795,35 +5790,7 @@ expected_gateway_sources = {server_gateway_source, oauth_gateway_source}
 import os as _os; exec(open(_os.environ["E2E_HELPERS"]).read())
 
 
-def get_json(url, headers=None, retries=30, delay=2):
-    last = None
-    for _ in range(retries):
-        try:
-            req = urllib.request.Request(url, headers=headers or {})
-            return json.loads(urllib.request.urlopen(req, timeout=10).read().decode())
-        except Exception as exc:
-            last = exc
-            time.sleep(delay)
-    raise last
-
-
-def wait_for_json(url, predicate, *, headers=None, retries=60, delay=2, description="response"):
-    last = None
-    last_error = None
-    for _ in range(retries):
-        try:
-            last = get_json(url, headers=headers, retries=1, delay=delay)
-            if predicate(last):
-                ok(f"waited for {description}")
-                return last
-        except Exception as exc:
-            last_error = exc
-        time.sleep(delay)
-    if last is not None:
-        fail(f"timed out waiting for {description}: {json.dumps(last, indent=2)}")
-    if last_error is not None:
-        raise last_error
-    fail(f"timed out waiting for {description}")
+# get_json, wait_for_json and wait_for come from e2e_helpers.py.
 
 def post_json(url, body, headers):
     data = json.dumps(body).encode()
@@ -5962,38 +5929,41 @@ def wait_for_tempo_trace_path(base_url, gateway_service, required_services, requ
     tag = urllib.parse.quote(f"service.name={gateway_service}")
     search_url = f"{base_url}/api/search?limit=100&start={start}&end={end}&tags={tag}"
     last_summary = {}
-    last_error = None
-    for _ in range(90):
-        try:
-            search_doc = get_json(search_url, headers=headers, retries=1, delay=2)
-            for item in search_doc.get("traces", []) or []:
-                trace_id = item.get("traceID")
-                if not trace_id:
-                    continue
-                trace_doc = get_json(
-                    f"{base_url}/api/traces/{urllib.parse.quote(trace_id)}",
-                    headers=headers,
-                    retries=1,
-                    delay=2,
-                )
-                services = trace_service_names(trace_doc)
-                spans = trace_span_names(trace_doc)
-                last_summary = {
-                    "trace_id": trace_id,
-                    "services": sorted(services),
-                    "spans": sorted(spans),
-                }
-                if required_services <= services and required_spans <= spans:
-                    ok(f"waited for {description}")
-                    return trace_id, services, spans
-        except Exception as exc:
-            last_error = exc
-        time.sleep(2)
-    if last_summary:
-        fail(f"timed out waiting for {description}: {json.dumps(last_summary, indent=2)}")
-    if last_error is not None:
-        raise last_error
-    fail(f"timed out waiting for {description}")
+
+    def find_full_path():
+        search_doc = get_json(search_url, headers=headers, retries=1, sleep_on_fail=False)
+        for item in search_doc.get("traces", []) or []:
+            trace_id = item.get("traceID")
+            if not trace_id:
+                continue
+            trace_doc = get_json(
+                f"{base_url}/api/traces/{urllib.parse.quote(trace_id)}",
+                headers=headers,
+                retries=1,
+                sleep_on_fail=False,
+            )
+            services = trace_service_names(trace_doc)
+            spans = trace_span_names(trace_doc)
+            last_summary.clear()
+            last_summary.update({
+                "trace_id": trace_id,
+                "services": sorted(services),
+                "spans": sorted(spans),
+            })
+            if required_services <= services and required_spans <= spans:
+                return trace_id, services, spans
+        return None
+
+    try:
+        found = wait_for(find_full_path, 180, 0.5)
+    except WaitTimeout as timeout:
+        if last_summary:
+            fail(f"timed out waiting for {description}: {json.dumps(last_summary, indent=2)}")
+        if timeout.last_error is not None:
+            raise timeout.last_error
+        fail(f"timed out waiting for {description}")
+    ok(f"waited for {description}")
+    return found
 
 def wait_for_prometheus_up(base_url, *, headers=None, description):
     doc = wait_for_json(
