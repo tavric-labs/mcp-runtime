@@ -7,6 +7,15 @@ Model Context Protocol (MCP) client to a server on your platform. The adapter is
 a local proxy that runs beside the client: the client connects to a local URL,
 and the adapter forwards requests to the platform over HTTPS.
 
+**Audience:** developers and agent users who connect a client to a deployed
+server (the first sections), and operators who enable adapter certificates on a
+platform (the Enterprise mTLS and SPIFFE section). **Prerequisites:** the
+`mcp-runtime` CLI on your PATH, a platform account that belongs to the server's
+team, and a published server. **Reading order:** [Connect in three
+steps](#connect-in-three-steps), then [Required grant](#required-grant); the
+later sections are reference for enrollment, the macOS service, header mode and
+platform configuration.
+
 ## Connect in three steps
 
 You need a [published server](publish-mcp-server.md) and an
@@ -14,7 +23,8 @@ You need a [published server](publish-mcp-server.md) and an
 team-owned identity that the client uses.
 
 **1. Create a grant** that lets the agent use the server. See
-[Required grant](#required-grant).
+[Required grant](#required-grant). The server's `<namespace>` is its team
+namespace, `mcp-team-<team-slug>`.
 
 **2. Sign in and start the adapter.**
 
@@ -372,7 +382,7 @@ existing app bundles: quit and move the old app aside before reinstalling.
 It does not start the app or background service, sign in, or change profiles.
 
 Unzip the companion archive, drag **MCPRuntimeAdapter.app** into
-**Applications**, then open it. With no service installed, the empty screen
+**Applications**, then open it (skip this if you used the installer above). With no service installed, the empty screen
 offers **Install and start**. The zip install does not put `mcp-runtime` on your
 PATH; sign in with
 `/Applications/MCPRuntimeAdapter.app/Contents/Helpers/mcp-runtime auth login --api-url <platform-url>`
@@ -485,6 +495,9 @@ does not accept a client certificate or `--tls-insecure-skip-verify`.
 | `MCP_RUNTIME_REQUEST_TIMEOUT` | Timeout for adapter to runtime requests. |
 | `MCP_RUNTIME_MAX_INBOUND_BYTES` | JSON-RPC request body limit; defaults to 16 MiB. |
 | `MCP_RUNTIME_LOG_LEVEL` | `info` logs runtime denials to stderr. |
+| `MCP_RUNTIME_ADAPTER_REQUESTED_TRUST` | Default session trust request: `low` (default), `medium` or `high`; capped by the grant. |
+| `MCP_RUNTIME_PROTOCOL_VERSION` | Default MCP protocol version; defaults to `2025-06-18`. The proxy forwards the client's own header. |
+| `MCP_RUNTIME_TLS_INSECURE_SKIP_VERIFY` | Skip runtime TLS verification (local Kind default certificate only). |
 
 Non-HTTPS runtime URLs, missing certificates, invalid key pairs, and
 certificate enrollment failures stop the adapter before it begins listening.
@@ -693,8 +706,8 @@ The command generates `client.key` locally and submits only a CSR. The platform
 checks that the SPIFFE URI identifies a session owned by the signed-in
 principal, then returns short-lived `client.crt` and `ca.crt` under
 `MCP_RUNTIME_CONFIG_DIR/certs` (normally `~/.mcpruntime/certs`).
-`--platform-url` takes scheme and host with no `/api` path, and defaults to the
-URL saved by `auth login` or `$MCP_PLATFORM_API_URL`. Because enrollment is
+`--platform-url` takes scheme and host with no `/api` path. It overrides the
+URL saved by `auth login`; `$MCP_PLATFORM_API_URL` supplies its default. Because enrollment is
 session-bound, the grant prerequisite above applies here too.
 
 ```bash
@@ -741,14 +754,22 @@ certificate renewal preserves the explicit request.
 Adapters authenticate with the session-bound certificate; grant and session
 policy authorize that identity. On OAuth-enabled targets they also forward the
 bearer and the gateway binds the certificate session human to the OAuth
-subject. Existing MCPServer resources using the removed `auth.mode: mtls` must
-omit `spec.auth` for cert-only routes or set `auth.mode: oauth` with
-`issuerURL` and `audience` when OAuth is required. Set platform-wide
-`MCP_TRUST_DOMAIN` and `MCP_MTLS_CLUSTER_ISSUER` to enable adapter enrollment;
-test-mode defaults the issuer to `mcp-runtime-ca`.
+subject. For a cert-only route omit `spec.auth`; set `auth.mode: oauth` with
+`issuerURL` and `audience` when OAuth is required. Enable adapter enrollment
+with `MCP_TRUST_DOMAIN` and `--mtls-cluster-issuer` (or
+`MCP_SETUP_MTLS_CLUSTER_ISSUER`) at setup; test mode defaults the issuer to
+`mcp-runtime-ca`.
 
 The gateway derives adapter governance identity from the verified SPIFFE URI
 and the operator-rendered session binding.
+
+## Server authentication badges
+
+The **Servers** page shows **OAuth** when the server reports OAuth support, and
+**Header** when it uses caller-supplied credential headers. Servers without
+reported authentication support have no authentication badge. OAuth support
+does not itself mean every connection requires an OAuth token; use the
+server's connection instructions and adapter requirements.
 
 ## Next steps
 
@@ -762,11 +783,3 @@ For identity or policy failures, use [Troubleshooting](troubleshooting.md) and
 For a server requiring OAuth, follow [MCP OAuth](mcp-oauth.md) for token and
 resource configuration. Return to [Server and Client Guides](usage-overview.md)
 for the complete publishing and access flow.
-
-### Server authentication badges
-
-The **Servers** page shows **OAuth** when the server reports OAuth support, and
-**Header** when it uses caller-supplied credential headers. Servers without
-reported authentication support have no authentication badge. OAuth support
-does not itself mean every connection requires an OAuth token; use the
-server's connection instructions and adapter requirements.
