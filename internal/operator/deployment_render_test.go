@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
 	mcpv1alpha1 "mcp-runtime/api/v1alpha1"
@@ -160,6 +161,161 @@ func TestImageHasTagOrDigest(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := imageHasTagOrDigest(tc.image); got != tc.want {
 				t.Fatalf("imageHasTagOrDigest(%q) = %v, want %v", tc.image, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestBuildImagePullSecretsSelection(t *testing.T) {
+	registry := func(mutate func(*RegistryConfig)) *RegistryConfig {
+		cfg := &RegistryConfig{URL: "reg.example.com", Username: "bot", Password: "not-a-real-password"}
+		mutate(cfg)
+		return cfg
+	}
+	tests := []struct {
+		name     string
+		specs    []string
+		registry *RegistryConfig
+		want     []string
+	}{
+		{name: "user list is honoured", specs: []string{"a", "b"}, registry: nil, want: []string{"a", "b"}},
+		{name: "user list wins over provisioned registry", specs: []string{"mine"}, registry: registry(func(*RegistryConfig) {}), want: []string{"mine"}},
+		{name: "empty names are skipped", specs: []string{"", "a", ""}, registry: nil, want: []string{"a"}},
+		{name: "all-empty user list yields none even with provisioned registry", specs: []string{"", ""}, registry: registry(func(*RegistryConfig) {}), want: nil},
+		{name: "provisioned registry uses default secret name", registry: registry(func(*RegistryConfig) {}), want: []string{"mcp-runtime-registry-pull"}},
+		{name: "provisioned registry honours custom secret name", registry: registry(func(c *RegistryConfig) { c.SecretName = "custom-pull" }), want: []string{"custom-pull"}},
+		{name: "no registry configured", registry: nil, want: nil},
+		{name: "registry without URL", registry: registry(func(c *RegistryConfig) { c.URL = "" }), want: nil},
+		{name: "registry without username", registry: registry(func(c *RegistryConfig) { c.Username = "" }), want: nil},
+		{name: "registry without password", registry: registry(func(c *RegistryConfig) { c.Password = "" }), want: nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &MCPServerReconciler{ProvisionedRegistry: tc.registry}
+			server := &mcpv1alpha1.MCPServer{Spec: mcpv1alpha1.MCPServerSpec{ImagePullSecrets: tc.specs}}
+			got := r.buildImagePullSecrets(server)
+			if len(got) != len(tc.want) {
+				t.Fatalf("buildImagePullSecrets() = %v, want names %v", got, tc.want)
+			}
+			for i, name := range tc.want {
+				if got[i].Name != name {
+					t.Errorf("secret[%d] = %q, want %q", i, got[i].Name, name)
+				}
+			}
+		})
+	}
+}
+
+func TestBuildEnvVarsMapping(t *testing.T) {
+	secretRef := func(name, key string) *mcpv1alpha1.SecretKeyRef {
+		return &mcpv1alpha1.SecretKeyRef{Name: name, Key: key}
+	}
+	tests := []struct {
+		name    string
+		plain   []mcpv1alpha1.EnvVar
+		secrets []mcpv1alpha1.SecretEnvVar
+		want    []corev1.EnvVar
+	}{
+		{name: "empty inputs", want: []corev1.EnvVar{}},
+		{
+			name:  "plain values keep order",
+			plain: []mcpv1alpha1.EnvVar{{Name: "A", Value: "1"}, {Name: "B", Value: ""}},
+			want:  []corev1.EnvVar{{Name: "A", Value: "1"}, {Name: "B", Value: ""}},
+		},
+		{
+			name:    "secret refs become secretKeyRef with no literal value",
+			secrets: []mcpv1alpha1.SecretEnvVar{{Name: "TOKEN", SecretKeyRef: secretRef("creds", "token")}},
+			want: []corev1.EnvVar{{Name: "TOKEN", ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{
+				LocalObjectReference: corev1.LocalObjectReference{Name: "creds"}, Key: "token",
+			}}}},
+		},
+		{
+			name:    "secret entry without a ref is dropped",
+			plain:   []mcpv1alpha1.EnvVar{{Name: "A", Value: "1"}},
+			secrets: []mcpv1alpha1.SecretEnvVar{{Name: "ORPHAN"}},
+			want:    []corev1.EnvVar{{Name: "A", Value: "1"}},
+		},
+		{
+			name:    "plain precede secret-backed",
+			plain:   []mcpv1alpha1.EnvVar{{Name: "A", Value: "1"}},
+			secrets: []mcpv1alpha1.SecretEnvVar{{Name: "S", SecretKeyRef: secretRef("creds", "k")}},
+			want: []corev1.EnvVar{{Name: "A", Value: "1"}, {Name: "S", ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{
+				LocalObjectReference: corev1.LocalObjectReference{Name: "creds"}, Key: "k",
+			}}}},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := (&MCPServerReconciler{}).buildEnvVars(tc.plain, tc.secrets)
+			if len(got) != len(tc.want) {
+				t.Fatalf("buildEnvVars() = %+v, want %d entries", got, len(tc.want))
+			}
+			for i, want := range tc.want {
+				if got[i].Name != want.Name || got[i].Value != want.Value {
+					t.Errorf("env[%d] = %s=%q, want %s=%q", i, got[i].Name, got[i].Value, want.Name, want.Value)
+				}
+				if (got[i].ValueFrom == nil) != (want.ValueFrom == nil) {
+					t.Fatalf("env[%d] ValueFrom = %+v, want %+v", i, got[i].ValueFrom, want.ValueFrom)
+				}
+				if want.ValueFrom == nil {
+					continue
+				}
+				gotRef, wantRef := got[i].ValueFrom.SecretKeyRef, want.ValueFrom.SecretKeyRef
+				if gotRef == nil || gotRef.Name != wantRef.Name || gotRef.Key != wantRef.Key {
+					t.Errorf("env[%d] secretKeyRef = %+v, want %+v", i, gotRef, wantRef)
+				}
+			}
+		})
+	}
+}
+
+func TestGatewayAndAnalyticsEnabled(t *testing.T) {
+	disabled := false
+	enabled := true
+	tests := []struct {
+		name          string
+		server        *mcpv1alpha1.MCPServer
+		defaultIngest string
+		wantGateway   bool
+		wantAnalytics bool
+	}{
+		{name: "nil server", server: nil, defaultIngest: "http://ingest.example", wantGateway: false, wantAnalytics: false},
+		{name: "gateway defaults on, analytics needs an ingest URL", server: &mcpv1alpha1.MCPServer{}, wantGateway: true, wantAnalytics: false},
+		{name: "operator default ingest URL turns analytics on", server: &mcpv1alpha1.MCPServer{}, defaultIngest: "http://ingest.example", wantGateway: true, wantAnalytics: true},
+		{
+			name:        "spec ingest URL turns analytics on",
+			server:      &mcpv1alpha1.MCPServer{Spec: mcpv1alpha1.MCPServerSpec{Analytics: &mcpv1alpha1.AnalyticsConfig{IngestURL: "https://spec.example/ingest"}}},
+			wantGateway: true, wantAnalytics: true,
+		},
+		{
+			name:          "analytics.disabled opts out",
+			server:        &mcpv1alpha1.MCPServer{Spec: mcpv1alpha1.MCPServerSpec{Analytics: &mcpv1alpha1.AnalyticsConfig{Disabled: true}}},
+			defaultIngest: "http://ingest.example", wantGateway: true, wantAnalytics: false,
+		},
+		{
+			name:          "gateway explicitly disabled disables analytics",
+			server:        &mcpv1alpha1.MCPServer{Spec: mcpv1alpha1.MCPServerSpec{Gateway: &mcpv1alpha1.GatewayConfig{Enabled: &disabled}}},
+			defaultIngest: "http://ingest.example", wantGateway: false, wantAnalytics: false,
+		},
+		{
+			name:          "gateway explicitly enabled",
+			server:        &mcpv1alpha1.MCPServer{Spec: mcpv1alpha1.MCPServerSpec{Gateway: &mcpv1alpha1.GatewayConfig{Enabled: &enabled}}},
+			defaultIngest: "http://ingest.example", wantGateway: true, wantAnalytics: true,
+		},
+		{
+			name:          "gateway config with unset enabled stays on",
+			server:        &mcpv1alpha1.MCPServer{Spec: mcpv1alpha1.MCPServerSpec{Gateway: &mcpv1alpha1.GatewayConfig{}}},
+			defaultIngest: "http://ingest.example", wantGateway: true, wantAnalytics: true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := gatewayEnabled(tc.server); got != tc.wantGateway {
+				t.Errorf("gatewayEnabled() = %v, want %v", got, tc.wantGateway)
+			}
+			r := &MCPServerReconciler{DefaultAnalyticsIngestURL: tc.defaultIngest}
+			if got := r.analyticsEnabled(tc.server); got != tc.wantAnalytics {
+				t.Errorf("analyticsEnabled() = %v, want %v", got, tc.wantAnalytics)
 			}
 		})
 	}
