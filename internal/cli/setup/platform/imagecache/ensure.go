@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"runtime"
 	"strings"
 
 	"mcp-runtime/internal/platformrelease"
@@ -40,6 +39,16 @@ type Options struct {
 	Progress func(string)
 	// Out receives docker command output (may be nil).
 	Out io.Writer
+	// ReadRegistries are probed in order for a cache hit. Empty means only
+	// Registry. Images are never pushed to a read registry.
+	ReadRegistries []string
+	// Scope (e.g. pr-123) redirects writes to <Registry>/pr-cache/<scope>/ and
+	// adds that scratch ref as the last read ref.
+	Scope string
+	// RequireLabel treats a pulled image without a content-hash label as a miss.
+	RequireLabel bool
+	// PushAllowed gates pushing; nil means allowed.
+	PushAllowed func() bool
 
 	// Injectable for tests.
 	ManifestExists func(ctx context.Context, image string) (bool, error)
@@ -106,22 +115,6 @@ func CacheRef(registry, component, hash, platform string) string {
 	return fmt.Sprintf("%s/%s:%s-%s", reg, component, hash, strings.TrimPrefix(platform, "linux/"))
 }
 
-// OptionsFromEnv fills Registry and Push from environment defaults.
-func OptionsFromEnv() Options {
-	platform := strings.TrimSpace(os.Getenv("MCP_IMAGE_PLATFORM"))
-	if platform == "" {
-		platform = strings.TrimSpace(os.Getenv("DOCKER_DEFAULT_PLATFORM"))
-	}
-	if platform == "" {
-		platform = "linux/" + runtime.GOARCH
-	}
-	return Options{
-		Registry: DefaultRegistry(),
-		Platform: platform,
-		Push:     PushEnabled(),
-	}
-}
-
 // EnsureLocalImage makes localImage available: on GHCR hash hit pull+retag;
 // otherwise run buildFn then optionally push the hash-tagged ref to GHCR.
 func EnsureLocalImage(ctx context.Context, repoRoot, component, localImage string, opts Options, buildFn func() error) (Result, error) {
@@ -146,11 +139,17 @@ func EnsureLocalImage(ctx context.Context, repoRoot, component, localImage strin
 	if registry == "" {
 		registry = DefaultRegistry()
 	}
-	cacheRef := CacheRef(registry, component, hash, opts.Platform)
-	if err := validateImageReference("cache image", cacheRef); err != nil {
+	writeRef := CacheRef(registry, component, hash, opts.Platform)
+	if opts.Scope != "" {
+		if err := ValidateScope(opts.Scope); err != nil {
+			return Result{}, err
+		}
+		writeRef = scratchRef(registry, opts.Scope, component, hash, opts.Platform)
+	}
+	if err := validateImageReference("cache image", writeRef); err != nil {
 		return Result{}, err
 	}
-	result := Result{Hash: hash, CacheRef: cacheRef, LocalImage: localImage}
+	result := Result{Hash: hash, CacheRef: writeRef, LocalImage: localImage}
 
 	existsFn := opts.ManifestExists
 	if existsFn == nil {
@@ -169,17 +168,64 @@ func EnsureLocalImage(ctx context.Context, repoRoot, component, localImage strin
 		pushFn = dockerPush
 	}
 
-	exists, err := existsFn(ctx, cacheRef)
-	if err != nil {
-		progress(fmt.Sprintf("[image] cache probe failed for %s (%s): %v; building", component, hash, err))
-	} else if exists {
-		progress(fmt.Sprintf("[image] cache hit %s %s", component, hash))
-		if err := pullFn(ctx, cacheRef); err != nil {
-			return Result{}, fmt.Errorf("pull cached image %s: %w", cacheRef, err)
+	// Read refs: trusted registries in order, then the scratch ref last.
+	readRegs := opts.ReadRegistries
+	if len(readRegs) == 0 {
+		readRegs = []string{registry}
+	}
+	var readRefs []string
+	seen := map[string]bool{}
+	addRead := func(ref string) {
+		if seen[ref] {
+			return
 		}
-		if err := tagFn(ctx, cacheRef, localImage); err != nil {
-			return Result{}, fmt.Errorf("tag %s -> %s: %w", cacheRef, localImage, err)
+		seen[ref] = true
+		if err := validateImageReference("cache image", ref); err != nil {
+			progress(fmt.Sprintf("[image] ignoring invalid read ref: %v", err))
+			return
 		}
+		readRefs = append(readRefs, ref)
+	}
+	for _, reg := range readRegs {
+		addRead(CacheRef(reg, component, hash, opts.Platform))
+	}
+	if opts.Scope != "" {
+		addRead(writeRef)
+	}
+
+	for _, ref := range readRefs {
+		exists, err := existsFn(ctx, ref)
+		if err != nil {
+			progress(fmt.Sprintf("[image] cache probe failed for %s (%s) at %s: %v", component, hash, ref, err))
+			continue
+		}
+		if !exists {
+			continue
+		}
+		progress(fmt.Sprintf("[image] cache hit %s %s at %s", component, hash, ref))
+		if err := pullFn(ctx, ref); err != nil {
+			progress(fmt.Sprintf("[image] cached pull failed for %s: %v; building", ref, err))
+			continue
+		}
+		if opts.InspectLabel != nil {
+			got, found, err := opts.InspectLabel(ctx, ref, ContentHashLabel)
+			switch {
+			case err != nil:
+				progress(fmt.Sprintf("[image] cached label check failed for %s: %v; building", ref, err))
+				continue
+			case found && got != hash:
+				progress(fmt.Sprintf("[image] cached %s has content hash %s, want %s; discarding", ref, got, hash))
+				continue
+			case !found && opts.RequireLabel:
+				progress(fmt.Sprintf("[image] cached %s has no %s label; discarding", ref, ContentHashLabel))
+				continue
+			}
+		}
+		if err := tagFn(ctx, ref, localImage); err != nil {
+			progress(fmt.Sprintf("[image] cached tag failed %s -> %s: %v; building", ref, localImage, err))
+			continue
+		}
+		result.CacheRef = ref
 		result.Action = ActionReuse
 		return result, nil
 	}
@@ -191,17 +237,29 @@ func EnsureLocalImage(ctx context.Context, repoRoot, component, localImage strin
 	if err := buildFn(); err != nil {
 		return Result{}, err
 	}
-	if err := tagFn(ctx, localImage, cacheRef); err != nil {
-		return Result{}, fmt.Errorf("tag %s -> %s: %w", localImage, cacheRef, err)
-	}
-	if opts.Push {
-		progress(fmt.Sprintf("[image] pushing cache %s", cacheRef))
-		if err := pushFn(ctx, cacheRef); err != nil {
-			// Push failure must not block Kind publish; warn via progress.
-			progress(fmt.Sprintf("[image] cache push failed for %s: %v (continuing)", cacheRef, err))
-		}
+	if err := tagFn(ctx, localImage, writeRef); err != nil {
+		return Result{}, fmt.Errorf("tag %s -> %s: %w", localImage, writeRef, err)
 	}
 	result.Action = ActionBuild
+	if !opts.Push {
+		return result, nil
+	}
+	if opts.PushAllowed != nil && !opts.PushAllowed() {
+		progress("[image] push skipped: not trusted ref")
+		return result, nil
+	}
+	if opts.StampLabel != nil {
+		// Stamp the cache ref (never :latest) so consumers can verify provenance.
+		if err := opts.StampLabel(ctx, writeRef, ContentHashLabel, hash); err != nil {
+			progress(fmt.Sprintf("[image] label stamp failed for %s: %v; not pushing", writeRef, err))
+			return result, nil
+		}
+	}
+	progress(fmt.Sprintf("[image] pushing cache %s", writeRef))
+	if err := pushFn(ctx, writeRef); err != nil {
+		// Push failure must not block Kind publish; warn via progress.
+		progress(fmt.Sprintf("[image] cache push failed for %s: %v (continuing)", writeRef, err))
+	}
 	return result, nil
 }
 

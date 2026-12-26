@@ -2,8 +2,11 @@ package imagecache
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -301,5 +304,309 @@ func mustWrite(t *testing.T, path, body string) {
 	}
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// fakeRegistry is an in-memory registry plus local docker store keyed by ref.
+type fakeRegistry struct {
+	remote  map[string]string // ref -> content-hash label ("" = no label)
+	local   map[string]string
+	probed  []string
+	pulled  []string
+	pushed  []string
+	stamped []string
+	pullErr map[string]error
+	tagErr  error
+	probeEr map[string]error
+}
+
+func newFakeRegistry() *fakeRegistry {
+	return &fakeRegistry{remote: map[string]string{}, local: map[string]string{}, pullErr: map[string]error{}, probeEr: map[string]error{}}
+}
+
+func (f *fakeRegistry) opts(registry string) Options {
+	return Options{
+		Registry: registry,
+		Platform: "linux/amd64",
+		Push:     true,
+		ManifestExists: func(_ context.Context, ref string) (bool, error) {
+			f.probed = append(f.probed, ref)
+			if err := f.probeEr[ref]; err != nil {
+				return false, err
+			}
+			_, ok := f.remote[ref]
+			return ok, nil
+		},
+		Pull: func(_ context.Context, ref string) error {
+			f.pulled = append(f.pulled, ref)
+			if err := f.pullErr[ref]; err != nil {
+				return err
+			}
+			f.local[ref] = f.remote[ref]
+			return nil
+		},
+		Tag: func(_ context.Context, src, dst string) error {
+			if f.tagErr != nil {
+				return f.tagErr
+			}
+			f.local[dst] = f.local[src]
+			return nil
+		},
+		PushImage: func(_ context.Context, ref string) error {
+			f.pushed = append(f.pushed, ref)
+			f.remote[ref] = f.local[ref]
+			return nil
+		},
+		InspectLabel: func(_ context.Context, ref, _ string) (string, bool, error) {
+			v := f.local[ref]
+			return v, v != "", nil
+		},
+		StampLabel: func(_ context.Context, ref, _ string, value string) error {
+			f.stamped = append(f.stamped, ref+"="+value)
+			f.local[ref] = value
+			return nil
+		},
+	}
+}
+
+func registryRoot(t *testing.T) string {
+	root := t.TempDir()
+	mustWrite(t, filepath.Join(root, "test", "e2e", "registry.Dockerfile"), "FROM registry:2.8.3\n")
+	return root
+}
+
+const (
+	trustedReg = "ghcr.io/acme/mcp-runtime"
+	localImg   = "mcp-runtime-registry:latest"
+)
+
+func ensure(t *testing.T, root string, o Options, builds *int) Result {
+	t.Helper()
+	res, err := EnsureLocalImage(context.Background(), root, "e2e-registry", localImg, o, func() error { *builds++; return nil })
+	if err != nil {
+		t.Fatalf("EnsureLocalImage: %v", err)
+	}
+	return res
+}
+
+func TestEnsureScenariosExactRefs(t *testing.T) {
+	root := registryRoot(t)
+	h, err := ContentHashForPlatform(root, "e2e-registry", "linux/amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	trusted := CacheRef(trustedReg, "e2e-registry", h, "linux/amd64")
+	scratch := trustedReg + "/pr-cache/pr-7/e2e-registry:" + h + "-amd64"
+
+	t.Run("trusted hit", func(t *testing.T) {
+		f := newFakeRegistry()
+		f.remote[trusted] = h
+		o := f.opts(trustedReg)
+		o.Scope = "pr-7"
+		var b int
+		res := ensure(t, root, o, &b)
+		if res.Action != ActionReuse || b != 0 || !reflect.DeepEqual(f.probed, []string{trusted}) ||
+			!reflect.DeepEqual(f.pulled, []string{trusted}) || len(f.pushed) != 0 {
+			t.Fatalf("res=%+v builds=%d probed=%v pulled=%v pushed=%v", res, b, f.probed, f.pulled, f.pushed)
+		}
+	})
+	t.Run("trusted miss scratch hit", func(t *testing.T) {
+		f := newFakeRegistry()
+		f.remote[scratch] = h
+		o := f.opts(trustedReg)
+		o.Scope = "pr-7"
+		var b int
+		res := ensure(t, root, o, &b)
+		if res.Action != ActionReuse || b != 0 || !reflect.DeepEqual(f.probed, []string{trusted, scratch}) ||
+			!reflect.DeepEqual(f.pulled, []string{scratch}) || len(f.pushed) != 0 {
+			t.Fatalf("res=%+v probed=%v pulled=%v pushed=%v", res, f.probed, f.pulled, f.pushed)
+		}
+	})
+	t.Run("both miss pushes scratch only", func(t *testing.T) {
+		f := newFakeRegistry()
+		o := f.opts(trustedReg)
+		o.Scope = "pr-7"
+		var b int
+		res := ensure(t, root, o, &b)
+		if res.Action != ActionBuild || b != 1 || !reflect.DeepEqual(f.probed, []string{trusted, scratch}) ||
+			len(f.pulled) != 0 || !reflect.DeepEqual(f.pushed, []string{scratch}) {
+			t.Fatalf("res=%+v probed=%v pulled=%v pushed=%v", res, f.probed, f.pulled, f.pushed)
+		}
+		if !reflect.DeepEqual(f.stamped, []string{scratch + "=" + h}) {
+			t.Fatalf("stamped=%v: must stamp the cache ref, not :latest", f.stamped)
+		}
+	})
+	t.Run("main pushes trusted", func(t *testing.T) {
+		f := newFakeRegistry()
+		o := f.opts(trustedReg)
+		var b int
+		ensure(t, root, o, &b)
+		if !reflect.DeepEqual(f.probed, []string{trusted}) || !reflect.DeepEqual(f.pushed, []string{trusted}) {
+			t.Fatalf("probed=%v pushed=%v", f.probed, f.pushed)
+		}
+	})
+	t.Run("extra read registry probed in order and never pushed to", func(t *testing.T) {
+		f := newFakeRegistry()
+		other := "ghcr.io/upstream/mcp-runtime"
+		otherRef := CacheRef(other, "e2e-registry", h, "linux/amd64")
+		f.remote[otherRef] = h
+		o := f.opts(trustedReg)
+		o.ReadRegistries = []string{trustedReg, other}
+		var b int
+		res := ensure(t, root, o, &b)
+		if res.Action != ActionReuse || !reflect.DeepEqual(f.probed, []string{trusted, otherRef}) || len(f.pushed) != 0 {
+			t.Fatalf("res=%+v probed=%v pushed=%v", res, f.probed, f.pushed)
+		}
+	})
+}
+
+func TestEnsureInvalidScopeRejected(t *testing.T) {
+	f := newFakeRegistry()
+	o := f.opts(trustedReg)
+	o.Scope = "../evil"
+	var b int
+	if _, err := EnsureLocalImage(context.Background(), registryRoot(t), "e2e-registry", localImg, o, func() error { b++; return nil }); err == nil {
+		t.Fatal("invalid scope accepted")
+	}
+	if b != 0 || len(f.probed) != 0 || len(f.pushed) != 0 {
+		t.Fatal("invalid scope reached registry or build")
+	}
+}
+
+func TestEnsurePullFailureFallsBackToBuild(t *testing.T) {
+	root := registryRoot(t)
+	f := newFakeRegistry()
+	o := f.opts(trustedReg)
+	var lines []string
+	o.Progress = func(s string) { lines = append(lines, s) }
+	o.ManifestExists = func(context.Context, string) (bool, error) { return true, nil }
+	o.Pull = func(context.Context, string) error { return errors.New("denied") }
+	var b int
+	res := ensure(t, root, o, &b)
+	if res.Action != ActionBuild || b != 1 {
+		t.Fatalf("res=%+v builds=%d", res, b)
+	}
+	if !strings.Contains(strings.Join(lines, "\n"), "cached pull failed") {
+		t.Fatalf("missing log: %v", lines)
+	}
+	// nil build function stays a hard error.
+	if _, err := EnsureLocalImage(context.Background(), root, "e2e-registry", localImg, o, nil); err == nil {
+		t.Fatal("expected error with nil buildFn")
+	}
+}
+
+func TestEnsureTagFailureAfterPullFallsBackToBuild(t *testing.T) {
+	root := registryRoot(t)
+	f := newFakeRegistry()
+	o := f.opts(trustedReg)
+	h, _ := ContentHashForPlatform(root, "e2e-registry", "linux/amd64")
+	f.remote[CacheRef(trustedReg, "e2e-registry", h, "linux/amd64")] = h
+	calls := 0
+	inner := o.Tag
+	o.Tag = func(ctx context.Context, s, d string) error {
+		calls++
+		if calls == 1 {
+			return errors.New("tag boom")
+		}
+		return inner(ctx, s, d)
+	}
+	var b int
+	res := ensure(t, root, o, &b)
+	if res.Action != ActionBuild || b != 1 {
+		t.Fatalf("res=%+v builds=%d", res, b)
+	}
+}
+
+func TestEnsureLabelVerification(t *testing.T) {
+	root := registryRoot(t)
+	h, _ := ContentHashForPlatform(root, "e2e-registry", "linux/amd64")
+	trusted := CacheRef(trustedReg, "e2e-registry", h, "linux/amd64")
+
+	t.Run("mismatch rebuilds", func(t *testing.T) {
+		f := newFakeRegistry()
+		f.remote[trusted] = "deadbeef"
+		var b int
+		res := ensure(t, root, f.opts(trustedReg), &b)
+		if res.Action != ActionBuild || b != 1 {
+			t.Fatalf("res=%+v builds=%d", res, b)
+		}
+		if f.local[localImg] == "deadbeef" {
+			t.Fatal("poisoned image was tagged as local")
+		}
+	})
+	t.Run("matching accepted", func(t *testing.T) {
+		f := newFakeRegistry()
+		f.remote[trusted] = h
+		var b int
+		if res := ensure(t, root, f.opts(trustedReg), &b); res.Action != ActionReuse {
+			t.Fatalf("res=%+v", res)
+		}
+	})
+	t.Run("absent accepted by default", func(t *testing.T) {
+		f := newFakeRegistry()
+		f.remote[trusted] = ""
+		var b int
+		if res := ensure(t, root, f.opts(trustedReg), &b); res.Action != ActionReuse {
+			t.Fatalf("res=%+v", res)
+		}
+	})
+	t.Run("absent rejected when required", func(t *testing.T) {
+		f := newFakeRegistry()
+		f.remote[trusted] = ""
+		o := f.opts(trustedReg)
+		o.RequireLabel = true
+		var b int
+		if res := ensure(t, root, o, &b); res.Action != ActionBuild || b != 1 {
+			t.Fatalf("res=%+v builds=%d", res, b)
+		}
+	})
+	t.Run("inspect error rebuilds", func(t *testing.T) {
+		f := newFakeRegistry()
+		f.remote[trusted] = h
+		o := f.opts(trustedReg)
+		o.InspectLabel = func(context.Context, string, string) (string, bool, error) { return "", false, errors.New("x") }
+		var b int
+		if res := ensure(t, root, o, &b); res.Action != ActionBuild {
+			t.Fatalf("res=%+v", res)
+		}
+	})
+}
+
+func TestEnsurePushGuard(t *testing.T) {
+	root := registryRoot(t)
+	f := newFakeRegistry()
+	o := f.opts(trustedReg)
+	o.PushAllowed = func() bool { return false }
+	var lines []string
+	o.Progress = func(s string) { lines = append(lines, s) }
+	var b int
+	res := ensure(t, root, o, &b)
+	if res.Action != ActionBuild || len(f.pushed) != 0 {
+		t.Fatalf("res=%+v pushed=%v", res, f.pushed)
+	}
+	if !strings.Contains(strings.Join(lines, "\n"), "push skipped: not trusted ref") {
+		t.Fatalf("missing log: %v", lines)
+	}
+}
+
+func TestStampFailureSkipsPush(t *testing.T) {
+	f := newFakeRegistry()
+	o := f.opts(trustedReg)
+	o.StampLabel = func(context.Context, string, string, string) error { return errors.New("stamp") }
+	var b int
+	res := ensure(t, registryRoot(t), o, &b)
+	if res.Action != ActionBuild || len(f.pushed) != 0 {
+		t.Fatalf("res=%+v pushed=%v", res, f.pushed)
+	}
+}
+
+func TestIsRegistryNotFoundAuthIsMiss(t *testing.T) {
+	for _, s := range []string{"unauthorized: 401", "denied: 403 forbidden", "manifest unknown", "404"} {
+		if !isRegistryNotFound(s) {
+			t.Errorf("%q should be a miss", s)
+		}
+	}
+	if isRegistryNotFound("connection reset by peer") {
+		t.Error("network error must not be a miss")
 	}
 }
