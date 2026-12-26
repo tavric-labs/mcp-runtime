@@ -336,7 +336,7 @@ wait_for_named_server_ready() {
   local namespace="${2:-mcp-servers-org}"
   local tries="${3:-60}"
   # Poll every 1s (was 2s) inside the unchanged tries x 2s deadline.
-  if poll_until "$((tries * 2))" 1 1 _server_core_ready "${server_name}" "${namespace}"; then
+  if POLL_LABEL=mcpserver-core-ready poll_until "$((tries * 2))" 1 -- _server_core_ready "${server_name}" "${namespace}"; then
     return 0
   fi
   echo "timed out waiting for MCPServer ${server_name} to report core readiness and phase Ready" >&2

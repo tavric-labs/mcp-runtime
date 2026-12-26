@@ -225,7 +225,7 @@ PY
     [[ "${CB_STATUS}" == 401 || "${CB_STATUS}" == 403 ]]
   }
   # Same 60s ceiling; starts at 0.5s because revocation usually lands at once.
-  poll_until 60 0.5 2 credential_broker_revoked_denied || { echo "revoked session still served: HTTP ${CB_STATUS}" >&2; return 1; }
+  POLL_BACKOFF=1 POLL_MAX_INTERVAL_S=2 POLL_LABEL=credential-broker-revoked poll_until 60 0.5 -- credential_broker_revoked_denied || { echo "revoked session still served: HTTP ${CB_STATUS}" >&2; return 1; }
   "${assert[@]}" denied --status "${CB_STATUS}" --body "${dir}/revoked.json" --headers "${dir}/revoked.headers" --secret-file "${secret_file}"
 
   log_line policy "credential broker: audit rows are metadata only; no value in CLI output or logs"

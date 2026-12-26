@@ -105,7 +105,8 @@ wait_for_adapter_certificate_initialize() {
     _adapter_cert_rc=1
     return 0
   }
-  if poll_until "${ADAPTER_CERT_POLICY_WAIT_SECONDS:-180}" 0.5 2 _adapter_cert_attempt; then
+  if POLL_BACKOFF=1 POLL_MAX_INTERVAL_S=2 POLL_LABEL=adapter-certificate-initialize \
+    poll_until "${ADAPTER_CERT_POLICY_WAIT_SECONDS:-180}" 0.5 -- _adapter_cert_attempt; then
     return "${_adapter_cert_rc}"
   fi
   # Deadline reached while still retrying: report the last observed response

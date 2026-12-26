@@ -33,64 +33,6 @@ e2e_wait_service_endpoint() {
   fi
 }
 
-# e2e_workloads_ready_from_json <expected-kafka-replicas> < `kubectl get deploy,sts,ds,job -A -o json`
-# Evaluates every platform workload once with the rollout-status predicate:
-# observedGeneration == generation and replicas == readyReplicas ==
-# updatedReplicas == spec.replicas (DaemonSet: desired == updated == ready),
-# plus the kafka-topic-init Job having succeeded. Any missing workload or
-# unparsable input is "not ready".
-e2e_workloads_ready_from_json() {
-  python3 -c '
-import json, sys
-kafka_replicas = int(sys.argv[1])
-try:
-    items = json.load(sys.stdin)["items"]
-except Exception:
-    raise SystemExit(1)
-index = {(i["kind"], i["metadata"]["namespace"], i["metadata"]["name"]): i for i in items}
-required = [
-    ("Deployment", "registry", "registry"),
-    ("Deployment", "mcp-runtime", "mcp-runtime-operator-controller-manager"),
-    ("Deployment", "traefik", "traefik"),
-    ("Deployment", "mcp-platform", "mcp-platform-api"),
-    ("Deployment", "mcp-platform", "mcp-runtime-api"),
-    ("Deployment", "mcp-observability", "mcp-analytics-api"),
-    ("Deployment", "mcp-platform", "mcp-platform-gateway"),
-    ("Deployment", "mcp-platform", "mcp-ui"),
-    ("StatefulSet", "mcp-platform", "mcp-postgres"),
-    ("Deployment", "mcp-observability", "mcp-ingest"),
-    ("Deployment", "mcp-observability", "mcp-processor"),
-    ("StatefulSet", "mcp-observability", "clickhouse"),
-    ("StatefulSet", "mcp-observability", "kafka"),
-    ("DaemonSet", "mcp-log-collector", "promtail"),
-    ("StatefulSet", "mcp-observability", "loki"),
-    ("StatefulSet", "mcp-observability", "tempo"),
-]
-def num(status, key):
-    return status.get(key, 0) or 0
-for key in required:
-    item = index.get(key)
-    if item is None:
-        raise SystemExit(1)
-    status = item.get("status", {})
-    if status.get("observedGeneration", 0) != item["metadata"].get("generation", 0):
-        raise SystemExit(1)
-    if key[0] == "DaemonSet":
-        desired = num(status, "desiredNumberScheduled")
-        if not desired == num(status, "updatedNumberScheduled") == num(status, "numberReady"):
-            raise SystemExit(1)
-        continue
-    want = item.get("spec", {}).get("replicas", 1)
-    if key[2] == "kafka" and key[0] == "StatefulSet" and want != kafka_replicas:
-        raise SystemExit(1)
-    if not want == num(status, "replicas") == num(status, "readyReplicas") == num(status, "updatedReplicas"):
-        raise SystemExit(1)
-job = index.get(("Job", "mcp-observability", "kafka-topic-init"))
-if job is None or num(job.get("status", {}), "succeeded") < 1:
-    raise SystemExit(1)
-' "$1"
-}
-
 # e2e_registry_unauth_denied <url> [attempts]
 # The unauthenticated public registry catalog must be 401/403. A 2xx is a
 # security failure and fails on the first attempt; 000/404/5xx (route or

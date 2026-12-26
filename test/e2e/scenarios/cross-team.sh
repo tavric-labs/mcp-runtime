@@ -29,7 +29,7 @@ _cross_team_attribution_attempt() {
 cross_team_wait_attribution() {
   local token="$1" deadline="$2" server="$3" session="$4" subject="$5" resource="$6" namespace="${7:-}"
   _cross_team_attr_last=""
-  if ! poll_until "${deadline}" 0.5 2 _cross_team_attribution_attempt "${token}" "${server}" "${session}" "${subject}" "${resource}" "${namespace}"; then
+  if ! POLL_BACKOFF=1 POLL_MAX_INTERVAL_S=2 POLL_LABEL=cross-team-attribution poll_until "${deadline}" 0.5 -- _cross_team_attribution_attempt "${token}" "${server}" "${session}" "${subject}" "${resource}" "${namespace}"; then
     echo "cross-team actor/authority analytics did not arrive: ${_cross_team_attr_last}" >&2
     return 1
   fi

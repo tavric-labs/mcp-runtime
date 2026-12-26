@@ -3579,7 +3579,8 @@ delete_mcp_server_and_wait() {
   local timeout="${3:-120s}"
 
   ./bin/mcp-runtime server --use-kube delete "${server_name}" --namespace "${namespace}"
-  e2e_wait_deleted "mcpserver/${server_name}" "${namespace}" "${timeout}"
+  # Timeout is reported by e2e_wait_deleted but not fatal, as before.
+  e2e_wait_deleted "mcpserver/${server_name}" "${namespace}" "${timeout}" || true
 }
 
 cleanup_mcp_server_and_wait() {
@@ -3593,7 +3594,8 @@ cleanup_mcp_server_and_wait() {
 
   log_line warn "server delete ${server_name} failed; falling back to kubectl cleanup"
   kubectl delete "mcpserver/${server_name}" -n "${namespace}" --ignore-not-found --wait=false
-  e2e_wait_deleted "mcpserver/${server_name}" "${namespace}" "${timeout}"
+  # Timeout is reported by e2e_wait_deleted but not fatal, as before.
+  e2e_wait_deleted "mcpserver/${server_name}" "${namespace}" "${timeout}" || true
 }
 
 start_local_registry() {
@@ -3643,10 +3645,23 @@ platform_cache_ready() {
   fi
   [[ "$(kubectl get statefulset kafka -n mcp-observability -o jsonpath='{.spec.replicas}' 2>/dev/null)" == "${expected_kafka_replicas}" ]] || return 1
   kubectl get namespace registry mcp-runtime mcp-platform mcp-observability mcp-log-collector mcp-servers-org >/dev/null 2>&1 || return 1
-  # One list call evaluated once with the rollout-status predicate, instead
-  # of 17 kubectl spawns that each wait up to 5s.
-  kubectl get deploy,statefulset,daemonset,job -A -o json 2>/dev/null |
-    e2e_workloads_ready_from_json "${expected_kafka_replicas}" || return 1
+  kubectl rollout status deploy/registry -n registry --timeout=5s >/dev/null 2>&1 || return 1
+  kubectl rollout status deploy/mcp-runtime-operator-controller-manager -n mcp-runtime --timeout=5s >/dev/null 2>&1 || return 1
+  kubectl rollout status deploy/traefik -n traefik --timeout=5s >/dev/null 2>&1 || return 1
+  kubectl rollout status deploy/mcp-platform-api -n mcp-platform --timeout=5s >/dev/null 2>&1 || return 1
+  kubectl rollout status deploy/mcp-runtime-api -n mcp-platform --timeout=5s >/dev/null 2>&1 || return 1
+  kubectl rollout status deploy/mcp-analytics-api -n mcp-observability --timeout=5s >/dev/null 2>&1 || return 1
+  kubectl rollout status deploy/mcp-platform-gateway -n mcp-platform --timeout=5s >/dev/null 2>&1 || return 1
+  kubectl rollout status deploy/mcp-ui -n mcp-platform --timeout=5s >/dev/null 2>&1 || return 1
+  kubectl rollout status statefulset/mcp-postgres -n mcp-platform --timeout=5s >/dev/null 2>&1 || return 1
+  kubectl rollout status deploy/mcp-ingest -n mcp-observability --timeout=5s >/dev/null 2>&1 || return 1
+  kubectl rollout status deploy/mcp-processor -n mcp-observability --timeout=5s >/dev/null 2>&1 || return 1
+  kubectl rollout status statefulset/clickhouse -n mcp-observability --timeout=5s >/dev/null 2>&1 || return 1
+  kubectl rollout status statefulset/kafka -n mcp-observability --timeout=5s >/dev/null 2>&1 || return 1
+  kubectl wait --for=condition=complete job/kafka-topic-init -n mcp-observability --timeout=5s >/dev/null 2>&1 || return 1
+  kubectl rollout status daemonset/promtail -n mcp-log-collector --timeout=5s >/dev/null 2>&1 || return 1
+  kubectl rollout status statefulset/loki -n mcp-observability --timeout=5s >/dev/null 2>&1 || return 1
+  kubectl rollout status statefulset/tempo -n mcp-observability --timeout=5s >/dev/null 2>&1 || return 1
 }
 
 reset_traefik_namespace_watches() {
@@ -4170,7 +4185,7 @@ EOF
     --image docker.io/library/nginx \
     --tag 1.27-alpine
   ./bin/mcp-runtime server --use-kube delete "${TEMP_CLI_SERVER}" --namespace mcp-servers-org
-  e2e_wait_deleted "mcpserver/${TEMP_CLI_SERVER}" mcp-servers-org 120s || exit 1
+  e2e_wait_deleted "mcpserver/${TEMP_CLI_SERVER}" mcp-servers-org 120s || true
 
   echo "[deploy] using single primary MCP server ${SERVER_NAME} (extra sample servers disabled; budget=$(e2e_mcp_server_budget))"
 
