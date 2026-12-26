@@ -265,13 +265,8 @@ if ! [[ "${E2E_IMAGE_BUILD_PARALLELISM}" =~ ^[0-9]+$ ]] || [[ "${E2E_IMAGE_BUILD
   echo "E2E_IMAGE_BUILD_PARALLELISM must be a positive integer" >&2
   exit 1
 fi
-E2E_EXAMPLE_DEPLOY_PARALLELISM="${E2E_EXAMPLE_DEPLOY_PARALLELISM:-${E2E_IMAGE_BUILD_PARALLELISM}}"
 E2E_GRANT_RULE_PARALLELISM="${E2E_GRANT_RULE_PARALLELISM:-4}"
 E2E_HTTP_FLOW_PARALLELISM="${E2E_HTTP_FLOW_PARALLELISM:-2}"
-if ! [[ "${E2E_EXAMPLE_DEPLOY_PARALLELISM}" =~ ^[0-9]+$ ]] || [[ "${E2E_EXAMPLE_DEPLOY_PARALLELISM}" -lt 1 ]]; then
-  echo "E2E_EXAMPLE_DEPLOY_PARALLELISM must be a positive integer" >&2
-  exit 1
-fi
 if ! [[ "${E2E_GRANT_RULE_PARALLELISM}" =~ ^[0-9]+$ ]] || [[ "${E2E_GRANT_RULE_PARALLELISM}" -lt 1 ]]; then
   echo "E2E_GRANT_RULE_PARALLELISM must be a positive integer" >&2
   exit 1
@@ -279,10 +274,6 @@ fi
 if ! [[ "${E2E_HTTP_FLOW_PARALLELISM}" =~ ^[0-9]+$ ]] || [[ "${E2E_HTTP_FLOW_PARALLELISM}" -lt 1 ]]; then
   echo "E2E_HTTP_FLOW_PARALLELISM must be a positive integer" >&2
   exit 1
-fi
-# Backward-compatible alias for older env files/CI that still set E2E_MCP_WAIT_PARALLELISM.
-if [[ -n "${E2E_MCP_WAIT_PARALLELISM:-}" ]]; then
-  E2E_GRANT_RULE_PARALLELISM="${E2E_MCP_WAIT_PARALLELISM}"
 fi
 if ! [[ "${E2E_MAX_MCP_SERVERS}" =~ ^[0-9]+$ ]]; then
   echo "E2E_MAX_MCP_SERVERS must be zero or a positive integer" >&2
