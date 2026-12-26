@@ -32,6 +32,7 @@ if command -v node >/dev/null; then
 else
   echo 'node not found: skipping test/e2e/*_test.cjs' >&2
 fi
+(cd test/e2e && shellcheck -x lib/poll.sh poll_test.sh)
 sh -n install.sh
 shellcheck install.sh
 while IFS= read -r -d '' script; do
