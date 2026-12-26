@@ -2806,8 +2806,8 @@ run_selected_http_flow_scenarios() {
   local run_api=0
   local run_ui=0
 
-  # Deep mode used to hand these flows to request_flow_routes.py, but nothing
-  # has run that script since #263. Pre-release runs them like any PR.
+  # These flows run the same way in deep and pre-release modes; there is no
+  # separate deep-mode route script.
   if scenario_selected "multitenancy" || scenario_selected "api-platform"; then
     run_api=1
   fi
