@@ -71,11 +71,19 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
       reload();
     } catch (cause) {
       setError(readableError(cause, "The change could not be applied. Try again."));
-      setUserConflict(key === "create-user" && cause instanceof APIRequestError && cause.status === 409);
+      setUserConflict(key === "create-user" && !userForm?.existing && cause instanceof APIRequestError && cause.status === 409);
     } finally {
       setBusyKey("");
       setConfirm(null);
     }
+  }
+
+  function clearFormError(field: string) {
+    setFormErrors((current) => {
+      if (!(field in current)) return current;
+      const { [field]: _removed, ...rest } = current;
+      return rest;
+    });
   }
 
   function submitTeam(event: FormEvent<HTMLFormElement>) {
@@ -84,8 +92,10 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
       return;
     }
     const next: Record<string, string> = {};
-    if (!SLUG_PATTERN.test(teamForm.slug.trim())) {
-      next.slug = "Use lowercase letters, digits, and hyphens.";
+    if (!teamForm.slug.trim()) {
+      next.slug = "Enter a team slug, for example acme.";
+    } else if (!SLUG_PATTERN.test(teamForm.slug.trim())) {
+      next.slug = "Use lowercase letters, digits, and hyphens, starting and ending with a letter or digit.";
     }
     if (!teamForm.name.trim()) {
       next.name = "Enter a display name.";
@@ -121,7 +131,14 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
     if (Object.keys(next).length > 0) {
       return;
     }
-    void runAction("create-user", userForm.existing ? "Existing user added to the team." : `Account created for ${userForm.email.trim()}.`, async () => {
+    const existingID = userForm.userID?.trim() || "";
+    const alreadyMember = !!userForm.existing && members.some((member) => member.user_id === existingID);
+    const successMessage = userForm.existing
+      ? alreadyMember
+        ? `Role set to ${userForm.role} for ${existingID}, who was already a member.`
+        : "Existing user added to the team."
+      : `Account created for ${userForm.email.trim()}.`;
+    void runAction("create-user", successMessage, async () => {
       if (userForm.existing) {
         await setTeamMemberRole(selectedSlug, userForm.userID?.trim() || "", userForm.role);
       } else {
@@ -232,6 +249,7 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
           cell: (member) => {
             const who = member.email || member.user_id;
             const nextRole = member.role === "owner" ? "member" : "owner";
+            const onlyOwner = member.role === "owner" && members.filter((item) => item.role === "owner").length === 1;
             return (
               <div className="cell-actions">
                 <Button
@@ -264,8 +282,8 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
                   onClick={() =>
                     setConfirm({
                       title: `Remove ${who} from ${selectedTeam?.name || selectedSlug}?`,
-                      body: `${who} loses access to the team namespace ${selectedTeam?.namespace || ""}. The account itself is not deleted.`,
-                      confirmLabel: "Remove member",
+                      body: `${onlyOwner ? "This is the team's only owner. Removing them leaves the team with no one who can manage its members. " : ""}${who} loses access to the team${selectedTeam?.namespace ? ` namespace ${selectedTeam.namespace}` : ""}. The account itself is not deleted. Its API keys and sessions stay active. A platform administrator can run mcp-runtime user deactivate ${member.user_id} --yes to close the account.`,
+                      confirmLabel: onlyOwner ? "Remove only owner" : "Remove member",
                       destructive: true,
                       onConfirm: () =>
                         runAction(`remove:${member.user_id}`, `${who} removed from the team.`, () =>
@@ -281,7 +299,7 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
           },
         },
       ]),
-    [busyKey, selectedSlug, selectedTeam]
+    [busyKey, selectedSlug, selectedTeam, members]
   );
 
   return (
@@ -335,7 +353,7 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
               announceError
               hint="Short team ID, for example acme. Lowercase letters, digits and hyphens. Used for the team namespace and in CLI commands."
               data-testid="team-slug"
-              onChange={(event) => setTeamForm({ ...teamForm, slug: event.target.value })}
+              onChange={(event) => { clearFormError("slug"); setTeamForm({ ...teamForm, slug: event.target.value }); }}
             />
             <TextField
               label="Display name"
@@ -344,7 +362,7 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
               error={formErrors.name}
               announceError
               data-testid="team-name"
-              onChange={(event) => setTeamForm({ ...teamForm, name: event.target.value })}
+              onChange={(event) => { clearFormError("name"); setTeamForm({ ...teamForm, name: event.target.value }); }}
             />
           </div>
           <p className="section-note">
@@ -415,24 +433,28 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
 
         {selectedTeam ? (
           <div className="inline-actions" style={{ marginBottom: "var(--space-3)" }}>
-            <SelectField
-              label="Team"
-              value={selectedSlug}
-              disabled={busyKey !== ""}
-              data-testid="team-select-input"
-              options={teams.map((team) => ({ value: team.slug, label: team.name || team.slug }))}
-              onChange={(event) => setSelectedSlug(event.target.value)}
-            />
+            {teams.length > 1 ? (
+              <SelectField
+                label="Team"
+                value={selectedSlug}
+                disabled={busyKey !== ""}
+                data-testid="team-select-input"
+                options={teams.map((team) => ({ value: team.slug, label: team.name || team.slug }))}
+                onChange={(event) => setSelectedSlug(event.target.value)}
+              />
+            ) : null}
             <Button
               variant="secondary"
               icon="plus"
               data-testid="team-user-toggle"
+              aria-pressed={!!userForm && !userForm.existing}
               disabled={busyKey !== ""}
               onClick={() => {
+                if (userForm && !userForm.existing) return;
                 setFormErrors({});
                 setError("");
                 setUserConflict(false);
-                setUserForm((current) => (current ? null : { email: "", password: "", role: "member" }));
+                setUserForm({ email: "", password: "", role: userForm?.role ?? "member" });
               }}
             >
               Create account in this team
@@ -440,12 +462,14 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
             <Button
               variant="secondary"
               data-testid="team-existing-user-toggle"
+              aria-pressed={!!userForm?.existing}
               disabled={busyKey !== ""}
               onClick={() => {
+                if (userForm?.existing) return;
                 setFormErrors({});
                 setError("");
                 setUserConflict(false);
-                setUserForm({ email: "", password: "", role: "member", existing: true, userID: "" });
+                setUserForm({ email: "", password: "", role: userForm?.role ?? "member", existing: true, userID: "" });
               }}
             >
               Add existing user
@@ -457,17 +481,20 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
           <form className="form-panel" onSubmit={submitUser} data-testid="team-user-form" noValidate>
             <h3 className="form-panel-title">{userForm.existing ? "Add an existing user to" : "Create an account in"} {selectedTeam.name || selectedTeam.slug}</h3>
             <p className="section-note" style={{ marginBottom: "var(--space-4)" }}>
-              {userForm.existing ? (managedTeams ? "Copy the user ID from a team's member list, or ask a platform administrator. Their password does not change." : "Copy the user ID from Operations > Users or from a team's member list. Their password does not change.") : "This creates a new platform account with the temporary password you set. For an account that already exists, choose Add existing user."}
+              {userForm.existing ? (managedTeams ? "Copy the user ID from the member list of a team you own, or ask a platform administrator for it. Their password does not change. Adding someone who is already on the team updates their role." : "Copy the user ID from Administration > Operations > Users or from a team's member list. Their password does not change. Adding someone who is already on the team updates their role.") : "This creates a new platform account with the temporary password you set. For an account that already exists, choose Add existing user."}
             </p>
-            {userForm.existing ? (
-              <p className="section-note" style={{ marginBottom: "var(--space-4)" }}>
-                Same from the CLI: <code className="wrap-anywhere">mcp-runtime team user add {selectedTeam.slug} &lt;user-id&gt; --role {userForm.role}</code>
-              </p>
-            ) : null}
+            <p className="section-note" style={{ marginBottom: "var(--space-4)" }}>
+              Same from the CLI:{" "}
+              <code className="wrap-anywhere">
+                {userForm.existing
+                  ? `mcp-runtime team user add ${selectedTeam.slug} <user-id> --role ${userForm.role}`
+                  : `mcp-runtime team user create ${selectedTeam.slug} --email <email> --role ${userForm.role}`}
+              </code>
+            </p>
             {error ? (
               <p role="alert" className="notice notice-danger" data-testid="team-user-error">{error}</p>
             ) : null}
-            {userConflict ? (
+            {userConflict && !userForm.existing ? (
               <Button
                 variant="secondary"
                 data-testid="team-user-conflict-existing"
@@ -489,8 +516,9 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
                   required
                   error={formErrors.userID}
                   announceError
+                  hint="The user ID from a member list or Administration > Operations > Users, not an email address."
                   data-testid="team-existing-user-id"
-                  onChange={(event) => setUserForm({ ...userForm, userID: event.target.value })}
+                  onChange={(event) => { clearFormError("userID"); setUserForm({ ...userForm, userID: event.target.value }); }}
                 />
               ) : (
                 <>
@@ -503,7 +531,7 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
                     announceError
                     autoComplete="off"
                     data-testid="team-user-email"
-                    onChange={(event) => setUserForm({ ...userForm, email: event.target.value })}
+                    onChange={(event) => { clearFormError("email"); setUserForm({ ...userForm, email: event.target.value }); }}
                   />
                   <TextField
                     label="Temporary password"
@@ -514,9 +542,9 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
                     error={formErrors.password}
                     announceError
                     autoComplete="new-password"
-                    hint="Use at least 8 characters. Share it out of band; the member should change it after signing in."
+                    hint="Use at least 8 characters. Share it with the member through a private channel."
                     data-testid="team-user-password"
-                    onChange={(event) => setUserForm({ ...userForm, password: event.target.value })}
+                    onChange={(event) => { clearFormError("password"); setUserForm({ ...userForm, password: event.target.value }); }}
                   />
                 </>
               )}
@@ -527,6 +555,7 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
                   { value: "member", label: "Member" },
                   { value: "owner", label: "Owner" },
                 ]}
+                hint="Owners add, remove and promote members."
                 data-testid="team-user-role"
                 onChange={(event) => setUserForm({ ...userForm, role: event.target.value })}
               />

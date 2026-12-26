@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
@@ -59,6 +59,8 @@ describe("My workspace", () => {
     const calls = stub();
     render(<AppProviders><MyWorkspace auth={TENANT} onSignIn={vi.fn()} section="team" team="acme" /></AppProviders>);
     expect(await screen.findByText("You cannot manage this team.")).toBeInTheDocument();
+    expect(screen.getByText(/Only team owners and platform administrators can manage members/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to My workspace" })).toHaveClass("btn");
     expect(calls.some(url => url.includes("/members"))).toBe(false);
     expect(screen.queryByTestId("team-create-toggle")).not.toBeInTheDocument();
   });
@@ -74,5 +76,26 @@ describe("My workspace", () => {
     const expired = await screen.findByTestId("workspace-teams-unauthorized");
     await user.click(within(expired).getByRole("button", { name: "Sign in" })); expect(signIn).toHaveBeenCalledOnce();
     expect(await screen.findByText("Accessible to me: 2")).toBeInTheDocument();
+  });
+  it("says what each empty or pending summary tile means instead of a bare dash", async () => {
+    stub({ teamsStatus: 401 });
+    render(<AppProviders><MyWorkspace auth={TENANT} onSignIn={vi.fn()} /></AppProviders>);
+    const summary = screen.getByLabelText("Your workspace summary");
+    expect(summary).toHaveTextContent("Loading…");
+    expect(summary).not.toHaveTextContent("—");
+    await screen.findByText("Accessible to me: 2");
+    await waitFor(() => expect(within(summary).getByText("Unavailable")).toBeInTheDocument());
+    expect(summary).not.toHaveTextContent("—");
+  });
+  it("explains the empty access state and defines grants and sessions", async () => {
+    stub();
+    render(<AppProviders><MyWorkspace auth={TENANT} onSignIn={vi.fn()} /></AppProviders>);
+    expect(await screen.findByText("No grants or sessions yet")).toBeInTheDocument();
+    expect(screen.getByText(/A grant says who may call which server tools; a session is the time-limited identity an agent uses/)).toBeInTheDocument();
+  });
+  it("points administrators to the Requests page from the platform activity panel", async () => {
+    stub();
+    render(<AppProviders><MyWorkspace auth={{ authenticated: true, principal: { role: "admin", subject: "admin" } }} onSignIn={vi.fn()} /></AppProviders>);
+    expect(await screen.findByText("Platform-wide activity is on the Requests page.")).toBeInTheDocument();
   });
 });

@@ -93,12 +93,56 @@ describe("ApiKeysWorkspace", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("offers a sign-in action when the session has no personal account", async () => {
+    const user = userEvent.setup();
+    const onSignIn = vi.fn();
+    stub(listOnly());
+    render(
+      <AppProviders>
+        <ApiKeysWorkspace auth={NO_IDENTITY} onSignIn={onSignIn} />
+      </AppProviders>
+    );
+    await user.click(within(screen.getByTestId("keys-no-identity")).getByRole("button", { name: "Sign in" }));
+    expect(onSignIn).toHaveBeenCalledOnce();
+  });
+
+  it("warns that a key carries the account's access", async () => {
+    stub(listOnly());
+    renderKeys();
+    await screen.findByTestId("api-keys-table");
+    expect(screen.getByText(/A key has the same access as your account, so keep it in a secret store and create one per machine or job\./)).toBeInTheDocument();
+  });
+
+  it("keeps the typed name when creation fails and clears it on success", async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    stub((url, init) =>
+      init.method === "POST"
+        ? fail
+          ? { status: 403, body: { error: "forbidden" } }
+          : { status: 200, body: { key: { id: "uk_3", name: "ci", prefix: "mcpu_new", revoked: false }, api_key: "mcpu_secret" } }
+        : { status: 200, body: KEYS }
+    );
+    renderKeys();
+    await screen.findByTestId("api-keys-table");
+    await user.type(screen.getByTestId("create-key-name"), "ci");
+    await user.click(screen.getByTestId("create-key-submit"));
+    await screen.findByTestId("create-key-error");
+    expect(screen.getByTestId("create-key-name")).toHaveValue("ci");
+    fail = false;
+    await user.click(screen.getByTestId("create-key-submit"));
+    await screen.findByTestId("one-time-key");
+    expect(screen.getByTestId("create-key-name")).toHaveValue("");
+  });
+
   it("hides personal keys from a session with no user identity", () => {
     const { fetchMock } = stub(listOnly());
 
     renderKeys(NO_IDENTITY);
 
     expect(screen.getByTestId("keys-no-identity")).toBeInTheDocument();
+    expect(screen.getByTestId("keys-no-identity")).toHaveTextContent("admin key has no personal account");
+    expect(screen.getByTestId("keys-no-identity")).toHaveTextContent("Sign out, then sign in with your email and password");
     expect(screen.queryByTestId("create-key-form")).not.toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -113,6 +157,9 @@ describe("ApiKeysWorkspace", () => {
     expect(screen.getAllByTestId("api-key-row")).toHaveLength(2);
     expect(screen.getByTestId("api-keys-table")).toHaveTextContent("laptop");
     expect(screen.getByTestId("api-keys-table")).toHaveTextContent("Revoked");
+    expect(screen.getByTestId("api-keys-table")).toHaveTextContent("Revoked on");
+    expect(screen.getByTestId("api-keys-table")).toHaveTextContent("Cannot be restored");
+    expect(screen.getByTestId("api-keys-table")).not.toHaveTextContent("No further action");
   });
 
   it("reads keys through the session proxy without credential headers", async () => {
@@ -210,7 +257,10 @@ describe("ApiKeysWorkspace", () => {
 
     // The notice says how to use the key, without putting it in the command.
     expect(notice).toHaveTextContent(`mcp-runtime auth login --api-url ${window.location.origin}`);
-    expect(notice).toHaveTextContent("--token-stdin");
+    expect(notice).toHaveTextContent("--token-stdin < key.txt");
+    expect(notice).toHaveTextContent("I have saved it");
+    expect(notice).toHaveTextContent("not shown again");
+    expect(notice).not.toHaveTextContent("before you close this message");
     for (const code of notice.querySelectorAll("code")) {
       expect(code).not.toHaveTextContent("mcpu_supersecret");
     }
@@ -303,7 +353,7 @@ describe("ApiKeysWorkspace", () => {
     await user.click(screen.getByTestId("create-key-submit"));
 
     expect(await screen.findByTestId("create-key-error")).toHaveTextContent(
-      "Your session security token expired. Reload the page and try again."
+      "This page is out of date. Reload it and try again."
     );
   });
 

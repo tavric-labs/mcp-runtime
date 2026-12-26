@@ -55,22 +55,22 @@ export function MyWorkspace({ auth, onSignIn, section, team }: Props) {
   if (section === "team") {
     const manageable = (teams.data ?? []).filter(item => admin || item.role === "owner");
     return <><PageHeader title="Team management" description="Add and manage members of the teams you run." />
-      <a href="#/workspace">Back to My workspace</a>
+      <div className="inline-actions"><ButtonLink size="sm" variant="ghost" icon="chevronLeft" href="#/workspace">Back to My workspace</ButtonLink></div>
       <AsyncSection query={teams} loadingLabel="Checking team management access…" errorTitle="Teams are unavailable." onRetry={() => void teams.refetch()} onSignIn={onSignIn} testId="workspace-management">
-        {manageable.some(item => item.slug === team) ? <TeamsPanel onSignIn={onSignIn} managedTeams={manageable} initialTeam={team} /> : <EmptyState title="You cannot manage this team." detail="Ask a team owner or administrator." />}
+        {manageable.some(item => item.slug === team) ? <TeamsPanel onSignIn={onSignIn} managedTeams={manageable} initialTeam={team} /> : <EmptyState title="You cannot manage this team." detail="Only team owners and platform administrators can manage members. Check the team link, or ask an owner or administrator to add you as an owner." />}
       </AsyncSection></>;
   }
   const rows = servers.data?.servers ?? [];
   const summary = [
-    { label: "My teams", value: teams.isSuccess ? teams.data.length : undefined },
-    { label: "Accessible servers", value: servers.isSuccess ? rows.length : undefined },
-    { label: "Manageable servers", value: servers.isSuccess ? rows.filter(item => item.can_manage).length : undefined },
-    { label: "Access grants", value: access.isSuccess ? access.data.grants.length : undefined },
+    { label: "My teams", value: teams.isSuccess ? teams.data.length : undefined, failed: teams.isError },
+    { label: "Accessible servers", value: servers.isSuccess ? rows.length : undefined, failed: servers.isError },
+    { label: "Manageable servers", value: servers.isSuccess ? rows.filter(item => item.can_manage).length : undefined, failed: servers.isError },
+    { label: "Access grants", value: access.isSuccess ? access.data.grants.length : undefined, failed: access.isError },
   ];
   return <div className="workspace-home">
-    <PageHeader title="My workspace" description="Your teams, agent identities, and access in one place."
+    <PageHeader title="My workspace" description="Your teams, the servers you can reach and your access. A grant says who may call which server tools; a session is the time-limited identity an agent uses to make those calls."
       actions={admin ? <ButtonLink variant="secondary" icon="gauge" href="#/admin/overview">Platform overview</ButtonLink> : <ButtonLink variant="secondary" icon="activity" href="#/activity">View activity</ButtonLink>} />
-    <dl className="workspace-summary" aria-label="Your workspace summary">{summary.map(item => <div key={item.label}><dt>{item.label}</dt><dd>{item.value === undefined ? "—" : item.value.toLocaleString()}</dd></div>)}</dl>
+    <dl className="workspace-summary" aria-label="Your workspace summary">{summary.map(item => <div key={item.label}><dt>{item.label}</dt><dd>{item.value !== undefined ? item.value.toLocaleString() : item.failed ? "Unavailable" : "Loading…"}</dd></div>)}</dl>
     <div className="workspace-columns">
       <section className="workspace-teams-section" aria-labelledby="workspace-teams-title">
         <div className="workspace-section-head"><div><h2 id="workspace-teams-title">My teams</h2><p>Memberships and the agents your teams own.</p></div>{admin ? <a href="#/admin/teams">Manage platform teams</a> : null}</div>
@@ -92,7 +92,7 @@ export function MyWorkspace({ auth, onSignIn, section, team }: Props) {
           <div className="workspace-section-head"><h2 id="workspace-access-title">My access</h2><Icon name="key" /></div>
           <p className="workspace-muted">Grants for you and your teams, and your own sessions.</p>
           <AsyncSection query={access} loadingLabel="Loading your access…" errorTitle="Access records are unavailable." onRetry={() => void access.refetch()} onSignIn={onSignIn} testId="workspace-access">
-            {!access.data?.grants.length && !access.data?.sessions.length ? <div className="workspace-compact-empty"><Icon name="shield" size={24} /><h3>No personal grants or sessions</h3><p>Grants and sessions for you appear here. For an agent’s access, open the agent.</p></div> : <ul className="workspace-access-list">
+            {!access.data?.grants.length && !access.data?.sessions.length ? <div className="workspace-compact-empty"><Icon name="shield" size={24} /><h3>No grants or sessions yet</h3><p>Grants for you and your teams, and your own sessions, appear here. For an agent’s access, open the agent.</p></div> : <ul className="workspace-access-list">
               {access.data?.grants.slice(0, 4).map(item => { const expiry = expiryState(item.expiresAt); const label = item.disabled ? "Disabled" : expiry === "expired" ? "Expired" : expiry === "unparseable" ? "Unknown expiry" : "Enabled"; return <li key={`grant:${item.namespace}/${item.name}`}><div><span className="workspace-list-label">Grant</span><AccessLink kind="grant" namespace={item.namespace} name={item.name} /><span className="workspace-muted">{item.expiresAt ? `Expires ${formatTimestamp(item.expiresAt)}` : "No expiry"}</span></div><StatusBadge tone={label === "Enabled" ? "ready" : "neutral"}>{label}</StatusBadge></li>; })}
               {access.data?.sessions.slice(0, 4).map(item => { const state = sessionState(item); return <li key={`session:${item.namespace}/${item.name}`}><div><span className="workspace-list-label">Session</span><AccessLink kind="session" namespace={item.namespace} name={item.name} /><span className="workspace-muted">{item.expiresAt ? `Expires ${formatTimestamp(item.expiresAt)}` : "No expiry"}</span></div><StatusBadge tone={state.tone}>{state.label}</StatusBadge></li>; })}
             </ul>}
@@ -104,6 +104,7 @@ export function MyWorkspace({ auth, onSignIn, section, team }: Props) {
     </div>
     <section className="workspace-panel workspace-activity" aria-labelledby="workspace-activity-title">
       <div className="workspace-section-head"><div><h2 id="workspace-activity-title">{admin ? "Platform activity" : "Recent activity"}</h2><p>{admin ? "Inspect platform-wide gateway usage and decisions." : "Gateway activity across your namespaces in the last 7 days."}</p></div><ButtonLink size="sm" href={admin ? "#/admin/requests" : "#/activity"}>{admin ? "Open Requests" : "View activity"}</ButtonLink></div>
+      {admin ? <p className="workspace-muted">Platform-wide activity is on the Requests page.</p> : null}
       {!admin ? <AsyncSection query={activity} loadingLabel="Loading activity…" errorTitle="Could not load activity." onRetry={() => void activity.refetch()} onSignIn={onSignIn} testId="workspace-activity"><RecentActivityTable rows={activity.data?.recent ?? []} /></AsyncSection> : null}
     </section>
     <details className="workspace-scope-note"><summary>How workspace access works</summary><p>Teams shown here are the ones you belong to. Administrators have access across the platform, but that does not add them to teams. Accessible servers are the ones you can see. Calling a tool also needs a grant and, where required, a session. Whether you can manage a server is checked separately.</p><p>Deployed by me: unavailable. MCP Runtime does not record who deployed a server, so ownership or visibility does not show that. Namespace activity may include other team members’ actions.</p></details>
