@@ -789,92 +789,31 @@ assert_file_contains() {
   return 1
 }
 
+# Help text for most commands is asserted exactly by test/golden/cli
+# (TestCLIHelpGoldens). Only commands without a golden stay here, plus the
+# completion generators, which the goldens do not exercise.
 run_cli_help_sweep() {
   local command_line
   local -a args
   local -a commands=(
-    ""
-    "adapter"
-    "adapter enroll"
-    "adapter proxy"
-    "auth"
-    "auth login"
-    "auth logout"
-    "auth status"
-    "bootstrap"
-    "cluster"
-    "cluster init"
-    "cluster status"
-    "cluster config"
-    "cluster provision"
-    "cluster doctor"
-    "cluster cert"
-    "cluster cert status"
-    "cluster cert apply"
-    "cluster cert wait"
-    "catalog"
-    "catalog tools"
-    "catalog tool"
-    "registry"
-    "registry status"
-    "registry info"
-    "registry provision"
-    "server push"
-    "server"
-    "server list"
-    "server get"
-    "server create"
-    "server apply"
-    "server deploy"
-    "server export"
-    "server patch"
-    "server delete"
-    "server logs"
-    "server status"
-    "server connect-config"
-    "server policy"
-    "server policy inspect"
-    "server build"
-    "server build image"
-    "access"
-    "access grant"
-    "access grant list"
-    "access grant get"
     "access grant apply"
-    "access grant delete"
     "access grant disable"
-    "access grant enable"
-    "access session"
     "access session list"
     "access session get"
     "access session apply"
     "access session delete"
-    "access session revoke"
     "access session unrevoke"
-    "ops"
     "ops status"
-    "ops logs"
     "ops events"
-    "ops port-forward"
     "ops restart"
-    "server generate"
-    "setup"
-    "status"
-    "team"
     "team list"
     "team create"
     "team init"
-    "team user"
-    "team user create"
     "team user list"
   )
 
   echo "[cli] running pre-release help sweep"
   for command_line in "${commands[@]}"; do
-    if [[ -z "${command_line}" ]]; then
-      ./bin/mcp-runtime --help >/dev/null
-      continue
-    fi
     read -r -a args <<< "${command_line}"
     ./bin/mcp-runtime "${args[@]}" --help >/dev/null
   done
