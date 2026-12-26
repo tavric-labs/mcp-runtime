@@ -4,6 +4,9 @@
 # intentionally read-only and only runs against the harness's disposable Kind
 # context. It writes allowlisted summaries under WORKDIR for CI artifact upload.
 
+# shellcheck source=poll.sh
+source "$(dirname "${BASH_SOURCE[0]}")/poll.sh"
+
 e2e_diag_dir() {
   printf '%s/rollout-diagnostics' "${WORKDIR}"
 }
@@ -320,20 +323,22 @@ rollout_status_with_logs() {
   return "${status}"
 }
 
+# One kubectl spawn per attempt instead of four.
+_server_core_ready() {
+  local state
+  state="$(kubectl get mcpserver "$1" -n "$2" \
+    -o jsonpath='{.status.deploymentReady}/{.status.serviceReady}/{.status.ingressReady}/{.status.phase}' 2>/dev/null || true)"
+  [[ "${state}" == "true/true/true/Ready" ]]
+}
+
 wait_for_named_server_ready() {
   local server_name="$1"
   local namespace="${2:-mcp-servers-org}"
   local tries="${3:-60}"
-  local i state
-  for ((i = 0; i < tries; i++)); do
-    # One kubectl spawn per attempt instead of four.
-    state="$(kubectl get mcpserver "${server_name}" -n "${namespace}" \
-      -o jsonpath='{.status.deploymentReady}/{.status.serviceReady}/{.status.ingressReady}/{.status.phase}' 2>/dev/null || true)"
-    if [[ "${state}" == "true/true/true/Ready" ]]; then
-      return 0
-    fi
-    sleep 2
-  done
+  # Poll every 1s (was 2s) inside the unchanged tries x 2s deadline.
+  if poll_until "$((tries * 2))" 1 1 _server_core_ready "${server_name}" "${namespace}"; then
+    return 0
+  fi
   echo "timed out waiting for MCPServer ${server_name} to report core readiness and phase Ready" >&2
   e2e_collect_rollout_diagnostics "${namespace}" mcpserver "${server_name}" "${server_name}" || true
   return 1

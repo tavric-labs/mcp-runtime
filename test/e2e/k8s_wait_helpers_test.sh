@@ -189,4 +189,25 @@ reset; VCLOCK=0
 if FAKE_CURL_FAILS=0 cross_team_wait_attribution admin 120 other sess b a 2>"${TMP}/err"; then fail "missing attribution passed"; fi
 grep -q 'waiting for the granted and ungranted' "${TMP}/err" || fail "assertion reason not surfaced"
 
+# 8. MCPServer readiness poll: 1s interval, deadline still tries x 2s, and the
+# wait never returns before the status reports core readiness.
+cat >"${TMP}/bin/kubectl" <<'SH'
+#!/usr/bin/env bash
+echo "kubectl $*" >>"${FAKE_LOG}"
+if [[ "$1" == get && "$*" == *"deploymentReady"* ]]; then
+  n="$(grep -c 'deploymentReady' "${FAKE_LOG}")"
+  if ((n >= ${FAKE_READY_AFTER:-100000})); then echo "true/true/true/Ready"; else echo "true/false/true/Pending"; fi
+fi
+exit 0
+SH
+reset; VCLOCK=0; : >"${TMP}/sleeps"
+_poll_sleep() { echo "$1" >>"${TMP}/sleeps"; VCLOCK=$(awk -v c="${VCLOCK}" -v s="$1" 'BEGIN { printf "%d", c + s + 0.999 }'); }
+FAKE_READY_AFTER=4 wait_for_named_server_ready demo ns 60 || fail "readiness wait failed after becoming ready"
+[[ "$(grep -c deploymentReady "${FAKE_LOG}")" == 4 ]] || fail "readiness wait returned before/after the condition"
+sort -u "${TMP}/sleeps" | grep -qx 1 && [[ "$(sort -u "${TMP}/sleeps" | wc -l | tr -d ' ')" == 1 ]] || fail "readiness interval is not 1s"
+reset; VCLOCK=0; : >"${TMP}/sleeps"
+if wait_for_named_server_ready demo ns 60 2>/dev/null; then fail "never-ready server accepted"; fi
+((VCLOCK >= 120 && VCLOCK <= 121)) || fail "readiness deadline changed: virtual ${VCLOCK}s, want 120s (60 tries x 2s)"
+[[ "$(sort -u "${TMP}/sleeps")" == 1 ]] || fail "readiness polled at a non-1s interval"
+
 echo "[pass] kubernetes state wait helpers"
