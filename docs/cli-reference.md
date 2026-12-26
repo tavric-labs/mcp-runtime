@@ -681,6 +681,10 @@ debugging and requires cluster-admin access.
 
 > Full reference: [API reference](api-reference.md)
 
+Prerequisites: sign in with `auth login`, deploy the target server, and have an
+active agent ID (see the note at the top of this page). Pass `--namespace` for
+team servers; the default is `mcp-servers-org`.
+
 Tool names in grants must exactly match `.mcp/servers.yaml`. Run
 `server validate --grant-file grant.yaml` before applying to catch mismatches
 that cause `tool_side_effect_unknown` at the gateway.
@@ -757,9 +761,13 @@ mcp-runtime access session unrevoke cursor-session --namespace mcp-team-acme
 ### Explain a hypothetical decision
 
 Evaluate a request against the live rendered gateway policy without sending
-traffic. The command exits 0 for an allow decision and 1 for a deny decision.
-Use `--policy-file` to test a local rendered policy document; the file must
-include a valid policy revision.
+traffic. Sign in first. The command exits 0 for an allow decision and 1 for a
+deny decision. Name the identity with `--human`, `--agent` or `--team` (or take
+the human identity from a token's `sub` claim with `--token-file` or
+`--token-env`). A server that requires agent sessions denies a request without
+one, so also pass `--session` and the `--agent` it was issued to. Use
+`--policy-file` to test a local rendered policy document; the file must include
+a valid policy revision.
 
 Servers created with `server init` require agent sessions by default. Pass
 `--agent <agt_...>` and `--session <id>` (list sessions with
@@ -804,11 +812,12 @@ mcp-runtime access grant init workspace-to-globex \
   --output grant-cross.yaml
 mcp-runtime access grant apply --file grant-cross.yaml
 
+# Manual session (administrator only); most agents get sessions from `adapter proxy`
 MCP_PLATFORM_API_PROFILE=admin \
   mcp-runtime access session init globex-session \
     --server workspace-demo \
     --namespace mcp-team-acme \
-    --team-id <globex-team-id> \
+    --team-id <globex-team-uuid> \
     --agent-id agt_01arz3ndektsv4rrffq69g5fav \
     --trust low \
     --expires-in 4h \
@@ -839,7 +848,9 @@ derives session identity from the verified certificate and, on OAuth-enabled
 targets, requires its human identity to match the OAuth subject. Governance
 identity headers are not supported.
 
-The platform issues certificates only when an enabled `MCPAccessGrant` matches the server, signed-in user, and agent. Apply the grant first with `access grant apply`.
+Prerequisites: sign in with `auth login`, and apply a grant first with
+`access grant apply`. The platform issues certificates only when an enabled
+`MCPAccessGrant` matches the server, signed-in user, and agent.
 
 `adapter enroll` and automatic `adapter proxy` enrollment request low session
 trust by default. Pass `--requested-trust medium|high` (or set
@@ -859,7 +870,7 @@ only the newly created, caller-owned session while it is still pending;
 reused and completed sessions survive, including concurrent enrollment cleanup.
 Completing enrollment cannot undo an administrator's concurrent revocation.
 
-`--platform-url` takes scheme and host only, with no `/api` path. It defaults to the URL saved by `auth login` or `$MCP_PLATFORM_API_URL`.
+`--platform-url` takes scheme and host only, with no `/api` path. It overrides the URL saved by `auth login` and defaults to `$MCP_PLATFORM_API_URL`.
 
 ```bash
 # Enroll and save client.crt, client.key, and ca.crt under ~/.mcpruntime/certs
@@ -897,7 +908,23 @@ mcp-runtime adapter service profile add \
 mcp-runtime adapter service status --output json
 ```
 
-`adapter service` is the macOS per-user daemon. `install` copies the universal helper to `~/.mcpruntime/bin/mcp-runtime`, writes the LaunchAgent, and starts it. It listens only on `127.0.0.1:8099` and serves each profile at `http://127.0.0.1:8099/<server>/mcp`. Other localhost ports are not used. Export a client configuration with `adapter service profile client-config <id> --output FILE`; the configuration contains a per-profile local credential and is written owner-only without overwriting an existing file. The daemon requires that credential, presents the profile certificate upstream, and forwards the MCP client's OAuth bearer when the server requires one. Certificate renewal stays bound to the existing session and cannot extend its authorization expiry; an expired session needs interactive authorization. `status` reports listener readiness separately from upstream reachability and certificate state. `uninstall` keeps profiles unless `--purge` is set. Closing the Dock app does not stop the daemon. The package script builds universal CLI and Dock app binaries. Distribution signing and notarization both require `CODESIGN_IDENTITY` and `NOTARY_KEYCHAIN_PROFILE`; without them it produces clearly named unsigned preview archives.
+`adapter service` is the macOS per-user background daemon:
+
+- `install` copies the universal helper to `~/.mcpruntime/bin/mcp-runtime`,
+  writes the LaunchAgent, and starts it.
+- It listens only on `127.0.0.1:8099` and serves each profile at
+  `http://127.0.0.1:8099/<server>/mcp`. Other localhost ports are not used.
+- Each profile presents its own enrolled certificate upstream and forwards the
+  MCP client's OAuth bearer when the server requires one. Certificate renewal
+  stays bound to the existing session and cannot extend its authorization
+  expiry; an expired session needs interactive authorization.
+- Export a client configuration with
+  `adapter service profile client-config <id> --output FILE`. It contains a
+  per-profile local credential, is written owner-only, and never overwrites an
+  existing file. The daemon requires that credential.
+- `status` reports listener readiness separately from upstream reachability and
+  certificate state. `uninstall` keeps profiles unless `--purge` is set.
+- Closing the Dock app does not stop the daemon.
 
 The enrollment output prints the actual certificate directory and TLS file
 paths. Private keys use mode `0600`; the certificate directory uses mode
@@ -915,10 +942,10 @@ create a platform session. Inject local credentials with
 
 See [Agent adapters](connect-clients.md#enterprise-mtls-and-spiffe) for gateway and Traefik certificate setup.
 
-On macOS, `adapter service` manages the per-user background adapter daemon,
-and the companion app provides profile and lifecycle controls. Signed and
-notarized release distribution and real desktop lifecycle acceptance still
-need release evidence. See the
+The companion app provides profile and lifecycle controls for the daemon. Signed
+and notarized release distribution and real desktop lifecycle acceptance still
+need release evidence; the package script produces unsigned preview archives
+unless `CODESIGN_IDENTITY` and `NOTARY_KEYCHAIN_PROFILE` are both set. See the
 [macOS service guide](connect-clients.md#macos-background-adapter-and-companion)
 for profile authorization, client configuration and credential handling.
 
@@ -990,7 +1017,8 @@ After validating a saved login token, the APIs resolve current account and
 membership state. Role and membership changes take effect on the next request;
 directory outages deny access rather than relying on stale token claims.
 
-Team users log in with:
+Team users log in with the command below. The password is asked for with hidden
+input; `--password` would expose it in shell history and the process list.
 
 ```bash
 # you are asked for the password (hidden input)
@@ -1031,8 +1059,8 @@ KUBECONFIG=~/.kube/config mcp-runtime ops port-forward ui
 KUBECONFIG=~/.kube/config mcp-runtime ops port-forward grafana
 ```
 
-`ops events` lists operator, platform, observability, and log collector
-events by namespace so failures in the telemetry stack remain visible.
+`ops events` lists Kubernetes events in the platform namespaces, oldest first.
+It changes nothing; use it when a workload will not start.
 
 Component names for `logs` and `restart`: `analytics-api`, `clickhouse`,
 `gateway`, `grafana`, `ingest`, `kafka`, `loki`, `otel-collector`,
@@ -1040,10 +1068,15 @@ Component names for `logs` and `restart`: `analytics-api`, `clickhouse`,
 `ui`.
 
 `ops restart` acts immediately, without a confirmation prompt. Check
-`kubectl config current-context` first.
+`kubectl config current-context` first. `--all` restarts every component above,
+including the gateway, ClickHouse and Kafka, so expect interruption; Postgres,
+the operator, the registry and the ingress controller are not restarted.
 
 `ops port-forward <target>` takes `analytics-api`, `grafana`, `platform-api`,
-`prometheus`, `runtime-api` or `ui`, and `--port` and `--address`.
+`prometheus`, `runtime-api` or `ui`, and `--port` and `--address`. The default
+local port is the target's service port (`ui` 8082, `grafana` 3000,
+`platform-api` 8080, `runtime-api` 8084, `analytics-api` 8085, `prometheus`
+9090) and the default address is `127.0.0.1`.
 
 ## bootstrap
 
@@ -1114,7 +1147,7 @@ mcp-runtime setup \
 `registry.local`, and forces a stable production-style registry endpoint.
 `--mtls-cluster-issuer` names the cert-manager `ClusterIssuer` for workload
 certificates. Production requires a dedicated enterprise-managed workload issuer
-with an independent signing root. The shared bundled `mcp-runtime-ca` is accepted
+with an independent signing root, and `MCP_TRUST_DOMAIN` set. The shared bundled `mcp-runtime-ca` is accepted
 for workload identity only in `--test-mode`, which also generates a missing CA.
 Full
 flow: [Agent adapters](connect-clients.md#enterprise-mtls-and-spiffe).
