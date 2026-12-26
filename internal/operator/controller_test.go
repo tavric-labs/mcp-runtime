@@ -2227,6 +2227,90 @@ func TestReconcileRejectsMissingGatewayImageAndAnalyticsURL(t *testing.T) {
 	}
 }
 
+func TestReconcileRecordsStatusForRefusedAndPendingServers(t *testing.T) {
+	created := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	owner := routedServer("team-a", "foo", "foo", "", created)
+	loser := routedServer("team-b", "foo", "foo", "", created.Add(time.Hour))
+	valid := func() *mcpv1alpha1.MCPServer {
+		return &mcpv1alpha1.MCPServer{
+			ObjectMeta: metav1.ObjectMeta{Name: "test-server", Namespace: "default"},
+			Spec: mcpv1alpha1.MCPServerSpec{
+				Image:       "test-image",
+				IngressHost: "example.com",
+				IngressPath: "/test-server/mcp",
+			},
+		}
+	}
+	withSpec := func(mutate func(*mcpv1alpha1.MCPServerSpec)) *mcpv1alpha1.MCPServer {
+		server := valid()
+		mutate(&server.Spec)
+		return server
+	}
+
+	tests := []struct {
+		name        string
+		server      *mcpv1alpha1.MCPServer
+		others      []client.Object
+		wantErr     string // substring of the Reconcile error; empty means nil
+		wantRequeue time.Duration
+		wantPhase   string
+		wantMessage string
+	}{
+		{
+			name:        "spec without an image is rejected before any resource is created",
+			server:      withSpec(func(s *mcpv1alpha1.MCPServerSpec) { s.Image = "" }),
+			wantErr:     "image is required",
+			wantPhase:   "Error",
+			wantMessage: "image is required",
+		},
+		{
+			name:        "OAuth server without an issuer is rejected",
+			server:      withSpec(func(s *mcpv1alpha1.MCPServerSpec) { s.Auth = &mcpv1alpha1.AuthConfig{} }),
+			wantErr:     "auth.issuerURL is required",
+			wantPhase:   "Error",
+			wantMessage: "auth.issuerURL is required",
+		},
+		{
+			name:        "later claimant of a public route is refused and rechecked in a minute",
+			server:      &loser,
+			others:      []client.Object{&owner},
+			wantRequeue: time.Minute,
+			wantPhase:   "Error",
+			wantMessage: "already served by MCPServer team-a/foo",
+		},
+		{
+			name:        "valid server whose workloads are not ready yet is requeued every 10s as partially ready",
+			server:      valid(),
+			wantRequeue: 10 * time.Second,
+			wantPhase:   "PartiallyReady",
+			wantMessage: "All resources reconciled",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			r := MCPServerReconciler{GatewayProxyImage: "example.com/mcp-gateway:test"}
+			key := client.ObjectKeyFromObject(test.server)
+			result, stored, err := reconcileStored(t, r, key, append([]client.Object{test.server}, test.others...)...)
+
+			if test.wantErr == "" && err != nil {
+				t.Fatalf("Reconcile() error = %v, want nil", err)
+			}
+			if test.wantErr != "" && (err == nil || !strings.Contains(err.Error(), test.wantErr)) {
+				t.Fatalf("Reconcile() error = %v, want it to contain %q", err, test.wantErr)
+			}
+			assertEqual(t, "result.RequeueAfter", result.RequeueAfter, test.wantRequeue)
+			assertEqual(t, "status.phase", stored.Status.Phase, test.wantPhase)
+			if !strings.Contains(stored.Status.Message, test.wantMessage) {
+				t.Errorf("status.message = %q, want it to contain %q", stored.Status.Message, test.wantMessage)
+			}
+			// No case has a ready Deployment: the fake cluster runs no kubelet.
+			if stored.Status.DeploymentReady {
+				t.Errorf("status.deploymentReady = true, want false")
+			}
+		})
+	}
+}
+
 func TestSetupWithManager(t *testing.T) {
 	// SetupWithManager requires a real manager which is typically tested
 	// via integration tests. This test verifies the reconciler struct
