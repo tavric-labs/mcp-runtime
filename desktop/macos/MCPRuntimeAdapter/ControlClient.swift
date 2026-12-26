@@ -151,6 +151,11 @@ enum ControlClient {
         }
     }
 
+    static func updateProfile(id: String, agent: String) throws {
+        let body = try JSONSerialization.data(withJSONObject: ["agent": agent])
+        _ = try request(method: "PATCH", path: "/v1/profiles/\(id)", body: body)
+    }
+
     static func removeProfile(id: String) throws {
         _ = try request(method: "DELETE", path: "/v1/profiles/\(id)?purge=true", body: nil)
     }

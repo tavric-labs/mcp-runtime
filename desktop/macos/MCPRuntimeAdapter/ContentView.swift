@@ -30,6 +30,9 @@ struct ContentView: View {
     @State private var confirmStopService = false
     @State private var confirmUninstallService = false
     @State private var profileToRemove: ProfileStatus?
+    @State private var profileToEdit: ProfileStatus?
+    @State private var editAgent = ""
+    @State private var editError = ""
     @FocusState private var focusedField: FormField?
     private enum FormField: Hashable { case server, agent, namespace, endpoint }
 
@@ -72,6 +75,7 @@ struct ContentView: View {
         .onAppear { refresh() }
         .task { await poll() }
         .sheet(isPresented: $showAdd) { addSheet }
+        .sheet(item: $profileToEdit) { profile in editSheet(profile) }
         .confirmationDialog("Stop the adapter service?", isPresented: $confirmStopService, titleVisibility: .visible) {
             Button("Stop service", role: .destructive) { manage("stop") }
         } message: {
@@ -437,6 +441,12 @@ struct ContentView: View {
                     .accessibilityIdentifier("adapter.reconnect.\(profile.id)")
                     .disabled(busy || !daemonUp)
                 Menu {
+                    Button("Edit Agent ID…") {
+                        editAgent = profile.agent ?? ""
+                        editError = ""
+                        profileToEdit = profile
+                    }
+                    .accessibilityIdentifier("adapter.edit.\(profile.id)")
                     Button("Remove profile…", role: .destructive) { profileToRemove = profile }
                 } label: {
                     Image(systemName: "ellipsis")
@@ -734,6 +744,69 @@ struct ContentView: View {
                     busy = false
                     banner = message
                     bannerIsError = true
+                }
+            }
+        }
+    }
+
+    private func editSheet(_ profile: ProfileStatus) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Edit \(profile.server)")
+                .font(.title3.weight(.semibold))
+            field("Agent ID", text: $editAgent, focus: .agent)
+            Text("Use an active agt_… ID from the platform's Agents page. Saved credentials and sign-in are kept; choose Reconnect afterwards so the new agent is used.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if !editError.isEmpty {
+                Label(editError, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
+                    .foregroundStyle(clay)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Button("Cancel") { profileToEdit = nil }
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(busy)
+                Spacer()
+                Button("Save") { submitEdit(profile) }
+                    .buttonStyle(.borderedProminent)
+                    .tint(sea)
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("adapter.edit.submit")
+                    .disabled(busy || !daemonUp)
+            }
+        }
+        .padding(22)
+        .frame(width: 440)
+        .interactiveDismissDisabled(busy)
+        .onAppear { focusedField = .agent }
+    }
+
+    private func submitEdit(_ profile: ProfileStatus) {
+        guard !busy else { return }
+        if let validation = ProfileDraft.agentValidationMessage(editAgent) {
+            editError = validation
+            return
+        }
+        let agent = ProfileDraft.trimmedAgentID(editAgent)
+        busy = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                try ControlClient.updateProfile(id: profile.id, agent: agent)
+                DispatchQueue.main.async {
+                    busy = false
+                    profileToEdit = nil
+                    banner = "Saved the Agent ID for \(profile.server). Choose Reconnect to use it."
+                    bannerIsError = false
+                    refresh()
+                }
+            } catch {
+                let message = redacted(error.localizedDescription) ?? "Profile could not be updated."
+                DispatchQueue.main.async {
+                    busy = false
+                    editError = message
                 }
             }
         }

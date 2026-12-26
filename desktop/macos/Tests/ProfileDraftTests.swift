@@ -29,6 +29,12 @@ enum ProfileDraftTests {
         draft.server = "Cully Server"
         expect(draft.localSlug == "cully-server", "preview matches daemon slug")
 
+        // Editing a profile reuses the Add sheet's Agent ID rule.
+        expect(ProfileDraft.agentValidationMessage(" agt_new ") == nil, "edit accepts a trimmed agent ID")
+        expect(ProfileDraft.agentValidationMessage("  ")?.contains("Agent ID") == true, "edit rejects a blank agent ID")
+        expect(ProfileDraft.agentValidationMessage("") == ProfileDraft(server: "x", agent: "", namespace: "", runtimeURL: "https://h", exactEndpoint: false).validationMessage, "edit and add share one message")
+        expect(ProfileDraft.trimmedAgentID(" agt_new \n") == "agt_new", "edit sends the trimmed agent ID")
+
         expect(AdapterTimestamp.date("2026-10-21T06:24:26.359055Z") != nil, "display fractional daemon timestamps")
         expect(AdapterTimestamp.date("2026-10-21T06:24:26Z") != nil, "display whole-second timestamps")
         expect(AdapterTimestamp.date("unavailable") == nil, "invalid timestamp fallback")

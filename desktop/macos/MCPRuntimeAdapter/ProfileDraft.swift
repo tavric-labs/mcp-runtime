@@ -8,7 +8,14 @@ struct ProfileDraft {
     var exactEndpoint: Bool
 
     var serverName: String { server.trimmingCharacters(in: .whitespacesAndNewlines) }
-    var agentID: String { agent.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var agentID: String { ProfileDraft.trimmedAgentID(agent) }
+
+    static func trimmedAgentID(_ raw: String) -> String { raw.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// The Agent ID rule shared by the Add sheet and Edit profile.
+    static func agentValidationMessage(_ raw: String) -> String? {
+        trimmedAgentID(raw).isEmpty ? "Enter the active Agent ID from your platform's Agents page." : nil
+    }
     var namespaceName: String { namespace.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var localSlug: String {
@@ -37,7 +44,7 @@ struct ProfileDraft {
         if serverName.isEmpty { return "Enter the server's platform name." }
         if localSlug.isEmpty || localSlug == "mcp" { return "Choose a server name that can be used in a local MCP path." }
         if serverName.contains(where: { "/?#".contains($0) }) { return "Enter the server name separately from its MCP URL." }
-        if agentID.isEmpty { return "Enter the active Agent ID from your platform's Agents page." }
+        if let message = ProfileDraft.agentValidationMessage(agent) { return message }
         if endpoint == nil { return "Enter an HTTP or HTTPS MCP URL with a host and no embedded credentials or fragment." }
         return nil
     }

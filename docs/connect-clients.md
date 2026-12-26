@@ -312,6 +312,9 @@ expiry and redacted errors. A reachable host does not prove MCP authorization.
 Background renewal stays within the existing session. After signing in,
 choosing **Reconnect** explicitly authorizes a fresh session when the previous
 one has expired or requires authorization.
+To fix a wrong or rotated Agent ID, choose **Edit Agent ID…** from a profile's
+**More actions** menu. It keeps the saved credentials and sign-in; choose
+**Reconnect** afterwards to use the new agent.
 
 ```bash
 mcp-runtime adapter service install
