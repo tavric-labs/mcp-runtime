@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// fakeRegistry is an in-memory registry and local docker daemon.
-type fakeRegistry struct {
+// ctxRegistry is an in-memory registry and local docker daemon.
+type ctxRegistry struct {
 	remote     map[string]string // ref -> hash label
 	local      map[string]string // image -> hash label
 	existsErr  error
@@ -20,11 +20,11 @@ type fakeRegistry struct {
 	labelValue func(ref, stored string) string
 }
 
-func newFakeRegistry() *fakeRegistry {
-	return &fakeRegistry{remote: map[string]string{}, local: map[string]string{}}
+func newCtxRegistry() *ctxRegistry {
+	return &ctxRegistry{remote: map[string]string{}, local: map[string]string{}}
 }
 
-func (f *fakeRegistry) options(platform string) Options {
+func (f *ctxRegistry) options(platform string) Options {
 	return Options{
 		Registry: "ghcr.io/acme/mcp-runtime",
 		Platform: platform,
@@ -244,7 +244,7 @@ func TestContextHashInContextSymlinkUsesLinkText(t *testing.T) {
 
 func TestEnsureContextImageReuseAndRebuild(t *testing.T) {
 	dir, df := newContext(t)
-	reg := newFakeRegistry()
+	reg := newCtxRegistry()
 	opts := reg.options("linux/amd64")
 	const local = "registry.registry.svc.cluster.local:5000/policy-mcp-server:e2e"
 	builds := 0
@@ -289,7 +289,7 @@ func TestEnsureContextImageReuseAndRebuild(t *testing.T) {
 
 func TestEnsureContextImagePlatformChangesRef(t *testing.T) {
 	dir, df := newContext(t)
-	reg := newFakeRegistry()
+	reg := newCtxRegistry()
 	build := func() error { return nil }
 	a, err := EnsureContextImage(context.Background(), dir, df, nil, "demo:e2e", reg.options("linux/amd64"), build)
 	if err != nil {
@@ -306,7 +306,7 @@ func TestEnsureContextImagePlatformChangesRef(t *testing.T) {
 
 func TestEnsureContextImageRegistryErrorBuilds(t *testing.T) {
 	dir, df := newContext(t)
-	reg := newFakeRegistry()
+	reg := newCtxRegistry()
 	reg.existsErr = errors.New("registry unreachable")
 	builds := 0
 	res, err := EnsureContextImage(context.Background(), dir, df, nil, "demo:e2e", reg.options("linux/amd64"), func() error { builds++; return nil })
@@ -317,7 +317,7 @@ func TestEnsureContextImageRegistryErrorBuilds(t *testing.T) {
 
 func TestEnsureContextImageMismatchedLabelRebuilds(t *testing.T) {
 	dir, df := newContext(t)
-	reg := newFakeRegistry()
+	reg := newCtxRegistry()
 	builds := 0
 	build := func() error { builds++; return nil }
 	opts := reg.options("linux/amd64")
@@ -334,7 +334,7 @@ func TestEnsureContextImageMismatchedLabelRebuilds(t *testing.T) {
 
 func TestEnsureContextImageBuildFailureAndNoPushWhenDisabled(t *testing.T) {
 	dir, df := newContext(t)
-	reg := newFakeRegistry()
+	reg := newCtxRegistry()
 	opts := reg.options("linux/amd64")
 	boom := errors.New("boom")
 	if _, err := EnsureContextImage(context.Background(), dir, df, nil, "demo:e2e", opts, func() error { return boom }); !errors.Is(err, boom) {
@@ -356,7 +356,7 @@ func TestEnsureContextImageEscapingSymlinkBuildsUncached(t *testing.T) {
 	if err := os.Symlink(filepath.Join(outside, "x"), filepath.Join(dir, "escape")); err != nil {
 		t.Skip("symlinks unsupported")
 	}
-	reg := newFakeRegistry()
+	reg := newCtxRegistry()
 	builds := 0
 	res, err := EnsureContextImage(context.Background(), dir, df, nil, "demo:e2e", reg.options("linux/amd64"), func() error { builds++; return nil })
 	if err != nil || res.Action != ActionBuild || builds != 1 || len(reg.pushes) != 0 || res.CacheRef != "" {
@@ -366,7 +366,7 @@ func TestEnsureContextImageEscapingSymlinkBuildsUncached(t *testing.T) {
 
 func TestEnsureContextImageRejectsBadInput(t *testing.T) {
 	dir, df := newContext(t)
-	reg := newFakeRegistry()
+	reg := newCtxRegistry()
 	if _, err := EnsureContextImage(context.Background(), dir, df, nil, "demo:e2e", reg.options("linux/s390x"), nil); err == nil {
 		t.Fatal("unsupported platform accepted")
 	}
