@@ -43,3 +43,39 @@ func TestEmptyAgentListHint(t *testing.T) {
 		}
 	}
 }
+
+func TestDeactivatePrintsUndoHintAndCreateHintUsesPlaceholders(t *testing.T) {
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("content-type", "application/json")
+		_, _ = w.Write([]byte(`{"agent":{"id":"agt_1","name":"Bot","team_slug":"acme","status":"inactive"}}`))
+	}))
+	defer api.Close()
+	t.Setenv(authfile.EnvAPIToken, "token-1")
+	t.Setenv(authfile.EnvAPIURL, api.URL)
+	t.Setenv("MCP_RUNTIME_CONFIG_DIR", t.TempDir())
+	var hints bytes.Buffer
+	orig := hintWriter
+	hintWriter = &hints
+	defer func() { hintWriter = orig }()
+
+	cmd := newStatusCmd("deactivate", false)
+	cmd.SetArgs([]string{"agt_1"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(hints.String(), "Undo: mcp-runtime agent reactivate agt_1") {
+		t.Fatalf("hints = %q", hints.String())
+	}
+
+	hints.Reset()
+	create := newCreateCmd()
+	create.SetArgs([]string{"acme", "--name", "Bot"})
+	if err := create.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"<grant-name>", "--namespace <server-namespace>", "--tool <tool>"} {
+		if !strings.Contains(hints.String(), want) {
+			t.Fatalf("create hint %q missing %q", hints.String(), want)
+		}
+	}
+}

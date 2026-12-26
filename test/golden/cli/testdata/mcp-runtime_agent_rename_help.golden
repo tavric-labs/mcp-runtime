@@ -1,7 +1,15 @@
-Rename an agent without changing its ID
+Change an agent's display name. Its agent ID, grants and sessions are not
+affected. You must be an administrator or an owner of the agent's team.
+
+Find the agent ID with: mcp-runtime agent list <team-slug>
+
+In the console: Agents.
 
 Usage:
   mcp-runtime agent rename <agent-id> [flags]
+
+Examples:
+  mcp-runtime agent rename agt_01arz3ndektsv4rrffq69g5fav --name "Build assistant"
 
 Flags:
   -h, --help          help for rename

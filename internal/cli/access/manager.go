@@ -198,7 +198,10 @@ func buildAccessManifest(opts accessManifestInitOptions) ([]byte, error) {
 		subject["teamID"] = teamID
 	}
 	if len(subject) == 0 {
-		return nil, core.NewWithBase(nil, "one of --human-id, --subject-from-token-file, --agent-id, or --team-id is required")
+		if opts.Kind == "MCPAgentSession" {
+			return nil, core.NewWithBase(nil, "one of --human-id, --agent-id, or --team-id is required")
+		}
+		return nil, core.NewWithBase(nil, "one of --human-id, --subject-from-token-file, --agent-id, or --team-id is required (find agent IDs with: mcp-runtime agent list <team-slug>)")
 	}
 	trust, err := normalizeAccessTrust(opts.Trust)
 	if err != nil {

@@ -1,11 +1,17 @@
-Revoke active agent sessions linked to this grant while leaving the grant itself enabled. This action uses the platform API and records audit events.
+Revoke active agent sessions linked to this grant while leaving the grant itself enabled. This action uses the platform API and records audit events; --use-kube is not supported.
+
+Sign in first: mcp-runtime auth login --api-url <platform-url>
 
 Usage:
   mcp-runtime access grant revoke-sessions <grant-name> [flags]
 
+Examples:
+  mcp-runtime access grant revoke-sessions <grant-name>
+  mcp-runtime access grant revoke-sessions <grant-name> --namespace mcp-team-acme
+
 Flags:
   -h, --help               help for revoke-sessions
-      --namespace string   Grant namespace (default "mcp-servers-org")
+      --namespace string   Namespace of the grant; team resources use mcp-team-<team-slug> (see the NAMESPACE column of list) (default "mcp-servers-org")
 
 Global Flags:
       --debug      Enable debug mode with structured error logging

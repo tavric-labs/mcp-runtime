@@ -72,7 +72,7 @@ In the console: Agents.`,
 				return err
 			}
 			core.Success(fmt.Sprintf("Created agent %s (%s) in team %s", agent.Name, agent.ID, agent.TeamSlug))
-			hint("Next: mcp-runtime access grant init <name> --server <server> --namespace <namespace> --agent-id %s", agent.ID)
+			hint("Next: mcp-runtime access grant init <grant-name> --server <server> --namespace <server-namespace> --agent-id %s --tool <tool>", agent.ID)
 			return nil
 		},
 	}
@@ -120,9 +120,9 @@ func newListCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&status, "status", "", "Filter by active or inactive status")
-	cmd.Flags().StringVar(&query, "query", "", "Filter by agent name")
-	cmd.Flags().StringVar(&cursor, "cursor", "", "Continue a paginated result")
+	cmd.Flags().StringVar(&status, "status", "", "Show only agents with this status: active or inactive")
+	cmd.Flags().StringVar(&query, "query", "", "Show only agents whose name contains this text (case-insensitive)")
+	cmd.Flags().StringVar(&cursor, "cursor", "", "Continue from the token printed after a previous list (\"More agents are available; pass --cursor ...\")")
 	cmd.Flags().IntVar(&limit, "limit", 50, "Maximum records (1-200)")
 	return cmd
 }
@@ -131,7 +131,14 @@ func newGetCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "get <agent-id>",
 		Short: "Show an agent's details",
-		Args:  cobra.ExactArgs(1),
+		Long: `Show an agent's name, team and status. The Team line also shows the team ID
+that access grant init takes as --team-id.
+
+Find the agent ID with: mcp-runtime agent list <team-slug>
+
+In the console: Agents.`,
+		Example: "  mcp-runtime agent get agt_01arz3ndektsv4rrffq69g5fav",
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := platformapi.NewPlatformClient()
 			if err != nil {
@@ -152,7 +159,14 @@ func newRenameCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "rename <agent-id>",
 		Short: "Rename an agent without changing its ID",
-		Args:  cobra.ExactArgs(1),
+		Long: `Change an agent's display name. Its agent ID, grants and sessions are not
+affected. You must be an administrator or an owner of the agent's team.
+
+Find the agent ID with: mcp-runtime agent list <team-slug>
+
+In the console: Agents.`,
+		Example: `  mcp-runtime agent rename agt_01arz3ndektsv4rrffq69g5fav --name "Build assistant"`,
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if strings.TrimSpace(name) == "" {
 				return fmt.Errorf("--name is required")
@@ -174,15 +188,16 @@ func newRenameCmd() *cobra.Command {
 }
 
 func newStatusCmd(action string, active bool) *cobra.Command {
-	long := "Stop an agent from being used. Its history is kept and its active sessions are revoked.\n\nIn the console: Agents."
+	long := "Stop an agent from being used. Its history is kept and its active sessions are revoked. You must be an administrator or an owner of the agent's team. Undo with: mcp-runtime agent reactivate <agent-id>\n\nFind the agent ID with: mcp-runtime agent list <team-slug>\n\nIn the console: Agents."
 	if active {
-		long = "Make a deactivated agent usable again.\n\nIn the console: Agents."
+		long = "Make a deactivated agent usable again. You must be an administrator or an owner of the agent's team.\n\nFind the agent ID with: mcp-runtime agent list <team-slug> --status inactive\n\nIn the console: Agents."
 	}
 	return &cobra.Command{
-		Use:   action + " <agent-id>",
-		Short: strings.ToUpper(action[:1]) + action[1:] + " an agent",
-		Long:  long,
-		Args:  cobra.ExactArgs(1),
+		Use:     action + " <agent-id>",
+		Short:   strings.ToUpper(action[:1]) + action[1:] + " an agent",
+		Long:    long,
+		Example: "  mcp-runtime agent " + action + " agt_01arz3ndektsv4rrffq69g5fav",
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := platformapi.NewPlatformClient()
 			if err != nil {
@@ -193,6 +208,9 @@ func newStatusCmd(action string, active bool) *cobra.Command {
 				return err
 			}
 			core.Success(fmt.Sprintf("%sd agent %s (status: %s)", strings.ToUpper(action[:1])+action[1:], agent.ID, agent.Status))
+			if !active {
+				hint("Undo: mcp-runtime agent reactivate %s", agent.ID)
+			}
 			return nil
 		},
 	}

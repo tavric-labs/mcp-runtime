@@ -1476,7 +1476,7 @@ mcp-runtime access explain [flags]
       --agent string         Agent ID (agt_...; see mcp-runtime agent list <team-slug>)
       --human string         Human ID: platform user ID or the sub claim from your identity provider
       --json                 Print a JSON decision for scripting
-      --namespace string     Namespace of the server (default "mcp-servers-org")
+      --namespace string     Namespace of the server; team servers use mcp-team-<team-slug> (default "mcp-servers-org")
       --policy-file string   Local rendered policy JSON file (skips live policy lookup)
       --rpc-method string    MCP JSON-RPC method to evaluate (default "tools/call")
       --server string        Server name (required)
@@ -1492,19 +1492,19 @@ mcp-runtime access grant apply [flags]
 
 # Delete an access grant
 mcp-runtime access grant delete <name> [flags]
-      --namespace string   Namespace (default "mcp-servers-org")
+      --namespace string   Namespace of the grant; team resources use mcp-team-<team-slug> (see the NAMESPACE column of list) (default "mcp-servers-org")
 
 # Disable a grant
 mcp-runtime access grant disable <name> [flags]
-      --namespace string   Namespace (default "mcp-servers-org")
+      --namespace string   Namespace of the grant; team resources use mcp-team-<team-slug> (see the NAMESPACE column of list) (default "mcp-servers-org")
 
 # Enable a grant
 mcp-runtime access grant enable <name> [flags]
-      --namespace string   Namespace (default "mcp-servers-org")
+      --namespace string   Namespace of the grant; team resources use mcp-team-<team-slug> (see the NAMESPACE column of list) (default "mcp-servers-org")
 
 # Get an access grant
 mcp-runtime access grant get <name> [flags]
-      --namespace string   Namespace (default "mcp-servers-org")
+      --namespace string   Namespace of the grant; team resources use mcp-team-<team-slug> (see the NAMESPACE column of list) (default "mcp-servers-org")
 
 # Write a grant file to review and apply
 mcp-runtime access grant init <name> [flags]
@@ -1514,11 +1514,11 @@ mcp-runtime access grant init <name> [flags]
       --force                            Replace output file if it already exists
       --human-id string                  Human ID: platform user ID (see mcp-runtime team user list <team-slug>) or the sub claim from your identity provider
       --mode string                      Grant policy mode: enforce or monitor (default "enforce")
-      --namespace string                 Manifest namespace (default "mcp-servers-org")
+      --namespace string                 Namespace to create the grant in, and the server's namespace unless --server-namespace is set (default "mcp-servers-org")
       --output string                    Output manifest path (default "grant.yaml")
       --policy-version string            Policy version (default "v1")
       --server string                    Server name (required)
-      --server-namespace string          Namespace of the server (default: --namespace)
+      --server-namespace string          Namespace of the server (default: the value of --namespace)
       --side-effect stringArray          Allowed side effect class: read, write, or destructive; repeat for multiple (default [read])
       --subject-from-token-file string   File containing a JWT; its sub claim becomes the human subject (grant to the identity a client will present; cannot be combined with --human-id)
       --team-id string                   Team ID, not the slug (see mcp-runtime agent get <agent-id>)
@@ -1528,12 +1528,12 @@ mcp-runtime access grant init <name> [flags]
 
 # List access grants
 mcp-runtime access grant list [flags]
-      --all-namespaces     List resources across all namespaces when no namespace is specified (default true)
-      --namespace string   Namespace to inspect
+      --all-namespaces     List every namespace unless --namespace is set; use --all-namespaces=false to list only the default namespace (mcp-servers-org) (default true)
+      --namespace string   List only this namespace (team resources use mcp-team-<team-slug>)
 
 # Revoke every session issued from a grant
 mcp-runtime access grant revoke-sessions <grant-name> [flags]
-      --namespace string   Grant namespace (default "mcp-servers-org")
+      --namespace string   Namespace of the grant; team resources use mcp-team-<team-slug> (see the NAMESPACE column of list) (default "mcp-servers-org")
 
 # Apply a session file
 mcp-runtime access session apply [flags]
@@ -1541,11 +1541,11 @@ mcp-runtime access session apply [flags]
 
 # Delete an access session
 mcp-runtime access session delete <name> [flags]
-      --namespace string   Namespace (default "mcp-servers-org")
+      --namespace string   Namespace of the session; team resources use mcp-team-<team-slug> (see the NAMESPACE column of list) (default "mcp-servers-org")
 
 # Get an access session
 mcp-runtime access session get <name> [flags]
-      --namespace string   Namespace (default "mcp-servers-org")
+      --namespace string   Namespace of the session; team resources use mcp-team-<team-slug> (see the NAMESPACE column of list) (default "mcp-servers-org")
 
 # Write a session file for an administrator to apply
 mcp-runtime access session init <name> [flags]
@@ -1554,12 +1554,12 @@ mcp-runtime access session init <name> [flags]
       --expires-in string              Optional relative expiry duration, for example 1h or 30m
       --force                          Replace output file if it already exists
       --human-id string                Human ID: platform user ID (see mcp-runtime team user list <team-slug>) or the sub claim from your identity provider
-      --namespace string               Manifest namespace (default "mcp-servers-org")
+      --namespace string               Namespace to create the session in, and the server's namespace unless --server-namespace is set (default "mcp-servers-org")
       --output string                  Output manifest path (default "session.yaml")
       --policy-version string          Policy version (default "v1")
       --revoked                        Initialize the session as revoked
       --server string                  Server name (required)
-      --server-namespace string        Namespace of the server (default: --namespace)
+      --server-namespace string        Namespace of the server (default: the value of --namespace)
       --team-id string                 Team ID, not the slug (see mcp-runtime agent get <agent-id>)
       --trust string                   Consented trust level: low, medium, or high (default "low")
       --upstream-token-key string      Secret key for --upstream-token-secret (default "token")
@@ -1567,16 +1567,16 @@ mcp-runtime access session init <name> [flags]
 
 # List access sessions
 mcp-runtime access session list [flags]
-      --all-namespaces     List resources across all namespaces when no namespace is specified (default true)
-      --namespace string   Namespace to inspect
+      --all-namespaces     List every namespace unless --namespace is set; use --all-namespaces=false to list only the default namespace (mcp-servers-org) (default true)
+      --namespace string   List only this namespace (team resources use mcp-team-<team-slug>)
 
 # Revoke an agent session
 mcp-runtime access session revoke <name> [flags]
-      --namespace string   Namespace (default "mcp-servers-org")
+      --namespace string   Namespace of the session; team resources use mcp-team-<team-slug> (see the NAMESPACE column of list) (default "mcp-servers-org")
 
 # Restore a revoked session
 mcp-runtime access session unrevoke <name> [flags]
-      --namespace string   Namespace (default "mcp-servers-org")
+      --namespace string   Namespace of the session; team resources use mcp-team-<team-slug> (see the NAMESPACE column of list) (default "mcp-servers-org")
 ```
 
 ### adapter commands
@@ -1677,10 +1677,10 @@ mcp-runtime agent get <agent-id> [flags]
 
 # List agents in a team
 mcp-runtime agent list <team-slug> [flags]
-      --cursor string   Continue a paginated result
+      --cursor string   Continue from the token printed after a previous list ("More agents are available; pass --cursor ...")
       --limit int       Maximum records (1-200) (default 50)
-      --query string    Filter by agent name
-      --status string   Filter by active or inactive status
+      --query string    Show only agents whose name contains this text (case-insensitive)
+      --status string   Show only agents with this status: active or inactive
 
 # Reactivate an agent
 mcp-runtime agent reactivate <agent-id> [flags]

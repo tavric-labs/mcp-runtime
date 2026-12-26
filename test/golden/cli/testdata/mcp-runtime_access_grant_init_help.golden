@@ -21,11 +21,11 @@ Flags:
   -h, --help                             help for init
       --human-id string                  Human ID: platform user ID (see mcp-runtime team user list <team-slug>) or the sub claim from your identity provider
       --mode string                      Grant policy mode: enforce or monitor (default "enforce")
-      --namespace string                 Manifest namespace (default "mcp-servers-org")
+      --namespace string                 Namespace to create the grant in, and the server's namespace unless --server-namespace is set (default "mcp-servers-org")
       --output string                    Output manifest path (default "grant.yaml")
       --policy-version string            Policy version (default "v1")
       --server string                    Server name (required)
-      --server-namespace string          Namespace of the server (default: --namespace)
+      --server-namespace string          Namespace of the server (default: the value of --namespace)
       --side-effect stringArray          Allowed side effect class: read, write, or destructive; repeat for multiple (default [read])
       --subject-from-token-file string   File containing a JWT; its sub claim becomes the human subject (grant to the identity a client will present; cannot be combined with --human-id)
       --team-id string                   Team ID, not the slug (see mcp-runtime agent get <agent-id>)

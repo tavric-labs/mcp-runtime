@@ -1,6 +1,9 @@
 A session is a time-limited or revocable consent to use a grant. The adapter
 creates one when an agent connects, so you rarely create sessions by hand.
 
+Listing, getting, deleting, revoking and applying sessions use the platform API
+(sign in with mcp-runtime auth login).
+
 In the console: Access control.
 
 Usage:

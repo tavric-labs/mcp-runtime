@@ -1,0 +1,20 @@
+Enable a grant by name. Sign in first with mcp-runtime auth login --api-url <platform-url>, or use --use-kube as an administrator.
+
+Find names and namespaces with: mcp-runtime access grant list
+
+In the console: Access control.
+
+Usage:
+  mcp-runtime access grant enable <name> [flags]
+
+Examples:
+  mcp-runtime access grant enable <name>
+  mcp-runtime access grant enable <name> --namespace mcp-team-acme
+
+Flags:
+  -h, --help               help for enable
+      --namespace string   Namespace of the grant; team resources use mcp-team-<team-slug> (see the NAMESPACE column of list) (default "mcp-servers-org")
+
+Global Flags:
+      --debug      Enable debug mode with structured error logging
+      --use-kube   Admin only: change Kubernetes directly with kubectl instead of the platform API (admin/dev/test)

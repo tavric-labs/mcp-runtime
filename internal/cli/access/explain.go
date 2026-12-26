@@ -77,26 +77,44 @@ func newExplainCmd(mgr *AccessManager) *cobra.Command {
 		Use:   "explain",
 		Short: "Check whether a tool call would be allowed",
 		Long: `Check whether a tool call would be allowed or denied, and why, without sending
-any traffic. The request is evaluated against the rendered gateway policy.
-Use it to debug a grant before or after you apply it. Sign in first.
-A server that requires agent sessions denies a request without one, so also
-pass --session and the --agent it was issued to.
+any traffic. The request is evaluated against the rendered gateway policy. Use
+it to debug a grant before or after you apply it.
+
+Sign in first: mcp-runtime auth login --api-url <platform-url>
 In the console: Access control.
 
-The default policy source is the live rendered policy for --server. Use --policy-file to evaluate a local rendered policy document instead. A denied decision is printed and exits with status 1; an allowed decision exits with status 0.
+Policy source
+  The default is the live rendered policy for --server. Use --policy-file to
+  evaluate a local rendered policy document instead.
 
-Explain evaluates the identity you supply, while the gateway evaluates the sub claim of the token the client presents. Use --token-file or --token-env to take the human identity from a token's sub claim (the signature is not verified and nothing else from the token is printed).`,
+Identity
+  For tools/call, name at least one of --human, --agent or --team (the same
+  values that access grant init takes as --human-id, --agent-id and
+  --team-id), or use --token-file or --token-env to take the human identity
+  from a token's sub claim. The signature is not verified and nothing else from the token is
+  printed. Explain evaluates the identity you supply, while the gateway
+  evaluates the sub claim of the token the client presents.
+
+Sessions
+  A server that requires agent sessions denies a request without one, so also
+  pass --session and the --agent it was issued to.
+
+Exit status
+  An allowed decision exits with status 0. A denied decision is printed and
+  exits with status 1.`,
 		Example: `  mcp-runtime access explain --server workspace-demo --namespace mcp-team-acme \
     --human alice@example.com --tool write-file
   mcp-runtime access explain --server workspace-demo --namespace mcp-team-acme \
-    --human alice@example.com --tool write-file --policy-file candidate-policy.json --json`,
+    --human alice@example.com --tool write-file --policy-file candidate-policy.json --json
+  mcp-runtime access explain --server workspace-demo --namespace mcp-team-acme \
+    --agent agt_01arz3ndektsv4rrffq69g5fav --session <session-id> --tool write-file`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.ExplainAccess(opts, cmd.OutOrStdout())
 		},
 	}
 	cmd.Flags().StringVar(&opts.Server, "server", "", "Server name (required)")
-	cmd.Flags().StringVar(&opts.Namespace, "namespace", core.DefaultServerNamespace, "Namespace of the server")
+	cmd.Flags().StringVar(&opts.Namespace, "namespace", core.DefaultServerNamespace, "Namespace of the server; team servers use mcp-team-<team-slug>")
 	cmd.Flags().StringVar(&opts.HumanID, "human", "", "Human ID: platform user ID or the sub claim from your identity provider")
 	cmd.Flags().StringVar(&opts.AgentID, "agent", "", "Agent ID (agt_...; see mcp-runtime agent list <team-slug>)")
 	cmd.Flags().StringVar(&opts.TeamID, "team", "", "Team ID, not the slug (see mcp-runtime agent get <agent-id>)")

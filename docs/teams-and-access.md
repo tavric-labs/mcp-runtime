@@ -65,7 +65,7 @@ should treat the current resource namespace as the intended boundary.
 | Create a team | **Administration → Teams**, **New team** | `mcp-runtime team create <team-slug>` |
 | Add an existing account to a team | **Teams**, **Add existing user** | `mcp-runtime team user add <team-slug> <user-id> --role member` |
 | Create an agent | **Agents**, **Create agent identity** | `mcp-runtime agent create <team-slug> --name <name>` |
-| Give an agent access to a server | **Access control**, **Create grant** | `mcp-runtime access grant init <name> --server <server> --namespace <namespace> --agent-id <agent-id>`, then `mcp-runtime access grant apply --file grant.yaml` |
+| Give an agent access to a server | **Access control**, **Create grant** | `mcp-runtime access grant init <grant-name> --server <server> --namespace <server-namespace> --agent-id <agent-id> --tool <tool>`, then `mcp-runtime access grant apply --file grant.yaml` |
 | Revoke a session | **Access control**, the session's **Actions** menu, **Revoke** | `mcp-runtime access session revoke <name> --namespace <namespace>` |
 
 ## Provisioning a team namespace
