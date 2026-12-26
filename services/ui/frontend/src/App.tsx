@@ -102,19 +102,21 @@ export function App() {
 
   // A workspace that role gating no longer permits must not stay rendered, and
   // a shared deep link into one must not either. Both fall back to Servers.
+  // A signed-out visitor keeps the route: each workspace renders its own
+  // signed-out state with a sign-in prompt.
   useEffect(() => {
-    if (!authReady || route.workspace === "signin") {
+    if (!authReady || !auth.authenticated || route.workspace === "signin") {
       return;
     }
     const allowed = allowedTabs.some((tab) => tab.id === route.workspace);
     if (!allowed) {
       navigate({ workspace: "servers" }, { replace: true });
     }
-  }, [authReady, allowedTabs, route.workspace, navigate]);
+  }, [authReady, auth.authenticated, allowedTabs, route.workspace, navigate]);
 
   // Second line of defence behind AdminGuard.
   useEffect(() => {
-    if (authReady && route.workspace === "admin" && !isAdmin(auth)) {
+    if (authReady && auth.authenticated && route.workspace === "admin" && !isAdmin(auth)) {
       navigate({ workspace: "servers" }, { replace: true });
     }
   }, [authReady, route.workspace, auth, navigate]);

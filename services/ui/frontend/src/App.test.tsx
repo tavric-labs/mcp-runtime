@@ -368,20 +368,24 @@ describe("App", () => {
     expect(document.querySelector("iframe")).toBeNull();
   });
 
-  it("returns to Servers after signing in from a deep link", async () => {
-    const user = userEvent.setup();
+  it("keeps a signed-out deep link on its route and shows its signed-out state", async () => {
     window.location.hash = "#/keys";
+    stubRoutes({ "/auth/status": SIGNED_OUT, ...EMPTY_CATALOG });
+
+    renderApp();
+
+    expect(await screen.findByTestId("keys-signed-out")).toBeInTheDocument();
+    expect(window.location.hash).toBe("#/keys");
+  });
+
+  it("still sends a signed-in user away from a workspace their role cannot open", async () => {
+    window.location.hash = "#/admin";
     stubRoutes({
-      "/auth/status": SIGNED_OUT,
-      "/auth/login": ADMIN,
+      "/auth/status": { status: 200, body: { authenticated: true, principal: { role: "user", subject: "me" } } },
       ...EMPTY_CATALOG,
     });
 
     renderApp();
-    await openAccountSignIn(user);
-    await user.type(screen.getByTestId("login-email"), "admin@mcpruntime.org");
-    await user.type(screen.getByTestId("login-password"), "admin@123");
-    await user.click(screen.getByTestId("login-submit"));
 
     await waitFor(() => expect(window.location.hash).toBe("#/servers"));
   });
