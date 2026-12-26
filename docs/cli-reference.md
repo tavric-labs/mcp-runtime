@@ -1492,7 +1492,7 @@ mcp-runtime cluster cert wait --timeout 10m
 
 mcp-runtime cluster doctor                                   # pre-setup readiness
 mcp-runtime cluster identity status --server mcp-servers-org/example-server # workload issuer/route mTLS health
-KUBECONFIG=~/.kube/config mcp-runtime cluster diagnostics    # post-setup diagnostic
+mcp-runtime cluster diagnostics --kubeconfig ~/.kube/config --context <context> # post-setup diagnostic
 
 # Repair operator RBAC from this release after an image-only update.
 mcp-runtime cluster operator-rbac apply --kubeconfig /path/to/kubeconfig --context prod --dry-run
@@ -2138,9 +2138,13 @@ mcp-runtime cluster config [flags]
 
 # Diagnose an installed MCP Runtime cluster
 mcp-runtime cluster diagnostics [flags]
+      --context string      Kubernetes context to use
+      --kubeconfig string   Path to kubeconfig file (default: ~/.kube/config; auto-detects /etc/rancher/k3s/k3s.yaml on k3s hosts)
 
 # Check whether a cluster is ready for MCP Runtime setup
 mcp-runtime cluster doctor [flags]
+      --context string      Kubernetes context to use
+      --kubeconfig string   Path to kubeconfig file (default: ~/.kube/config; auto-detects /etc/rancher/k3s/k3s.yaml on k3s hosts)
 
 # Check workload issuer and trust-domain health
 mcp-runtime cluster identity status [flags]
