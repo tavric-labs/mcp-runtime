@@ -16,6 +16,7 @@ describe("AgentActivityPanel", () => {
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain("agent_id=agent-one");
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain("rpc_method=tools%2Fcall");
     expect(screen.getByText(/shared catalog servers may be excluded/)).toBeInTheDocument();
+    expect(screen.getByText(/401 missing_identity/)).toHaveTextContent("without an adapter identity");
     await userEvent.selectOptions(screen.getByLabelText("Activity time range"),"24");
     await screen.findByRole("group",{name:"Agent tool call totals"});
     expect(fetchMock.mock.calls.some(call=>String(call[0]).includes("window_hours=24"))).toBe(true);

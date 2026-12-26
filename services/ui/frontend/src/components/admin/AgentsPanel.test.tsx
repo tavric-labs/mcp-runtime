@@ -187,6 +187,7 @@ describe("AgentsPanel", () => {
     expect(screen.getByText(`mcp-runtime auth login --api-url ${window.location.origin}`)).toBeInTheDocument();
     expect(screen.getByText(/--server demo --namespace mcp-team-acme --agent agt_/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Point your MCP client at the adapter" })).toBeInTheDocument();
+    expect(screen.getByText(/401 missing_identity/)).toHaveTextContent("without an adapter identity");
     await user.click(screen.getByRole("tab", { name: "Access & sessions" }));
     await user.click(screen.getAllByRole("button", { name: "Disable" })[0]!);
     expect(screen.getByRole("alertdialog")).toHaveTextContent("loses access to demo unless another grant allows it");

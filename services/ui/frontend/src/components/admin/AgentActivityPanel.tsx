@@ -40,6 +40,7 @@ export function AgentActivityPanel({ agentID, platformAdmin, onConnect }: { agen
   return <section className="section" aria-label="Agent MCP activity" data-testid="agent-mcp-activity">
     <h2 className="section-title">MCP tool activity</h2>
     <p className="section-note">{platformAdmin ? "Recorded platform activity for this exact agent." : "Activity for this exact agent within namespaces and resource teams visible to your account. Calls to other teams or shared catalog servers may be excluded."} This shows observed MCP calls, not the agent’s complete task or intent.</p>
+    <p className="section-note">On the public platform, a call made without an adapter identity is recorded as Denied with 401 missing_identity. That denial is expected.</p>
     <div className="inline-actions">
       <SelectField label="Activity time range" value={hours} options={[{ value: "1", label: "Last hour" }, { value: "24", label: "Last 24 hours" }, { value: "168", label: "Last 7 days" }]} onChange={event => setHours(event.target.value)} />
       <Button variant="secondary" onClick={() => void query.refetch()}>Refresh activity</Button>
