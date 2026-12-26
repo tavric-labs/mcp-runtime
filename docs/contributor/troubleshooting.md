@@ -2,6 +2,13 @@
 
 Start from the symptom and inspect the narrowest surface first.
 
+**Audience:** contributors debugging the local Kind test-mode cluster.
+**Prerequisites:** the cluster from [Local Kind](local-kind.md) with the
+Traefik port-forward on `localhost:18080`, and `kubectl` pointed at the
+`kind-*` context (never a production context; see the repository guardrails).
+The examples use `./bin/mcp-runtime` from a source build; a release install uses
+`mcp-runtime` on PATH.
+
 ## Anonymous users can see MCPs
 
 Expected behavior:
@@ -198,11 +205,11 @@ a short polling loop. If policy looks correct but calls still fail, check
 gateway logs, the `Mcp-Session-Id` transport header, OAuth claims, and the
 verified adapter SPIFFE identity.
 
-Admin/operator fallback:
+Admin/operator fallback (`--use-kube` reads Kubernetes directly with an admin
+kubeconfig; sessions always require the platform API):
 
 ```bash
-mcp-runtime access grant list --namespace <namespace>
-mcp-runtime access session list --namespace <namespace>
+./bin/mcp-runtime access grant list --namespace <namespace> --use-kube
 ./bin/mcp-runtime server policy inspect <server-name> --namespace <namespace> --use-kube
 kubectl get cm -n <namespace> <server-name>-gateway-policy -o yaml
 ```
