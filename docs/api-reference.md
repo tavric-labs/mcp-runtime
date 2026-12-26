@@ -1,5 +1,7 @@
 # API Reference
 
+**Audience:** developers and operators who write `MCPServer` and `MCPAccessGrant` resources, call the platform HTTP APIs directly, or integrate a client. **Prerequisites:** a running MCP Runtime platform (see [Start here](start-here.md)) and a platform login or API key for any call that needs authentication. **Reading order:** [Core resources](#core-resources), [MCPServer surface](#mcpserver-surface), then [Grants and sessions](#grants-and-sessions); the HTTP sections from [Authentication API](#authentication-api) onward are lookup material. The CLI and console call these same APIs, so prefer them for day-to-day work.
+
 The MCP Runtime API has three layers:
 
 1. **CRDs** under `mcpruntime.org/v1alpha1`: `MCPServer`, `MCPAccessGrant`.
@@ -18,9 +20,9 @@ Traefik ingress (`internal/cli/setup/ingressmanifest/paths.go`, `k8s/10-gateway.
 | **runtime-api** | `mcp-runtime-api` | `/api/v1/runtime/*`, `/api/v1/deployments`, `/api/v1/dashboard/*`, `/api/v1/admin/deployments`, `/api/v1/admin/operations` |
 | **analytics-api** | `mcp-analytics-api` | `/api/v1/events`, `/api/v1/stats`, `/api/v1/sources`, `/api/v1/event-types`, `/api/v1/analytics/*`, `/api/v1/user/analytics/*` |
 
-Platform login (`POST /api/v1/auth/login`) issues JWTs whose `aud` claim includes `platform-api`, `runtime-api`, and `analytics-api` so one bearer token works across the split surface (`pkg/passport`).
+Platform login (`POST /api/v1/auth/login`) issues JWTs whose `aud` claim is `platform-api` only. Clients keep sending that one token: on runtime and analytics routes Traefik calls a platform exchange handler that swaps it for a short-lived single-audience token, so a direct call to runtime-api or analytics-api with the login token is rejected (`pkg/passport`; see [Platform services](platform-services.md)).
 
-Each API service also serves unauthenticated `GET /health` and `GET /ready` outside `/api/v1`. `/ready` reports dependency health and returns `503` when it is missing: Postgres for platform-api, the Kubernetes client for runtime-api, and ClickHouse for analytics-api. The `mcp-gateway` sidecar has its own `/health`, `/ready`, `/config/status`, and `/metrics` endpoints; see [`docs/runtime-operations.md`](runtime-operations.md#gateway-policy-snapshots).
+Each API service also serves unauthenticated `GET /health` and `GET /ready` outside `/api/v1`. `/ready` reports dependency health and returns `503` when the dependency is unavailable: Postgres for platform-api, the Kubernetes client for runtime-api, and ClickHouse for analytics-api. The `mcp-gateway` sidecar has its own `/health`, `/ready`, `/config/status`, and `/metrics` endpoints; see [`docs/runtime-operations.md`](runtime-operations.md#gateway-policy-snapshots).
 
 ### Conventions
 
@@ -458,6 +460,7 @@ GET  /api/v1/runtime/grants               # List MCPAccessGrant resources
 GET  /api/v1/runtime/grants/{namespace}/{name}   # Get one MCPAccessGrant
 POST /api/v1/runtime/grants               # Authorized server/team owner or admin create/update
 DELETE /api/v1/runtime/grants/{namespace}/{name} # Delete one MCPAccessGrant
+POST /api/v1/runtime/grants/{namespace}/{name}/revoke-sessions # Revoke every session linked to one grant
 GET  /api/v1/runtime/sessions             # List platform-stored sessions
 GET  /api/v1/runtime/sessions/{namespace}/{name} # Get one MCPAgentSession
 POST /api/v1/runtime/sessions             # Admin/internal direct platform session apply
