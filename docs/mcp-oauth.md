@@ -1,5 +1,17 @@
 # MCP authorization with the optional mcp-auth server
 
+**Audience:** platform administrators who enable OAuth for MCP servers, and
+MCP server authors who set `spec.auth`.
+
+**Prerequisites:** a running platform (see [Self-hosting](self-hosting.md) for
+public installs), an OIDC identity provider you operate, DNS and TLS for the
+public hostnames, and `kubectl` access to the cluster.
+
+**Reading order:** the first sections explain the components and the provider
+checklist; then follow Public hostnames and TLS, Configure Keycloak, Write the
+connector file, Configure the MCPServer resource, Deploy through setup and
+Verify the flow. The remaining sections are reference and recovery material.
+
 MCP OAuth authorization is optional. An MCP server enables it by including
 `spec.auth`; omitting `spec.auth` leaves OAuth disabled. The bundled
 `mcp-auth-server` is also optional because a deployment may use an external
@@ -183,7 +195,8 @@ All four provider endpoints must use HTTPS in production. Explicit endpoints
 are useful when the auth pod cannot hairpin through the public ingress. For an
 in-cluster provider, keep the public `token_endpoint` for discovery and add
 `token_endpoint_internal` with the private HTTPS Service URL plus
-`token_endpoint_server_name` matching the provider certificate. If an internal
+`token_endpoint_server_name` matching the provider certificate. The sample
+above also sets `jwks_uri_internal` for the same reason. If an internal
 endpoint is used, it must still be HTTPS and use a certificate trusted by the
 auth server; an internal HTTP shortcut is test-only.
 
@@ -501,7 +514,7 @@ command checks that:
   not, so the command refuses (also under `--dry-run`), names the method and the
   missing connector, and writes nothing. Repair the state with
   `mcp-runtime cluster mcp-auth connector apply` (add the missing entry) or
-  `mcp-runtime cluster gateway apply` (restores `gateway-login-*` entries), then
+  `mcp-runtime gateway apply` (restores `gateway-login-*` entries), then
   apply the resource again. `connector apply` and `gateway apply` run the same
   check on their final files; `connector apply` refuses only a change that makes a
   login method newly point at a missing connector, so it can still repair one.
@@ -510,7 +523,7 @@ The command adds a login method `res-<id>`, a resource client named
 `resource:<id>` and a connector `resource-login-<id>` to the wiring MCP Auth
 reads, and restarts MCP Auth only when something changed. Entries it does not own
 are kept as written, including the connectors the installation set up and the
-[credential gateway's](#other-identity-providers) `form-*` logins, and re-applying
+[credential gateway's](cli-reference.md#optional-mcp-auth-credential-gateway) `form-*` logins, and re-applying
 the gateway keeps these entries too. The resource's key stays with its server:
 only the public half is registered.
 
@@ -524,10 +537,13 @@ MCP Auth 0.8.0 or later, which supports login `downstream_token`
 
 ## Clean setup and credential preservation
 
-`hack/deploy/reference/reset.sh --yes --wait` destructively resets MCP
-Runtime namespaces and workload data. Use it for a clean reinstall, not normal
-upgrades. By default it writes a `0700` backup directory under
-`~/.mcpruntime/backups/mcpruntime-org` and backup files are `0600`.
+`hack/deploy/reference/reset.sh` destructively resets MCP Runtime namespaces
+and workload data. Use it for a clean reinstall, not normal upgrades. The real
+run is `reset.sh --yes --confirm-cluster <cluster-uid> --recovery-snapshot <path>`
+and requires a checksum-verified full backup from the same cluster; it also
+retains a current credential snapshot. Backups go to a `0700` directory under
+`~/.mcpruntime/backups/mcpruntime-org` (override with `MCP_TLS_BACKUP_DIR`) and
+backup files are `0600`.
 
 The backup preserves platform bootstrap secrets, TLS material, OIDC
 configuration, and auth configuration when those resources are included by the
@@ -550,8 +566,8 @@ MCP_DEPLOY_ENV=/secure/mcpruntime-org.env \
 
 Before cleaning, run `reset.sh --dry-run` and confirm its namespace list. For a
 fresh provider-backed install, prepare the env file, TLS Secret, signing-key
-Secret, connector file, selected connector, and provider secret first. Never
-use `--no-backup` on production unless the loss is intentional.
+Secret, connector file, selected connector, and provider secret first. The
+script has no option to skip the backup.
 
 After setup, verify in order: provider discovery; mcp-auth discovery and JWKS;
 mcp-auth readiness; platform admin login; Runtime server catalog, sessions,
@@ -570,8 +586,8 @@ After an installation that enables mcp-auth, run:
 ./bin/mcp-runtime cluster diagnostics
 ```
 
-The doctor skips mcp-auth when it is not installed. When it is installed, it
-checks the deployment rollout and the required signing-key and TLS Secret data;
+`cluster diagnostics` skips mcp-auth when it is not installed. When it is
+installed, it checks the deployment rollout and the required signing-key and TLS Secret data;
 use the reported `kubectl rollout status` or Secret/Certificate remedy before
 testing OAuth.
 
