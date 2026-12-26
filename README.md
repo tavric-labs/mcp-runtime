@@ -4,14 +4,14 @@
   <img src="website/static/brand/mcp-runtime-banner.png" alt="MCP Runtime: deploy, govern, and broker MCP servers using a Kubernetes-native control plane" />
 </p>
 
-[![Unit + Integration Tests](https://img.shields.io/github/check-runs/mcp-runtime/mcp-runtime/main?nameFilter=Unit%20%2B%20Integration%20Tests&label=Unit%20%2B%20Integration%20Tests)](https://github.com/mcp-runtime/mcp-runtime/actions/workflows/ci.yaml?query=branch%3Amain+job%3AUnit%20%2B%20Integration%20Tests)
-[![Live platform version](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmcp-runtime%2Fmcp-runtime%2Fmain%2F.github%2Fstatus%2Flive-platform.json)](https://github.com/mcp-runtime/mcp-runtime/deployments/production)
-[![QA E2E](https://img.shields.io/github/actions/workflow/status/mcp-runtime/mcp-runtime/ci.yaml?event=pull_request&label=QA%20E2E&job=QA%20E2E)](https://github.com/mcp-runtime/mcp-runtime/actions/workflows/ci.yaml?query=event%3Apull_request+job%3AQA%20E2E)
-[![Staging E2E](https://img.shields.io/github/actions/workflow/status/mcp-runtime/mcp-runtime/staging-e2e.yaml?branch=main&label=Staging%20E2E)](https://github.com/mcp-runtime/mcp-runtime/actions/workflows/staging-e2e.yaml)
-[![Gosec Scan](https://img.shields.io/github/actions/workflow/status/mcp-runtime/mcp-runtime/security-gosec.yaml?branch=main&label=Gosec%20Scan)](https://github.com/mcp-runtime/mcp-runtime/actions/workflows/security-gosec.yaml)
-[![Gitleaks Scan](https://img.shields.io/github/actions/workflow/status/mcp-runtime/mcp-runtime/security-gitleaks.yaml?branch=main&label=Gitleaks%20Scan)](https://github.com/mcp-runtime/mcp-runtime/actions/workflows/security-gitleaks.yaml)
-[![Trivy FS Scan](https://img.shields.io/github/actions/workflow/status/mcp-runtime/mcp-runtime/security-trivy.yaml?branch=main&label=Trivy%20FS%20Scan&job=Trivy%20FS%20Scan)](https://github.com/mcp-runtime/mcp-runtime/actions/workflows/security-trivy.yaml?query=branch%3Amain+job%3ATrivy%20FS%20Scan)
-[![Trivy Image Scan](https://img.shields.io/github/actions/workflow/status/mcp-runtime/mcp-runtime/security-trivy.yaml?branch=main&label=Trivy%20Image%20Scan&job=Trivy%20operator%20Image)](https://github.com/mcp-runtime/mcp-runtime/actions/workflows/security-trivy.yaml?query=branch%3Amain+event%3Apush)
+[![Unit + Integration Tests](https://img.shields.io/github/check-runs/mcp-runtime/mcp-runtime/main?nameFilter=Unit%20%2B%20Integration%20Tests&label=Unit%20%2B%20Integration%20Tests)](https://github.com/tavric-labs/mcp-runtime/actions/workflows/ci.yaml?query=branch%3Amain+job%3AUnit%20%2B%20Integration%20Tests)
+[![Live platform version](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmcp-runtime%2Fmcp-runtime%2Fmain%2F.github%2Fstatus%2Flive-platform.json)](https://github.com/tavric-labs/mcp-runtime/deployments/production)
+[![QA E2E](https://img.shields.io/github/actions/workflow/status/mcp-runtime/mcp-runtime/ci.yaml?event=pull_request&label=QA%20E2E&job=QA%20E2E)](https://github.com/tavric-labs/mcp-runtime/actions/workflows/ci.yaml?query=event%3Apull_request+job%3AQA%20E2E)
+[![Staging E2E](https://img.shields.io/github/actions/workflow/status/mcp-runtime/mcp-runtime/staging-e2e.yaml?branch=main&label=Staging%20E2E)](https://github.com/tavric-labs/mcp-runtime/actions/workflows/staging-e2e.yaml)
+[![Gosec Scan](https://img.shields.io/github/actions/workflow/status/mcp-runtime/mcp-runtime/security-gosec.yaml?branch=main&label=Gosec%20Scan)](https://github.com/tavric-labs/mcp-runtime/actions/workflows/security-gosec.yaml)
+[![Gitleaks Scan](https://img.shields.io/github/actions/workflow/status/mcp-runtime/mcp-runtime/security-gitleaks.yaml?branch=main&label=Gitleaks%20Scan)](https://github.com/tavric-labs/mcp-runtime/actions/workflows/security-gitleaks.yaml)
+[![Trivy FS Scan](https://img.shields.io/github/actions/workflow/status/mcp-runtime/mcp-runtime/security-trivy.yaml?branch=main&label=Trivy%20FS%20Scan&job=Trivy%20FS%20Scan)](https://github.com/tavric-labs/mcp-runtime/actions/workflows/security-trivy.yaml?query=branch%3Amain+job%3ATrivy%20FS%20Scan)
+[![Trivy Image Scan](https://img.shields.io/github/actions/workflow/status/mcp-runtime/mcp-runtime/security-trivy.yaml?branch=main&label=Trivy%20Image%20Scan&job=Trivy%20operator%20Image)](https://github.com/tavric-labs/mcp-runtime/actions/workflows/security-trivy.yaml?query=branch%3Amain+event%3Apush)
 [![Coverage](https://codecov.io/gh/mcp-runtime/mcp-runtime/branch/main/graph/badge.svg)](https://codecov.io/gh/mcp-runtime/mcp-runtime/branch/main)
 
 MCP Runtime is a Kubernetes control plane for [Model Context Protocol](https://modelcontextprotocol.io/) servers. It deploys MCP servers into your cluster, enforces per-tool access policy on every call, and records each decision for audit.
@@ -27,7 +27,7 @@ On every call, a gateway in front of the server checks the caller's identity, se
 A public preview runs at [platform.mcpruntime.org](https://platform.mcpruntime.org/). The same stack installs into your own cluster with `mcp-runtime setup`.
 
 - [Website](https://mcpruntime.org/) · [Docs](https://docs.mcpruntime.org/) ([`docs/`](docs/)) · [API reference](https://docs.mcpruntime.org/api-reference) · [Articles](https://articles.mcpruntime.org/)
-- Running or evaluating an internal MCP platform? Open a [GitHub issue](https://github.com/mcp-runtime/mcp-runtime/issues) with your use case, cluster shape, or integration feedback.
+- Running or evaluating an internal MCP platform? Open a [GitHub issue](https://github.com/tavric-labs/mcp-runtime/issues) with your use case, cluster shape, or integration feedback.
 
 > [!CAUTION]
 > MCP Runtime is alpha software. APIs, commands, and behavior are still evolving. Use the docs, CRDs, and `api/v1alpha1` types as the source of truth before production use.
@@ -67,7 +67,7 @@ or `wget` on macOS/Linux, or PowerShell on Windows.
 
 For self-hosting and source/contributor workflows, host tools include:
 
-- Go `1.26+` and Make for source builds and contributor workflows (release CLI installs do not need them)
+- Go `1.27+` and Make for source builds and contributor workflows (release CLI installs do not need them)
 - Docker or a Docker-compatible client, with the daemon running
 - `kubectl` on `PATH`, configured for the target cluster
 - `curl`, `jq`, and `python3` for documented dev and traffic-generation flows

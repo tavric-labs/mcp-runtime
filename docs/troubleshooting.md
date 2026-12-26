@@ -451,7 +451,7 @@ orphan workloads and does not repair a discovery failure.
 - Trace one tool call with [Follow an MCP request](request-debugging.md)
 - Run `mcp-runtime <command> --help` for flag reference
 - Run `mcp-runtime cluster diagnostics` for the full post-setup cluster diagnostic
-- Check [GitHub Issues](https://github.com/mcp-runtime/mcp-runtime/issues)
+- Check [GitHub Issues](https://github.com/tavric-labs/mcp-runtime/issues)
 - [Contributor Troubleshooting](contributor/troubleshooting.md) for development-environment specific issues
 
 ## Update and rollback

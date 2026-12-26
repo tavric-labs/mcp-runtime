@@ -452,7 +452,7 @@ rollback update manifest; restore only those changed fields.
 Verify signed-in login, CLI image publishing in all enabled scopes, server
 deployment, and anonymous denial for the org and team catalogs. Run hosted certificate/grant acceptance for allowed and
 denied calls as well. The
-[`test-mcpsnoop` example](https://github.com/mcp-runtime/mcp-runtime/tree/main/examples/test-mcpsnoop)
+[`test-mcpsnoop` example](https://github.com/tavric-labs/mcp-runtime/tree/main/examples/test-mcpsnoop)
 provides a separate unauthenticated two-tool server for payload inspection.
 
 ### Upgrading an existing cert-manager installation
@@ -539,12 +539,12 @@ https://auth.<domain>/mcp-auth/identity/callback
 
 For the `mcpruntime.org` demo, Keycloak is a separate Docker service on the
 Buddy VM (`devbox1`, `103.181.176.61`). Its
-[`Compose file`](https://github.com/mcp-runtime/mcp-runtime/blob/main/config/deployments/mcpruntime-org-keycloak-compose.yaml)
+[`Compose file`](https://github.com/tavric-labs/mcp-runtime/blob/main/config/deployments/mcpruntime-org-keycloak-compose.yaml)
 mounts the retained realm database at `/opt/keycloak/data` and caps Keycloak
 at 900 MiB on this 2 GiB VM. This H2 configuration is for a single-instance
 demo. The existing Caddy instance on that VM serves
 `keycloak.mcpruntime.org` using the
-[`Caddy site`](https://github.com/mcp-runtime/mcp-runtime/blob/main/config/deployments/mcpruntime-org-keycloak.Caddyfile) and
+[`Caddy site`](https://github.com/tavric-labs/mcp-runtime/blob/main/config/deployments/mcpruntime-org-keycloak.Caddyfile) and
 obtains and renews its Let's Encrypt certificate. The DNS A record for
 `keycloak.mcpruntime.org` must point to `103.181.176.61`.
 

@@ -45,4 +45,4 @@ Related: [Server Publishing](../publish-mcp-server.md),
 [MCPServer API](../api-reference.md#mcpserver-surface), and
 [runtime inventory](../platform-services.md).
 
-Source: [`pkg/policy/evaluator.go`](https://github.com/mcp-runtime/mcp-runtime/blob/main/pkg/policy/evaluator.go), [`services/runtime-api/internal/runtimeapi/live_inventory.go`](https://github.com/mcp-runtime/mcp-runtime/blob/main/services/runtime-api/internal/runtimeapi/live_inventory.go), and [`internal/cli/server/sync_tools.go`](https://github.com/mcp-runtime/mcp-runtime/blob/main/internal/cli/server/sync_tools.go).
+Source: [`pkg/policy/evaluator.go`](https://github.com/tavric-labs/mcp-runtime/blob/main/pkg/policy/evaluator.go), [`services/runtime-api/internal/runtimeapi/live_inventory.go`](https://github.com/tavric-labs/mcp-runtime/blob/main/services/runtime-api/internal/runtimeapi/live_inventory.go), and [`internal/cli/server/sync_tools.go`](https://github.com/tavric-labs/mcp-runtime/blob/main/internal/cli/server/sync_tools.go).

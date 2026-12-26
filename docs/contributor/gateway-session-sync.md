@@ -122,7 +122,7 @@ use the separate server-scoped session cache. A failed load or compilation keeps
 the previous complete document and its indexes. Indexes do not change policy JSON,
 revision digests or schema versions. Expiry, revocation and monitor/enforcing
 decisions are evaluated on every request; they are not cached decisions.
-See the [policy benchmark results](../../.codex/skills/cluster-ops/references/performance.md#policy-lookup-microbenchmarks)
+See the [policy benchmark results](https://github.com/tavric-labs/mcp-runtime/blob/main/.codex/skills/cluster-ops/references/performance.md#policy-lookup-microbenchmarks)
 for the bounded VM comparison and its limits.
 
 Refreshes and get-on-miss lookups are fenced against concurrent invalidation.

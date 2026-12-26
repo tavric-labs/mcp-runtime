@@ -34,7 +34,7 @@ Every chosen hostname must resolve to ingress and be covered by the serving
 certificate.
 
 For a single hostname, start from
-[`config/deployments/single-host.env.example`](https://github.com/mcp-runtime/mcp-runtime/blob/main/config/deployments/single-host.env.example).
+[`config/deployments/single-host.env.example`](https://github.com/tavric-labs/mcp-runtime/blob/main/config/deployments/single-host.env.example).
 The public settings map to these setup flags:
 
 | Environment variable | Setup flag | Meaning |
@@ -144,7 +144,7 @@ shows download progress, and retries failed transfers. Color is automatic in a
 terminal; set `NO_COLOR=1` to disable it.
 
 Browse all binaries on the
-[latest GitHub release](https://github.com/mcp-runtime/mcp-runtime/releases/latest).
+[latest GitHub release](https://github.com/tavric-labs/mcp-runtime/releases/latest).
 If macOS or Linux cannot find `mcp-runtime`, add `~/.local/bin` to your shell's
 `PATH`, for example with `export PATH="$HOME/.local/bin:$PATH"`.
 

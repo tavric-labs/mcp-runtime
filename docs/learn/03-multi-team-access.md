@@ -16,7 +16,7 @@ last of three modules, after [Module 2](02-first-governed-server.md).
 
 - Module 2 completed (you have deployed a server and understand grants)
 - Platform admin credentials for your own installation
-- Git, Go `1.26+`, and Docker for the example build
+- Git, Go `1.27+`, and Docker for the example build
 - Adapter-certificate identity enabled on the platform for successful tool calls
 
 MCP Runtime is alpha software. This walkthrough covers team namespaces,

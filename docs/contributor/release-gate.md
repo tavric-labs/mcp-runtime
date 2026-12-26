@@ -73,5 +73,5 @@ Validate workflow edits with
 
 After publication, follow the release-specific deployment note in
 `CHANGELOG.md` and the reference-platform procedure in
-[`hack/deploy/reference/`](../../hack/deploy/reference/README.md). That
-deployment is separate from this gate and a deliberate administrative action.
+[`hack/deploy/reference/`](https://github.com/tavric-labs/mcp-runtime/blob/main/hack/deploy/reference/README.md). That
+deployment is separate from this gate and is a deliberate administrative action.

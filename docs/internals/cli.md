@@ -52,7 +52,7 @@ tests, and the command help snapshots.
 | `kube/` | manifest apply, namespace, and kubectl-oriented helpers shared by command paths |
 | `platformapi/` | Platform API client for auth-backed access and runtime reads |
 | `platformapi/baseurl.go` | platform API base URL normalization used by auth and platform API clients |
-| `platformstatus/` | shared workload catalog, readiness rows, and quiet kubectl status probes for `status` and `ops status` |
+| `platformstatus/` | shared workload catalog, readiness rows, and quiet kubectl status probes used by `ops status` |
 | `certmanager/` | cert-manager, private CA, and ACME helpers shared by setup and `cluster cert` |
 | `cluster/ingress.go` | ingress configuration option structs shared by setup and cluster managers |
 | `registry/` | registry manager, registry status/info/provision/enable-auth, registry push, and platform registry defaults |

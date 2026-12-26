@@ -108,7 +108,7 @@ mcp-runtime server metrics workspace-demo --namespace mcp-team-acme
 | `oauth-example-go-2025-11-25-gateway` | Go | `go run .` | `whoami`, `aaa-ping`, `echo`, `add`, `upper`, `lower`, `slugify`, `create_task`, `draft_release_note` |
 | `example-python-2025-11-25-gateway` | Python | `python app.py` | `echo`, `add`, `multiply`, `upper`, `lower`, `ping`, `reverse` |
 | `example-rust-2025-11-25-gateway` | Rust | `cargo run` | `repeat`, `word_count`, `extract_keywords` |
-| `oauth-example-typescript-2025-06-18-standalone` | TypeScript | See [the example README](https://github.com/mcp-runtime/mcp-runtime/blob/main/examples/oauth-example-typescript-2025-06-18/README-oauth-example-typescript-2025-06-18.md) | `whoami` (server-side OAuth) |
+| `oauth-example-typescript-2025-06-18-standalone` | TypeScript | See [the example README](https://github.com/tavric-labs/mcp-runtime/blob/main/examples/oauth-example-typescript-2025-06-18/README-oauth-example-typescript-2025-06-18.md) | `whoami` (server-side OAuth) |
 
 The Go, Python, and Rust examples listen on `http://localhost:8088/mcp` by
 default. The Go server validates OAuth tokens directly when OAuth settings are
@@ -2439,7 +2439,7 @@ image, identity connector, signing key and PVC are untouched, and every other
 resource keeps its login. The operator retains the administrator-owned gateway
 audience/scope registration across MCPServer events. Header values are never stored
 by Runtime: the gateway keeps them in memory (see below for restart behavior). Use
-[the example](../examples/credential-form-demo/README.md) for a deployable upstream.
+[the example](https://github.com/tavric-labs/mcp-runtime/blob/main/examples/credential-form-demo/README.md) for a deployable upstream.
 The raw header upstream and gateway OAuth URL remain different endpoints; Runtime does
 not rewrite catalog URLs.
 

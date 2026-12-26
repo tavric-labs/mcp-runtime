@@ -32,4 +32,4 @@ Related: [Client Connections](../connect-clients.md),
 [request flow](../internals/request-flows.md), and
 [Runtime Operations](../runtime-operations.md).
 
-Source: [`services/mcp-gateway/proxy.go`](https://github.com/mcp-runtime/mcp-runtime/blob/main/services/mcp-gateway/proxy.go), [`internal/agentadapter/transport.go`](https://github.com/mcp-runtime/mcp-runtime/blob/main/internal/agentadapter/transport.go), and [`internal/cli/server/sync_tools.go`](https://github.com/mcp-runtime/mcp-runtime/blob/main/internal/cli/server/sync_tools.go).
+Source: [`services/mcp-gateway/proxy.go`](https://github.com/tavric-labs/mcp-runtime/blob/main/services/mcp-gateway/proxy.go), [`internal/agentadapter/transport.go`](https://github.com/tavric-labs/mcp-runtime/blob/main/internal/agentadapter/transport.go), and [`internal/cli/server/sync_tools.go`](https://github.com/tavric-labs/mcp-runtime/blob/main/internal/cli/server/sync_tools.go).

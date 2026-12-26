@@ -13,7 +13,7 @@ the platform's gateway, grants, sessions and telemetry can be checked.
 **Audience:** maintainers and platform operators who verify a production
 deployment. It is not a customer guide. **Prerequisites:** a checkout of this
 repository, the Go version in `go.mod`, and, for the production sections,
-`mcp-runtime auth login` as a platform administrator plus the reviewed release
+`mcp-runtime auth login` plus the reviewed release
 CLI. **Reading order:** Tools, Data and limits, Local checks (any machine),
 then Production deployment and the shared post-deployment auditor (operators
 only).

@@ -702,7 +702,7 @@ Tokens are signed with ES256. Only platform-api receives the private key
 (`JWT_VERIFY_KEY`) and pin the algorithm, so a compromised backend can verify
 tokens but cannot mint them. Each token carries a `kid`, and the verification
 set may hold several keys so a rotation overlaps; see
-[platform token keys](../hack/deploy/reference/platform-token-keys.md).
+[platform token keys](https://github.com/tavric-labs/mcp-runtime/blob/main/hack/deploy/reference/platform-token-keys.md).
 Password and OIDC login issue a token with only `aud: ["platform-api"]`.
 Clients keep sending that one token to the platform gateway. On runtime and
 analytics routes, Traefik calls a fixed-target platform exchange handler and
@@ -1084,7 +1084,7 @@ mcp-runtime ops events
 mcp-runtime ops logs ingest --since 15m --follow
 mcp-runtime ops logs grafana --tail 500
 
-# Local UI / API access (127.0.0.1 only; targets: analytics-api, grafana,
+# Local UI / API access (listens on 127.0.0.1 by default; --address changes it; targets: analytics-api, grafana,
 # platform-api, prometheus, runtime-api, ui; --port overrides the local port)
 mcp-runtime ops port-forward ui
 mcp-runtime ops port-forward grafana

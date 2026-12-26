@@ -13,7 +13,7 @@ order:** after [Module 1](01-core-concepts.md), before
 **Prerequisites:**
 
 - Module 1 completed (you understand Grants, Sessions, and the gateway)
-- `mcp-runtime` CLI installed from the [latest GitHub release](https://github.com/mcp-runtime/mcp-runtime/releases/latest)
+- `mcp-runtime` CLI installed from the [latest GitHub release](https://github.com/tavric-labs/mcp-runtime/releases/latest)
 - An account and team membership on an existing platform, or a local cluster running
   (the commands below use the team slug `myteam`; replace it with yours)
 - Git, Go `1.27+`, and Docker with its daemon running for the example build
@@ -43,7 +43,7 @@ mcp-runtime auth status    # confirm profile is active
 Clone the repo to use the workspace-assistant MCP server:
 
 ```bash
-git clone https://github.com/mcp-runtime/mcp-runtime
+git clone https://github.com/tavric-labs/mcp-runtime
 cd mcp-runtime/examples/oauth-example-go-2025-11-25
 ```
 

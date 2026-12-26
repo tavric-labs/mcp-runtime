@@ -1,7 +1,9 @@
 # Learn MCP Runtime
 
-This page is for new users and operators. Do the modules in order; each one
-lists its prerequisites. Three modules take you from the core concepts to a sample server and then to
+This page is for new users and operators. Do the modules in order. Modules 2 and 3
+list their prerequisites.
+
+Three modules take you from the core concepts to a sample server and then to
 multi-team access. Module 2 uses the public reference platform for user and
 team workflows. Module 3 needs an installation in your own environment
 because it covers platform administration. Start with the

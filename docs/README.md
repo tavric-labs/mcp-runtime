@@ -130,7 +130,7 @@ dashboard and API services, and observability components.
 ## Comparison
 
 For how MCP Runtime relates to MCP directories and to other MCP gateways, see
-the [README](https://github.com/mcp-runtime/mcp-runtime#comparison).
+the [README](https://github.com/tavric-labs/mcp-runtime#comparison).
 
 ## Governance, audit, and compliance
 
@@ -178,6 +178,6 @@ MCP Runtime is **alpha**. The architecture is stable enough to evaluate as gover
 
 ## Community
 
-- [GitHub Issues](https://github.com/mcp-runtime/mcp-runtime/issues): bug reports and feature requests
-- [GitHub Discussions](https://github.com/mcp-runtime/mcp-runtime/discussions): questions, ideas, and general discussion
-- [Releases](https://github.com/mcp-runtime/mcp-runtime/releases): changelog and binary downloads
+- [GitHub Issues](https://github.com/tavric-labs/mcp-runtime/issues): bug reports and feature requests
+- [GitHub Discussions](https://github.com/tavric-labs/mcp-runtime/discussions): questions, ideas, and general discussion
+- [Releases](https://github.com/tavric-labs/mcp-runtime/releases): changelog and binary downloads

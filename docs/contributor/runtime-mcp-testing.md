@@ -164,8 +164,9 @@ sessions are issued by the adapter; see the [Quickstart](../hosted-quickstart.md
 and the [staging E2E guide](staging-e2e.md) for the platform-backed flow.
 
 Use `init` to scaffold the manifests, then apply them. `--human-id` and
-`--agent-id` must be real platform values: a user ID from
-`mcp-runtime team user list <team-slug>` and an agent ID (`agt_...`) from
+`--agent-id` take real platform values: `--human-id` is a platform user ID (from
+`mcp-runtime team user list <team-slug>`) or the `sub` claim from your identity
+provider, and `--agent-id` is an agent ID (`agt_...`) from
 `mcp-runtime agent list <team-slug>`.
 
 ```bash

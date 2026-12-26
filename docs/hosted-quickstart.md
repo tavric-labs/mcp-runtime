@@ -83,7 +83,7 @@ shows download progress, and retries failed transfers. Color is automatic in a
 terminal; set `NO_COLOR=1` to disable it.
 
 Browse all binaries on the
-[latest GitHub release](https://github.com/mcp-runtime/mcp-runtime/releases/latest).
+[latest GitHub release](https://github.com/tavric-labs/mcp-runtime/releases/latest).
 If macOS or Linux cannot find `mcp-runtime`, add `~/.local/bin` to your shell's
 `PATH`, for example with `export PATH="$HOME/.local/bin:$PATH"`.
 
@@ -130,7 +130,7 @@ require Go.
 Clone the repo to get the example server source:
 
 ```bash
-git clone https://github.com/mcp-runtime/mcp-runtime
+git clone https://github.com/tavric-labs/mcp-runtime
 cd mcp-runtime/examples/oauth-example-go-2025-11-25
 ```
 
@@ -155,7 +155,7 @@ Validate the metadata, build the image, push it, and deploy:
 mcp-runtime server validate --metadata-dir .mcp
 
 mcp-runtime server build image workspace-demo --tag v1
-# Use the image ref this command prints; it is also saved in .mcp/servers.yaml.
+# Copy the "Push it with: ..." line that this command prints.
 
 mcp-runtime server push --image <image-ref-from-build> --scope tenant
 

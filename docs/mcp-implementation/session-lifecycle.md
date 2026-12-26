@@ -52,4 +52,4 @@ Related implementation: [gateway request flow](../internals/request-flows.md),
 [identity and authorization](../identity-and-authorization.md), and
 [adapter behavior](../runtime-operations.md#agent-adapters).
 
-Source: [`services/mcp-gateway/filter_auth.go`](https://github.com/mcp-runtime/mcp-runtime/blob/main/services/mcp-gateway/filter_auth.go), [`services/mcp-gateway/proxy.go`](https://github.com/mcp-runtime/mcp-runtime/blob/main/services/mcp-gateway/proxy.go), and [`internal/agentadapter/proxy.go`](https://github.com/mcp-runtime/mcp-runtime/blob/main/internal/agentadapter/proxy.go).
+Source: [`services/mcp-gateway/filter_auth.go`](https://github.com/tavric-labs/mcp-runtime/blob/main/services/mcp-gateway/filter_auth.go), [`services/mcp-gateway/proxy.go`](https://github.com/tavric-labs/mcp-runtime/blob/main/services/mcp-gateway/proxy.go), and [`internal/agentadapter/proxy.go`](https://github.com/tavric-labs/mcp-runtime/blob/main/internal/agentadapter/proxy.go).

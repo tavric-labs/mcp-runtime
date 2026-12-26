@@ -1,7 +1,7 @@
 site_name: MCP Runtime Docs
 site_url: https://docs.mcpruntime.org/
-repo_url: https://github.com/mcp-runtime/mcp-runtime
-repo_name: mcp-runtime/mcp-runtime
+repo_url: https://github.com/tavric-labs/mcp-runtime
+repo_name: tavric-labs/mcp-runtime
 edit_uri: edit/main/docs/
 docs_dir: .
 site_dir: ../site
