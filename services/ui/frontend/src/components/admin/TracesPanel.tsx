@@ -5,7 +5,7 @@ import { AsyncSection } from "./AsyncSection";
 import { traceExploreURL } from "./UsageAnalyticsPanel";
 import { listEvents, readOperations } from "../../api/admin";
 import { StatusBadge, decisionTone, outcomeTone } from "../../ui/Badge";
-import { actorLabel, decisionLabel } from "../usage/labels";
+import { actorLabel, decisionLabel, reasonText } from "../usage/labels";
 import { Button, ButtonLink } from "../../ui/Button";
 import { DataTable, buildColumns } from "../../ui/DataTable";
 import { TextField } from "../../ui/Field";
@@ -92,7 +92,10 @@ export function TracesPanel({ onSignIn }: TracesPanelProps) {
           sortValue: (row) => row.outcome,
           cell: (row) =>
             row.kind === "tool" ? (
-              <StatusBadge tone={decisionTone(row.outcome)}>{decisionLabel(row.outcome)}</StatusBadge>
+              <>
+                <StatusBadge tone={decisionTone(row.outcome)}>{decisionLabel(row.outcome)}</StatusBadge>
+                {row.reason ? <span className="cell-detail" title={row.reason}>{reasonText(row.reason) ?? row.reason}</span> : null}
+              </>
             ) : (
               <StatusBadge tone={outcomeTone(row.outcome)}>{sentenceCase(row.outcome)}</StatusBadge>
             ),
