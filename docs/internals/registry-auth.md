@@ -1,5 +1,14 @@
 # Registry authentication
 
+Audience: operators who install or maintain the bundled registry, and
+maintainers changing registry auth. It assumes a working install and
+administrator access. Read [Default for production-shaped
+installs](#default-for-production-shaped-installs) first. Use [Manual
+activation](#manual-activation) only for an existing install, and read
+[Bundled broker dependency](#bundled-broker-dependency) before maintenance
+that could empty node image caches. For the request path through the public
+route, see [Request Flows](request-flows.md#registry-publish-and-pull).
+
 ## Default for production-shaped installs
 
 `mcp-runtime setup` finishes by enabling Distribution token authentication on
@@ -76,16 +85,17 @@ Publication helpers run only in the trusted `registry` namespace and mount
 runtime-api publication (`server push`) and to the in-cluster helper used by
 `setup`, `update`, and `admin registry push`. The service publication
 credential is never copied into team pull Secrets or placed in helper commands.
-Runtime API publication selects this namespace from the live registry configuration. Its namespace-scoped Role permits helper pods and logs without Secret reads or pod exec; archive-transfer Secrets remain in `mcp-platform`.
+Runtime API publication selects this namespace from the live registry
+configuration. Its namespace-scoped Role permits helper pods and logs without
+Secret reads or pod exec; archive-transfer Secrets remain in `mcp-platform`.
 
 Helpers carry the `app.kubernetes.io/name: registry-push-helper` label, which
 the registry NetworkPolicy uses to admit them and to grant their egress.
 
 Anonymous pushes are rejected once backend authentication is active, including
-pushes through a `kubectl port-forward` to the registry Service. The reference
-deployment's `mcp-runtime update --build` delegates builds and
-publication to `mcp-runtime update --build` with existing approved Docker
-credentials. It never replaces repository-scoped workload pull Secrets with
+pushes through a `kubectl port-forward` to the registry Service. In the reference
+deployment, `mcp-runtime update --build` publishes with your existing approved
+Docker credentials (see `hack/deploy/reference/README.md`). It never replaces repository-scoped workload pull Secrets with
 the install admin credential.
 
 ## Network policy
