@@ -2,6 +2,8 @@
 //
 // These tests use controller-runtime's envtest to spin up a local API server
 // and test the operator controller WITHOUT requiring a real Kubernetes cluster.
+// The shared harness (test/integration/harness) starts one control plane and
+// one manager per package from TestMain; each test works in its own namespace.
 //
 // envtest provides:
 //   - Local API server (kube-apiserver)
@@ -14,252 +16,133 @@
 //   - Networking
 //
 // Prerequisites:
-//   - Install envtest binaries: setup-envtest use -p path k8s/1.28
+//   - Install envtest binaries: setup-envtest use -p path
 //   - Set KUBEBUILDER_ASSETS to the path of the binaries
 //
-// Run with: go test -v ./test/integration/...
+// Run with: go test -p 1 -v ./test/integration/...
 package integration
 
 import (
 	"context"
-	"fmt"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
 	mcpv1alpha1 "mcp-runtime/api/v1alpha1"
 	"mcp-runtime/internal/operator"
+	"mcp-runtime/test/integration/harness"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-	controllerconfig "sigs.k8s.io/controller-runtime/pkg/config"
-	"sigs.k8s.io/controller-runtime/pkg/envtest"
-	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	"sigs.k8s.io/controller-runtime/pkg/metrics/server"
 )
 
-// TestControllerWithEnvtest tests the full controller setup with envtest.
-func TestControllerWithEnvtest(t *testing.T) {
-	ctrl.SetLogger(zap.New(zap.UseDevMode(true)))
+func TestSetupWithManager(t *testing.T) {
+	t.Parallel()
+	harness.Skip(t)
 
-	// Find CRD path (relative to test/integration/)
-	crdPath := filepath.Join("..", "..", "config", "crd", "bases")
-	assetsDir := os.Getenv("KUBEBUILDER_ASSETS")
-	if assetsDir == "" {
-		t.Skip("KUBEBUILDER_ASSETS is not set; skipping envtest integration")
-	}
-	if _, err := os.Stat(filepath.Join(assetsDir, "etcd")); err != nil {
-		t.Skipf("envtest binaries not found in KUBEBUILDER_ASSETS: %v", err)
-	}
-
-	testEnv := &envtest.Environment{
-		CRDDirectoryPaths:     []string{crdPath},
-		ErrorIfCRDPathMissing: true,
-		BinaryAssetsDirectory: assetsDir,
-	}
-
-	cfg, err := testEnv.Start()
-	if err != nil {
-		t.Fatalf("failed to start test environment: %v", err)
-	}
-	defer func() {
-		if err := testEnv.Stop(); err != nil {
-			t.Errorf("failed to stop test environment: %v", err)
-		}
-	}()
-
-	scheme := runtime.NewScheme()
-	_ = mcpv1alpha1.AddToScheme(scheme)
-	_ = appsv1.AddToScheme(scheme)
-	_ = corev1.AddToScheme(scheme)
-	_ = networkingv1.AddToScheme(scheme)
-
-	t.Run("GrantTargetCacheIndex", func(t *testing.T) {
-		testGrantTargetCacheIndex(t, cfg, scheme)
-	})
-
-	t.Run("SetupWithManager", func(t *testing.T) {
-		testSetupWithManager(t, cfg, scheme)
-	})
-
-	t.Run("ReconcileCreatesResources", func(t *testing.T) {
-		testReconcileCreatesResources(t, cfg, scheme)
-	})
-
-	t.Run("ReconcileHandlesDeletion", func(t *testing.T) {
-		testReconcileHandlesDeletion(t, cfg, scheme)
-	})
-
-	t.Run("ReconcileUsesDefaultsWithoutPersistingSpec", func(t *testing.T) {
-		testReconcileUsesDefaultsWithoutPersistingSpec(t, cfg, scheme)
-	})
-}
-
-func testSetupWithManager(t *testing.T, cfg *rest.Config, scheme *runtime.Scheme) {
-	mgr, err := ctrl.NewManager(cfg, ctrl.Options{
-		Scheme:     scheme,
+	mgr, err := ctrl.NewManager(harness.RESTConfig(), ctrl.Options{
+		Scheme:     harness.NewScheme(),
 		Metrics:    server.Options{BindAddress: "0"},
-		Controller: skipControllerNameValidation(),
+		Controller: harness.SkipNameValidation(),
 	})
 	if err != nil {
 		t.Fatalf("failed to create manager: %v", err)
 	}
-
 	reconciler := &operator.MCPServerReconciler{
 		Client:            mgr.GetClient(),
 		Scheme:            mgr.GetScheme(),
-		GatewayProxyImage: "example.com/mcp-gateway:test",
+		GatewayProxyImage: harness.GatewayProxyImage,
 	}
-
 	if err := reconciler.SetupWithManager(mgr); err != nil {
 		t.Fatalf("SetupWithManager failed: %v", err)
 	}
-	t.Log("SetupWithManager completed successfully")
 }
 
-func testReconcileCreatesResources(t *testing.T, cfg *rest.Config, scheme *runtime.Scheme) {
-	mgr, k8sClient, cancel := startManager(t, cfg, scheme)
-	defer cancel()
-
-	createNamespace(t, k8sClient, "test-create")
+func TestReconcileCreatesResources(t *testing.T) {
+	t.Parallel()
+	ns := harness.NewNamespace(t)
+	c := harness.Client()
 
 	replicas := int32(1)
-	mcpServer := &mcpv1alpha1.MCPServer{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "test-server",
-			Namespace: "test-create",
-		},
-		Spec: mcpv1alpha1.MCPServerSpec{
-			Image:        "nginx",
-			ImageTag:     "alpine",
-			Port:         80,
-			ServicePort:  80,
-			Replicas:     &replicas,
-			IngressHost:  "test.example.com",
-			IngressPath:  "/test",
-			IngressClass: "nginx",
-		},
-	}
-
-	ctx := context.Background()
-	if err := k8sClient.Create(ctx, mcpServer); err != nil {
+	mcpServer := harness.MCPServer(ns, "test-server", func(s *mcpv1alpha1.MCPServer) {
+		s.Spec.ImageTag = "alpine"
+		s.Spec.Port = 80
+		s.Spec.ServicePort = 80
+		s.Spec.Replicas = &replicas
+		s.Spec.IngressHost = "test.example.com"
+		s.Spec.IngressPath = "/test"
+		s.Spec.IngressClass = "nginx"
+	})
+	if err := c.Create(context.Background(), mcpServer); err != nil {
 		t.Fatalf("failed to create MCPServer: %v", err)
 	}
+	key := types.NamespacedName{Name: "test-server", Namespace: ns}
 
-	key := types.NamespacedName{Name: "test-server", Namespace: "test-create"}
-
-	// Verify resources are created
 	var deployment appsv1.Deployment
-	if err := waitForResource(ctx, k8sClient, &deployment, key, 30*time.Second); err != nil {
-		t.Fatalf("deployment not created: %v", err)
-	}
+	harness.WaitFor(t, 30*time.Second, &deployment, key)
 	if len(deployment.OwnerReferences) == 0 {
 		t.Error("deployment should have owner reference")
 	}
-
 	var service corev1.Service
-	if err := waitForResource(ctx, k8sClient, &service, key, 10*time.Second); err != nil {
-		t.Fatalf("service not created: %v", err)
-	}
-
+	harness.WaitFor(t, 30*time.Second, &service, key)
 	var ingress networkingv1.Ingress
-	if err := waitForResource(ctx, k8sClient, &ingress, key, 10*time.Second); err != nil {
-		t.Fatalf("ingress not created: %v", err)
-	}
-
-	_ = mgr // suppress unused warning
-	t.Log("All resources created with owner references")
+	harness.WaitFor(t, 30*time.Second, &ingress, key)
 }
 
-func testReconcileHandlesDeletion(t *testing.T, cfg *rest.Config, scheme *runtime.Scheme) {
-	_, k8sClient, cancel := startManager(t, cfg, scheme)
-	defer cancel()
-
-	createNamespace(t, k8sClient, "test-delete")
+func TestReconcileHandlesDeletion(t *testing.T) {
+	t.Parallel()
+	ns := harness.NewNamespace(t)
+	c := harness.Client()
+	ctx := context.Background()
 
 	replicas := int32(1)
-	mcpServer := &mcpv1alpha1.MCPServer{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "delete-test",
-			Namespace: "test-delete",
-		},
-		Spec: mcpv1alpha1.MCPServerSpec{
-			Image:        "nginx",
-			ImageTag:     "alpine",
-			Port:         80,
-			ServicePort:  80,
-			Replicas:     &replicas,
-			IngressHost:  "delete.example.com",
-			IngressPath:  "/delete",
-			IngressClass: "nginx",
-		},
-	}
-
-	ctx := context.Background()
-	if err := k8sClient.Create(ctx, mcpServer); err != nil {
+	mcpServer := harness.MCPServer(ns, "delete-test", func(s *mcpv1alpha1.MCPServer) {
+		s.Spec.ImageTag = "alpine"
+		s.Spec.Port = 80
+		s.Spec.ServicePort = 80
+		s.Spec.Replicas = &replicas
+		s.Spec.IngressHost = "delete.example.com"
+		s.Spec.IngressPath = "/delete"
+		s.Spec.IngressClass = "nginx"
+	})
+	if err := c.Create(ctx, mcpServer); err != nil {
 		t.Fatalf("failed to create MCPServer: %v", err)
 	}
+	key := types.NamespacedName{Name: "delete-test", Namespace: ns}
 
-	key := types.NamespacedName{Name: "delete-test", Namespace: "test-delete"}
-
-	// Wait for deployment to be created
 	var deployment appsv1.Deployment
-	if err := waitForResource(ctx, k8sClient, &deployment, key, 30*time.Second); err != nil {
-		t.Fatalf("deployment not created: %v", err)
-	}
+	harness.WaitFor(t, 30*time.Second, &deployment, key)
 
-	// Delete MCPServer
-	if err := k8sClient.Delete(ctx, mcpServer); err != nil {
+	if err := c.Delete(ctx, mcpServer); err != nil {
 		t.Fatalf("failed to delete MCPServer: %v", err)
 	}
-
-	// Verify MCPServer is deleted
-	if err := waitForResourceDeletion(ctx, k8sClient, &mcpv1alpha1.MCPServer{}, key, 10*time.Second); err != nil {
-		t.Fatalf("MCPServer not deleted: %v", err)
-	}
-
-	t.Log("MCPServer deletion handled successfully")
+	harness.Eventually(t, 30*time.Second, func() (bool, string) {
+		err := harness.APIReader().Get(ctx, key, &mcpv1alpha1.MCPServer{})
+		return apierrors.IsNotFound(err), "MCPServer still present or unexpected error: " + errString(err)
+	})
 }
 
-func testReconcileUsesDefaultsWithoutPersistingSpec(t *testing.T, cfg *rest.Config, scheme *runtime.Scheme) {
-	_, k8sClient, cancel := startManager(t, cfg, scheme)
-	defer cancel()
-
-	createNamespace(t, k8sClient, "test-defaults")
-
-	// Create MCPServer with minimal spec
-	mcpServer := &mcpv1alpha1.MCPServer{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "defaults-test",
-			Namespace: "test-defaults",
-		},
-		Spec: mcpv1alpha1.MCPServerSpec{
-			Image:       "nginx",
-			IngressHost: "defaults.example.com",
-			IngressPath: "/defaults-test/mcp",
-		},
-	}
-
+func TestReconcileUsesDefaultsWithoutPersistingSpec(t *testing.T) {
+	t.Parallel()
+	ns := harness.NewNamespace(t)
+	c := harness.Client()
 	ctx := context.Background()
-	if err := k8sClient.Create(ctx, mcpServer); err != nil {
+
+	mcpServer := harness.MCPServer(ns, "defaults-test", func(s *mcpv1alpha1.MCPServer) {
+		s.Spec.IngressHost = "defaults.example.com"
+		s.Spec.IngressPath = "/defaults-test/mcp"
+	})
+	if err := c.Create(ctx, mcpServer); err != nil {
 		t.Fatalf("failed to create MCPServer: %v", err)
 	}
-
-	key := types.NamespacedName{Name: "defaults-test", Namespace: "test-defaults"}
+	key := types.NamespacedName{Name: "defaults-test", Namespace: ns}
 
 	var deployment appsv1.Deployment
-	if err := waitForResource(ctx, k8sClient, &deployment, key, 30*time.Second); err != nil {
-		t.Fatalf("deployment not created: %v", err)
-	}
+	harness.WaitFor(t, 30*time.Second, &deployment, key)
 	if len(deployment.Spec.Template.Spec.Containers) == 0 {
 		t.Fatal("deployment should have at least one container")
 	}
@@ -269,15 +152,13 @@ func testReconcileUsesDefaultsWithoutPersistingSpec(t *testing.T, cfg *rest.Conf
 	}
 
 	var service corev1.Service
-	if err := waitForResource(ctx, k8sClient, &service, key, 10*time.Second); err != nil {
-		t.Fatalf("service not created: %v", err)
-	}
+	harness.WaitFor(t, 30*time.Second, &service, key)
 	if len(service.Spec.Ports) == 0 || service.Spec.Ports[0].Port != 80 {
 		t.Fatalf("expected default service port 80, got %#v", service.Spec.Ports)
 	}
 
 	var updated mcpv1alpha1.MCPServer
-	if err := k8sClient.Get(ctx, key, &updated); err != nil {
+	if err := harness.APIReader().Get(ctx, key, &updated); err != nil {
 		t.Fatalf("failed to get MCPServer: %v", err)
 	}
 	if updated.Spec.Port != 0 {
@@ -291,83 +172,9 @@ func testReconcileUsesDefaultsWithoutPersistingSpec(t *testing.T, cfg *rest.Conf
 	}
 }
 
-// Helper functions
-
-func startManager(t *testing.T, cfg *rest.Config, scheme *runtime.Scheme) (ctrl.Manager, client.Client, context.CancelFunc) {
-	t.Helper()
-
-	mgr, err := ctrl.NewManager(cfg, ctrl.Options{
-		Scheme:         scheme,
-		LeaderElection: false,
-		Metrics:        server.Options{BindAddress: "0"},
-		Controller:     skipControllerNameValidation(),
-	})
-	if err != nil {
-		t.Fatalf("failed to create manager: %v", err)
+func errString(err error) string {
+	if err == nil {
+		return "<nil>"
 	}
-
-	reconciler := &operator.MCPServerReconciler{
-		Client:            mgr.GetClient(),
-		Scheme:            mgr.GetScheme(),
-		GatewayProxyImage: "example.com/mcp-gateway:test",
-	}
-
-	if err := reconciler.SetupWithManager(mgr); err != nil {
-		t.Fatalf("SetupWithManager failed: %v", err)
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-
-	go func() {
-		if err := mgr.Start(ctx); err != nil {
-			t.Logf("manager stopped: %v", err)
-		}
-	}()
-
-	time.Sleep(2 * time.Second) // Wait for cache to sync
-
-	return mgr, mgr.GetClient(), cancel
-}
-
-func skipControllerNameValidation() controllerconfig.Controller {
-	skip := true
-	return controllerconfig.Controller{SkipNameValidation: &skip}
-}
-
-func createNamespace(t *testing.T, c client.Client, name string) {
-	t.Helper()
-	ns := &corev1.Namespace{
-		ObjectMeta: metav1.ObjectMeta{Name: name},
-	}
-	if err := c.Create(context.Background(), ns); err != nil {
-		t.Logf("namespace %s may already exist: %v", name, err)
-	}
-}
-
-func waitForResource(ctx context.Context, c client.Client, obj client.Object, key types.NamespacedName, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if err := c.Get(ctx, key, obj); err == nil {
-			return nil
-		}
-		time.Sleep(500 * time.Millisecond)
-	}
-	return c.Get(ctx, key, obj)
-}
-
-func waitForResourceDeletion(ctx context.Context, c client.Client, obj client.Object, key types.NamespacedName, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if err := c.Get(ctx, key, obj); err != nil {
-			return nil // Resource deleted
-		}
-		time.Sleep(500 * time.Millisecond)
-	}
-	if err := c.Get(ctx, key, obj); err != nil {
-		if apierrors.IsNotFound(err) {
-			return nil
-		}
-		return fmt.Errorf("timed out waiting for resource %s/%s deletion: %w", key.Namespace, key.Name, err)
-	}
-	return fmt.Errorf("timed out waiting for resource %s/%s deletion", key.Namespace, key.Name)
+	return err.Error()
 }

@@ -210,11 +210,29 @@ the right place for Kubernetes API behavior that fake clients cannot represent.
 Run:
 
 ```bash
-go test ./test/integration/... -count=1
+export KUBEBUILDER_ASSETS=$(go run sigs.k8s.io/controller-runtime/tools/setup-envtest@v0.24.0 use -p path)
+go test -p 1 -race -count=1 ./test/integration/...
 ```
 
-If envtest assets are missing, follow the setup in `Makefile.operator` or the CI
-workflow.
+Use `-p 1` so only one envtest API server runs at a time. If envtest assets are
+missing the tests skip; set `MCP_REQUIRE_ENVTEST=1` to fail instead (CI).
+
+### envtest harness
+
+`test/integration/harness` is the shared harness. A package's `TestMain` calls
+`os.Exit(harness.Start(m))`, which starts one envtest control plane and one
+manager running the production `MCPServerReconciler` and its field indexes, and
+waits for `WaitForCacheSync` before running tests. Helpers:
+
+- `harness.NewNamespace(t)` creates a unique per-test namespace (deleted in
+  cleanup) and skips the test when envtest is unavailable; `harness.Name(t, prefix)`
+  gives unique object names (use them for cluster-scoped objects too).
+- `harness.Eventually(t, timeout, fn)` polls every 25ms; `harness.WaitFor`
+  waits for an object. Do not use fixed sleeps.
+- `harness.Client()`, `APIReader()` (uncached), `RESTConfig()`, and the
+  `MCPServer` / `MCPAccessGrant` fixture builders.
+
+Because namespaces are unique, tests can call `t.Parallel()`.
 
 The Platform API team intent tests use disposable PostgreSQL 17. Set
 `MCP_PLATFORM_TEAM_INTENT_TEST_POSTGRES_DSN` to a loopback URL for the test
