@@ -2311,26 +2311,6 @@ func TestReconcileRecordsStatusForRefusedAndPendingServers(t *testing.T) {
 	}
 }
 
-func TestSetupWithManager(t *testing.T) {
-	// SetupWithManager requires a real manager which is typically tested
-	// via integration tests. This test verifies the reconciler struct
-	// is properly configured to be set up with a manager.
-	t.Run("reconciler has required fields for setup", func(t *testing.T) {
-		scheme := runtime.NewScheme()
-		_ = mcpv1alpha1.AddToScheme(scheme)
-
-		r := &MCPServerReconciler{
-			GatewayProxyImage: "example.com/mcp-gateway:test",
-			Scheme:            scheme,
-		}
-
-		// Verify the reconciler has the scheme set (required for SetupWithManager)
-		if r.Scheme == nil {
-			t.Fatal("Scheme should not be nil")
-		}
-	})
-}
-
 func TestGatewayExternalBaseURLSchemeFollowsIngressTLS(t *testing.T) {
 	server := func(annotations map[string]string) *mcpv1alpha1.MCPServer {
 		return &mcpv1alpha1.MCPServer{
