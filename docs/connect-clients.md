@@ -331,8 +331,7 @@ LaunchAgent starts. The companion targets macOS 13 or later on Apple Silicon and
 authoritative target and Swift 5 language mode are in `hack/release/macos-adapter/package.sh`;
 use Xcode 14 or later from [Apple's Xcode distribution](https://developer.apple.com/xcode/)
 and select its command-line tools (`xcode-select --install` for the standalone
-tools). These requirements were reviewed on 2026-10-17; this change does not
-upgrade a developer's installed toolchain. The package script builds both
+tools). These requirements were reviewed on 2026-10-17. The package script builds both
 architectures without opening the app, starting the daemon or contacting a
 platform:
 
@@ -353,9 +352,11 @@ and [Developer ID guidance](https://developer.apple.com/developer-id/).
 Download `MCPRuntimeAdapter-unsigned-preview.zip` from the
 [GitHub release assets](https://github.com/tavric-labs/mcp-runtime/releases/latest).
 The same release includes the universal CLI and `SHA256SUMS` to verify downloads.
-The desktop archive is an unsigned preview; Developer ID signing and notarization
-are not configured for release automation yet. macOS may require you to allow
-the app in **System Settings → Privacy & Security** after opening it.
+The desktop archive is an unsigned preview.
+
+<a id="allow-the-unsigned-app"></a>
+**Allow the unsigned app.** The app is not Developer ID signed or notarized, so
+macOS may block it. If it does, see **System Settings > Privacy & Security**.
 
 Alternatively, install the CLI and desktop app together without sudo:
 
@@ -366,13 +367,16 @@ curl -fsSL https://raw.githubusercontent.com/mcp-runtime/mcp-runtime/main/instal
 The installer verifies both downloads against the release's `SHA256SUMS`, places
 the CLI in `~/.local/bin` and the app in `~/Applications/MCPRuntimeAdapter.app`.
 Set `MCP_RUNTIME_INSTALL_DIR` or `MCP_RUNTIME_APP_DIR` to choose other writable
-directories, or `MCP_RUNTIME_VERSION=v0.12.0` to choose a release. It preserves
+directories, or `MCP_RUNTIME_VERSION=vX.Y.Z` to choose a release; it must include the macOS preview. It preserves
 existing app bundles: quit and move the old app aside before reinstalling.
 It does not start the app or background service, sign in, or change profiles.
 
-Unzip the companion archive, drag **MCP Runtime Adapter.app** into
+Unzip the companion archive, drag **MCPRuntimeAdapter.app** into
 **Applications**, then open it. With no service installed, the empty screen
-offers **Install and start**. Sign in with `mcp-runtime auth login`, choose
+offers **Install and start**. The zip install does not put `mcp-runtime` on your
+PATH; sign in with
+`/Applications/MCPRuntimeAdapter.app/Contents/Helpers/mcp-runtime auth login --api-url <platform-url>`
+instead. With `mcp-runtime` on PATH, run `mcp-runtime auth login --api-url <platform-url>`. Then choose
 **Add your first profile**, and enter the server name and active Agent ID from
 the platform's **Agents** page. The team comes from the issued platform session.
 Set **Namespace** in Advanced connection settings only when the server is outside
@@ -416,9 +420,12 @@ CLI copies a stable managed binary and preserves profiles. The app and daemon
 require management protocol version 1. To remove startup
 and stop the daemon, run `mcp-runtime adapter service uninstall`; deleting the app alone does
 not uninstall the daemon. Remove stored profiles only through the explicit CLI
-purge option. Signing/notarization and real macOS sleep/wake, install/update/
-uninstall and two-profile desktop acceptance still need release evidence;
-Linux/headless compilation checks cannot establish those results.
+purge option.
+
+Preview: not yet Developer ID signed or notarized. Signing/notarization and real
+macOS sleep/wake, install/update/uninstall and two-profile desktop acceptance
+still need release evidence; Linux/headless compilation checks cannot establish
+those results.
 
 ## Optional header mode
 

@@ -19,6 +19,17 @@ enum ControlClientTests {
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
         expect(ControlClient.bundledCLI(in: app) == helper, "find packaged helper in Contents/Helpers")
 
+        expect(ControlClient.manageFailureMessage(action: "stop", detail: "").hasPrefix("Could not stop the adapter service."), "empty detail fallback names the action")
+        expect(ControlClient.manageFailureMessage(action: "start", detail: "a foreground daemon is running; stop it in its owning terminal").hasPrefix("The adapter is running in a Terminal window."), "foreground daemon text")
+        expect(ControlClient.manageFailureMessage(action: "stop", detail: "adapter daemon has not stopped").hasPrefix("The service is still shutting down."), "slow stop text")
+        let notReady = ControlClient.manageFailureMessage(action: "start", detail: "adapter service did not become ready; inspect profile permissions and listener conflicts")
+        expect(notReady.hasPrefix("The service did not become ready.") && notReady.contains("permissions") && notReady.contains("lsof -nP -iTCP:8099") && notReady.hasSuffix("inspect profile permissions and listener conflicts"), "not-ready text names both causes and keeps raw detail")
+        expect(ControlClient.manageFailureMessage(action: "start", detail: "boom") == "boom", "unknown detail verbatim")
+        expect(ControlClient.missingHelperMessage.contains("does not include the adapter helper"), "missing helper text")
+        do { try ControlClient.manage("bogus"); fatalError("invalid action accepted") } catch {
+            expect(error.localizedDescription.contains("bogus is not a service action"), "invalid action message")
+        }
+
         let config = (name: "test-mcpsnoop", url: "http://127.0.0.1:8099/test-mcpsnoop/mcp", headers: ["X-MCP-Runtime-Local-Token": "test-private-local-token"])
         for (client, relative, rootKey) in [("Cursor", ".cursor/mcp.json", "mcpServers"), ("VS Code", "Library/Application Support/Code/User/mcp.json", "servers")] {
             let url = home.appendingPathComponent(relative)

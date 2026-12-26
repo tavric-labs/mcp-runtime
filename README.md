@@ -99,8 +99,10 @@ curl -fsSL https://raw.githubusercontent.com/mcp-runtime/mcp-runtime/main/instal
 ```
 
 The app installs to `~/Applications/MCPRuntimeAdapter.app` without sudo. It is
-an **unsigned preview**; macOS may require allowing it in **System Settings →
-Privacy & Security**. Open it and choose **Install and start**. The installer
+an **unsigned preview**; if macOS blocks it, follow the
+[unsigned-app note](docs/connect-clients.md#allow-the-unsigned-app). Open the app,
+choose **Install and start**, then run `~/.local/bin/mcp-runtime auth login --api-url <platform-url>` (by default the CLI goes to `~/.local/bin`; set `MCP_RUNTIME_INSTALL_DIR` to change it) and choose
+**Add your first profile**. The installer
 verifies release checksums and preserves any existing app. See the
 [macOS adapter guide](docs/connect-clients.md#macos-background-adapter-and-companion) for setup
 and updates. Set `MCP_RUNTIME_APP_DIR` to choose another app directory.

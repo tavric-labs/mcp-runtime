@@ -46,8 +46,10 @@ try the deployment, grant, connection, and console workflows below.
     curl -fsSL https://raw.githubusercontent.com/mcp-runtime/mcp-runtime/main/install.sh | sh -s -- --with-desktop
     ```
 
-    This is an unsigned desktop preview; macOS may require allowing it in
-    **System Settings → Privacy & Security**. Downloads are checksum-verified
+    This is an unsigned desktop preview; if macOS blocks it, follow the
+    [unsigned-app note](connect-clients.md#allow-the-unsigned-app). Open the app,
+    choose **Install and start**, then run `~/.local/bin/mcp-runtime auth login --api-url <platform-url>` (by default the CLI goes to `~/.local/bin`; set `MCP_RUNTIME_INSTALL_DIR` to change it) and choose
+    **Add your first profile**. Downloads are checksum-verified
     and existing app bundles are preserved. See the
     [macOS adapter guide](connect-clients.md#macos-background-adapter-and-companion).
 
