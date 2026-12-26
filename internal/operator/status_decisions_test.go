@@ -1,10 +1,39 @@
 package operator
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
+
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	mcpv1alpha1 "mcp-runtime/api/v1alpha1"
 )
+
+func statusTestScheme(t *testing.T) *runtime.Scheme {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, appsv1.AddToScheme, mcpv1alpha1.AddToScheme} {
+		if err := add(scheme); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return scheme
+}
+
+func statusTestReconciler(t *testing.T, objs ...client.Object) (*MCPServerReconciler, client.Client) {
+	t.Helper()
+	scheme := statusTestScheme(t)
+	c := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&mcpv1alpha1.MCPServer{}).WithObjects(objs...).Build()
+	return &MCPServerReconciler{Client: c, Scheme: scheme}, c
+}
 
 func TestObservedServerError(t *testing.T) {
 	longNotReady := "Deployment is not ready; " + strings.Repeat("x", 2*maxDeploymentDiagnosticText)
@@ -59,5 +88,142 @@ func TestObservedServerError(t *testing.T) {
 				t.Errorf("ObservedAt location = %v; want UTC", got.ObservedAt.Location())
 			}
 		})
+	}
+}
+
+func newStatusTestServer() *mcpv1alpha1.MCPServer {
+	return &mcpv1alpha1.MCPServer{
+		ObjectMeta: metav1.ObjectMeta{Name: "demo", Namespace: "team", Generation: 3},
+		Spec:       mcpv1alpha1.MCPServerSpec{Port: 8081, ServicePort: 80, IngressPath: "/team/demo/mcp"},
+	}
+}
+
+func getStatusServer(t *testing.T, c client.Client) *mcpv1alpha1.MCPServer {
+	t.Helper()
+	got := &mcpv1alpha1.MCPServer{}
+	if err := c.Get(context.Background(), types.NamespacedName{Name: "demo", Namespace: "team"}, got); err != nil {
+		t.Fatalf("get MCPServer: %v", err)
+	}
+	return got
+}
+
+func conditionByType(t *testing.T, conditions []metav1.Condition, condType ConditionType) metav1.Condition {
+	t.Helper()
+	for _, c := range conditions {
+		if c.Type == string(condType) {
+			return c
+		}
+	}
+	t.Fatalf("condition %s not found in %+v", condType, conditions)
+	return metav1.Condition{}
+}
+
+func TestUpdateStatusWritesPhaseReadinessAndConditions(t *testing.T) {
+	stored := newStatusTestServer()
+	r, c := statusTestReconciler(t, stored)
+
+	readiness := resourceReadiness{Deployment: true, Service: true, Ingress: false, Gateway: true, Policy: false, Canary: true}
+	r.updateStatus(context.Background(), newStatusTestServer(), "Pending", "Waiting for ingress", readiness)
+
+	got := getStatusServer(t, c)
+	if got.Status.Phase != "Pending" || got.Status.Message != "Waiting for ingress" {
+		t.Errorf("phase/message = %q/%q; want Pending/Waiting for ingress", got.Status.Phase, got.Status.Message)
+	}
+	wantReady := map[ConditionType]struct {
+		field bool
+		want  bool
+	}{
+		DeploymentReady: {got.Status.DeploymentReady, true},
+		ServiceReady:    {got.Status.ServiceReady, true},
+		IngressReady:    {got.Status.IngressReady, false},
+		GatewayReady:    {got.Status.GatewayReady, true},
+		PolicyReady:     {got.Status.PolicyReady, false},
+		CanaryReady:     {got.Status.CanaryReady, true},
+	}
+	for condType, w := range wantReady {
+		if w.field != w.want {
+			t.Errorf("status boolean for %s = %v; want %v", condType, w.field, w.want)
+		}
+		cond := conditionByType(t, got.Status.Conditions, condType)
+		wantStatus := metav1.ConditionFalse
+		if w.want {
+			wantStatus = metav1.ConditionTrue
+		}
+		if cond.Status != wantStatus {
+			t.Errorf("condition %s status = %s; want %s", condType, cond.Status, wantStatus)
+		}
+		if cond.Reason != "Pending" || cond.Message != "Waiting for ingress" {
+			t.Errorf("condition %s reason/message = %q/%q; want Pending/Waiting for ingress", condType, cond.Reason, cond.Message)
+		}
+	}
+	if got.Status.LastError != nil {
+		t.Errorf("LastError = %+v; want nil for a non-error phase", got.Status.LastError)
+	}
+}
+
+func TestUpdateStatusStampsReconciledGenerationNotLatest(t *testing.T) {
+	stored := newStatusTestServer()
+	stored.Generation = 5 // the spec was edited after this reconcile started
+	r, c := statusTestReconciler(t, stored)
+
+	reconciled := newStatusTestServer() // generation 3
+	r.updateStatus(context.Background(), reconciled, "Ready", "ok", resourceReadiness{Deployment: true})
+
+	got := getStatusServer(t, c)
+	if len(got.Status.Conditions) == 0 {
+		t.Fatal("no conditions written")
+	}
+	for _, cond := range got.Status.Conditions {
+		if cond.ObservedGeneration != 3 {
+			t.Errorf("condition %s ObservedGeneration = %d; want reconciled generation 3, not latest 5", cond.Type, cond.ObservedGeneration)
+		}
+	}
+}
+
+func TestUpdateStatusLastError(t *testing.T) {
+	previous := &mcpv1alpha1.MCPServerErrorEvent{Reason: "ReconcileError", Message: "old failure", ObservedAt: metav1.NewTime(time.Unix(1_700_000_000, 0).UTC())}
+
+	t.Run("error phase records the error", func(t *testing.T) {
+		r, c := statusTestReconciler(t, newStatusTestServer())
+		r.updateStatus(context.Background(), newStatusTestServer(), "Error", "boom", resourceReadiness{})
+		got := getStatusServer(t, c).Status.LastError
+		if got == nil || got.Reason != "ReconcileError" || got.Message != "boom" {
+			t.Fatalf("LastError = %+v; want ReconcileError/boom", got)
+		}
+	})
+
+	t.Run("later healthy status keeps the previous error", func(t *testing.T) {
+		stored := newStatusTestServer()
+		stored.Status.LastError = previous.DeepCopy()
+		r, c := statusTestReconciler(t, stored)
+		r.updateStatus(context.Background(), newStatusTestServer(), "Ready", "ok", resourceReadiness{Deployment: true})
+		got := getStatusServer(t, c).Status.LastError
+		if got == nil || got.Message != "old failure" || got.Reason != "ReconcileError" {
+			t.Fatalf("LastError = %+v; want previous error untouched", got)
+		}
+	})
+
+	t.Run("a new error replaces the previous one", func(t *testing.T) {
+		stored := newStatusTestServer()
+		stored.Status.LastError = previous.DeepCopy()
+		r, c := statusTestReconciler(t, stored)
+		r.updateStatus(context.Background(), newStatusTestServer(), "Error", "new failure", resourceReadiness{})
+		got := getStatusServer(t, c).Status.LastError
+		if got == nil || got.Message != "new failure" {
+			t.Fatalf("LastError = %+v; want new failure", got)
+		}
+	})
+}
+
+func TestUpdateStatusSkipsDeletedServer(t *testing.T) {
+	r, c := statusTestReconciler(t)
+	r.updateStatus(context.Background(), newStatusTestServer(), "Ready", "ok", resourceReadiness{Deployment: true})
+
+	list := &mcpv1alpha1.MCPServerList{}
+	if err := c.List(context.Background(), list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 0 {
+		t.Fatalf("updateStatus created %d MCPServer objects for a deleted server; want 0", len(list.Items))
 	}
 }
