@@ -21,7 +21,7 @@ enum ControlClientTests {
 
         expect(ControlClient.manageFailureMessage(action: "stop", detail: "").hasPrefix("Could not stop the adapter service."), "empty detail fallback names the action")
         expect(ControlClient.manageFailureMessage(action: "start", detail: "a foreground daemon is running; stop it in its owning terminal").hasPrefix("The adapter is running in a Terminal window."), "foreground daemon text")
-        expect(ControlClient.manageFailureMessage(action: "stop", detail: "adapter daemon has not stopped").hasPrefix("The service is still shutting down."), "slow stop text")
+        expect(ControlClient.manageFailureMessage(action: "stop", detail: "adapter daemon has not stopped").hasPrefix("The service has not stopped yet."), "slow stop text")
         let notReady = ControlClient.manageFailureMessage(action: "start", detail: "adapter service did not become ready; inspect profile permissions and listener conflicts")
         expect(notReady.hasPrefix("The service did not become ready.") && notReady.contains("permissions") && notReady.contains("lsof -nP -iTCP:8099") && notReady.hasSuffix("inspect profile permissions and listener conflicts"), "not-ready text names both causes and keeps raw detail")
         expect(ControlClient.manageFailureMessage(action: "start", detail: "boom") == "boom", "unknown detail verbatim")
