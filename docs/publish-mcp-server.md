@@ -14,10 +14,19 @@ its last step.
 Then [grant access and connect](#grant-access-and-connect) an agent. Use a
 hand-written `MCPServer` manifest only for an admin or GitOps workflow.
 
-Use an existing platform account, or self-host with [Getting Started](self-hosting.md).
-Install the CLI with the [Quickstart](hosted-quickstart.md), and log in before building
-or publishing tenant images. Commands below use `mcp-runtime` on `PATH`; source
-builds can add their checkout’s `bin` directory to `PATH`.
+**Audience and prerequisites.** This page is for server authors and team
+members who publish to a platform. It also covers the admin and GitOps
+`MCPServer` path near the end.
+
+- A platform account and a team, or your own platform from
+  [Platform Installation](self-hosting.md). The
+  [Public Platform Walkthrough](hosted-quickstart.md) shows how to install the
+  CLI and log in.
+- Docker on your machine, to build and push the image.
+- A server that speaks Streamable HTTP MCP and has a `Dockerfile`.
+
+Commands use `mcp-runtime` on `PATH`; source builds use `./bin/mcp-runtime`.
+Read top to bottom the first time; later sections are reference.
 
 ## Choose an authoring format
 
@@ -46,7 +55,7 @@ mcp-runtime server init payments --scope tenant --tool list_invoices --tool-spec
 # 2. Validate (on your machine)
 mcp-runtime server validate
 
-# 3. Build (needs Docker; sign in first)
+# 3. Build (needs Docker; sign in first for a tenant server)
 mcp-runtime auth login --api-url <platform-url>
 mcp-runtime server build image payments --tag v1.0.0
 
@@ -60,8 +69,9 @@ mcp-runtime server deploy payments --scope tenant --team acme
 mcp-runtime server status payments --namespace mcp-team-acme
 ```
 
-For the organization catalog, use `--scope org` (without `--team`) and the
-namespace `mcp-servers-org`.
+For the organization catalog, use `--scope org` (without `--team`); the server
+runs in the namespace `mcp-servers-org`, which is also the default `--namespace`
+of the status commands.
 
 `server init` creates `.mcp/servers.yaml` with defaults. `--tool <name>` alone
 declares a read, low-trust tool. Use
@@ -110,13 +120,13 @@ servers:
   The image tag.
 - `scope`
   Optional publish destination: `tenant` or `org`. `server init`
-  writes `scope: tenant` by default so new metadata starts in the private team
-  publish path. `org` resolves to the org catalog namespace. `tenant` selects one of the
+  writes `scope: tenant` by default, the private team publish path. `org`
+  resolves to the org catalog namespace. `tenant` selects one of the
   authenticated user's team namespaces when you publish through the platform
   API; when generating Kubernetes YAML directly, set `namespace` explicitly for
   team deployments.
 - `route`
-  The public path of the server.
+  The public path of the server (for example `/payments/mcp`).
 - `port`
   The container port.
 - `replicas`
@@ -126,7 +136,7 @@ servers:
 - `tools`
   Tool inventory for the platform catalog and policy authoring. Include each tool's description when the MCP server SDK exposes one through `tools/list`, and set `sideEffect` to `read`, `write`, or `destructive`. Tool side effects are required when a tool is listed. Optional `riskLevel` (`low`, `medium`, `high`) is informational for catalog and audit views; it does not change gateway authorization.
 - `auth`, `policy`, `session`, and `gateway`
-  Governed request-path settings. `server init` writes `gateway.enabled: true`, allow-list/deny policy, and `session.required: true` so public tool calls go through the adapter/session path by default. Use `--policy-mode`, `--default-decision`, or `--session-required=false` to change those scaffolded values. Init omits platform-managed gateway wiring and auth/session header details unless you override them intentionally.
+  Governed request-path settings. `server init` writes `gateway.enabled: true`, an `allow-list` policy with default decision `deny`, and `session.required: true`, so tool calls go through the adapter/session path by default. Use `--policy-mode`, `--default-decision`, or `--session-required=false` to change those scaffolded values. Init omits platform-managed gateway wiring and auth/session header details unless you override them intentionally.
 
 ### Metadata defaults
 
@@ -207,9 +217,9 @@ then run `server build image`, push
 the printed image ref and deploy to that team. Explicit tenant repository
 prefixes must match one of the user's teams; ambiguous unscoped tenant
 repositories are rejected before Docker runs.
-`--scope org` works in both platform modes. The `public` scope was removed:
-`server push` and `server deploy` reject it and list the enabled scopes
-(`tenant`, `org`). `--scope tenant` publishes to an authorized team in either mode. Uploads may take up
+The publish scopes are `tenant` and `org`, in both platform modes (`org` and
+`public`); `server push` and `server deploy` reject any other scope and list the
+enabled ones. Uploads may take up
 to `MCP_REGISTRY_PUSH_UPLOAD_TIMEOUT` (default `20m`) on `mcp-runtime-api`;
 archives over 512 MiB are rejected with `413`. The saved API URL must be
 `https://` when the front door redirects HTTP to HTTPS, or the upload POST
@@ -542,8 +552,7 @@ egress proxy and is tracked in
 - **`Applied` but calls still fail.** Confirm the server needs a port other than
   `443`, that the destination is a public address (private and cluster addresses
   stay blocked by design), and that the name resolves from inside the pod.
-- **Replacing a hand-applied policy.** Earlier installs may carry manually
-  applied egress NetworkPolicies (for example for `google-search`). Declare
+- **A hand-applied egress NetworkPolicy already exists.** Declare
   `spec.egress`, approve it, confirm `Applied`, then delete the manual policy so
   one managed policy remains.
 
@@ -576,11 +585,11 @@ Check:
 
 - `mcp-runtime server policy inspect <name> --namespace <namespace>`
 - your grants and sessions (**Access control** in the console)
-- `mcp-runtime ops logs gateway --follow`
+- `mcp-runtime ops logs gateway --follow` (admin/operator)
 
 ### Event count is 0
 
-Check:
+Check the following (admin/operator cluster access):
 
 - `kubectl get mcpserver <name> -n <namespace> -o yaml`
 - `GatewayReady=True` and `PolicyReady=True` on the MCPServer status
@@ -665,10 +674,8 @@ but hand-written YAML must state them explicitly.
   Analytics emission is on by default whenever the gateway is on and an
   ingest URL is configured. The platform API fills `spec.analytics.ingestURL`
   from `MCP_ANALYTICS_INGEST_URL` when publishing a server; an explicit URL in
-  the server metadata takes precedence. The platform API reads the old
-  `MCP_SENTINEL_INGEST_URL` key as a fallback for installs awaiting setup
-  migration. The operator also accepts its own ingest URL setting.
-  Set `spec.analytics.disabled: true`
+  the server metadata takes precedence. The operator also accepts its own
+  ingest URL setting. Set `spec.analytics.disabled: true`
   to opt out. The gateway sidecar authenticates to ingest with a projected
   ServiceAccount token the operator mounts automatically; `apiKeySecretRef` is
   an optional override.
