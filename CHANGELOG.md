@@ -22,6 +22,18 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
   defaults and exit codes did not.
 - Documentation pass: 44 pages re-checked against the built `--help` and the code; every section opens with audience, prerequisites and reading order; docs and README links use the canonical `tavric-labs/mcp-runtime` repository; Go `1.27+` stated consistently.
 
+### Changed
+
+- Console: signed-out deep links keep their route and show its sign-in prompt instead of redirecting to Servers; sign-in and Cancel return to the route you came from (validated `next` parameter; sign-out also returns you there after signing back in).
+- Console: the server inspector Copy button copies the config shown in the active client tab (it always copied raw JSON before); the Requests feed shows the denial reason when the gateway recorded one; the compact menu moves focus into itself and closes on an outside click; the agent Connect and Activity panels explain the expected `401 missing_identity` denial.
+- CLI: `access grant list` and `access session list` end each row with `STATUS` (active, disabled, revoked, expired) and `EXPIRES`. `--agent-id`, `--human-id` and `--team-id` are now the documented names on `access explain` and the adapter commands; the short `--agent`, `--human` and `--team` still work as hidden aliases, but their error messages and `Did you mean` hints now name the `-id` form.
+- CLI **(breaking for scripts)**: `agent deactivate` requires `--yes`, like `user deactivate`. `cluster status` exits non-zero when the MCP CRD or operator pods are missing. `catalog tools --team` and `catalog tool --team` take a team slug (an unknown or invisible team now fails instead of returning an empty list).
+- CLI: `server list`, `team list`, `agent list` and `team user list` accept `--output json`; `team create` and `team user remove` accept `--json`; `cluster doctor` and `cluster diagnostics` accept `--kubeconfig` and `--context`; `registry` is marked `(admin)` and `registry provision` has a purpose line.
+
+### Added
+
+- macOS adapter: edit a profile's Agent ID from the app without removing it (new control-socket `PATCH /v1/profiles/{id}`); run Reconnect afterwards to enroll the new agent.
+
 ## [0.24.0] - 2026-12-26
 
 ### Added

@@ -69,7 +69,7 @@ describe("TracesPanel", () => {
     const withReason = (await within(table).findByText("with-reason")).closest("tr") as HTMLElement;
     expect(within(withReason).getByText("No grant covers this caller and server")).toBeInTheDocument();
     const noReason = within(table).getByText("no-reason").closest("tr") as HTMLElement;
-    expect(noReason.querySelector(".cell-detail")).toBeNull();
+    expect([...noReason.querySelectorAll(".cell-detail")].map((el) => el.textContent)).toEqual(["Caller team"]);
   });
 
   it("narrows both sources to one trace when its id is selected", async () => {
