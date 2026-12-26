@@ -1251,13 +1251,11 @@ func TestInitClusterErrors(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		callCount := 0
+		// The namespace manifest is the only apply that reads from stdin ("-f -").
 		mock := &core.MockExecutor{
 			CommandFunc: func(spec core.ExecSpec) *core.MockCommand {
-				callCount++
 				cmd := &core.MockCommand{Args: spec.Args}
-				// Fail on second apply (namespace creation)
-				if contains(spec.Args, "apply") && callCount > 1 {
+				if contains(spec.Args, "apply") && contains(spec.Args, "-") {
 					cmd.RunErr = errors.New("namespace creation failed")
 				}
 				return cmd
@@ -1269,6 +1267,12 @@ func TestInitClusterErrors(t *testing.T) {
 		err := mgr.InitCluster(kubeconfig, "")
 		if err == nil {
 			t.Fatal("expected error when namespace creation fails")
+		}
+		if !errors.Is(err, core.ErrEnsureRuntimeNamespaceFailed) {
+			t.Fatalf("expected ErrEnsureRuntimeNamespaceFailed, got: %v", err)
+		}
+		if !strings.Contains(err.Error(), "namespace creation failed") {
+			t.Fatalf("expected underlying cause in error, got: %v", err)
 		}
 	})
 }
