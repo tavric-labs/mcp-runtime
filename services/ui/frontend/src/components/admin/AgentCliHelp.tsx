@@ -13,8 +13,10 @@ export function AgentCliHelp({ teamSlug, agentID }: { teamSlug?: string; agentID
       { label: "Deactivate an agent", value: "mcp-runtime agent deactivate <agent-id>" },
     ]),
   ];
+  const placeholderNote = teamSlug ? null : <p>Replace <code translate="no">&lt;team-slug&gt;</code> with a team slug from the Team list.</p>;
   return <details className="agent-help" data-testid="agent-cli-help">
     <summary>Same from the CLI</summary>
+    {placeholderNote}
     {commands.map((command) => <div key={command.label}>
       <p>{command.label}</p>
       <div className="agent-command"><pre><code translate="no">{command.value}</code></pre><CopyButton value={command.value} label={`Copy command: ${command.label}`} /></div>

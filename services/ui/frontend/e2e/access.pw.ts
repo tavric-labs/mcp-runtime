@@ -97,7 +97,7 @@ test("deactivation previews impact and exposes partial failures with final state
   await page.getByTestId("agent-confirm-yes").click();
   const result = page.getByTestId("agent-lifecycle-result");
   await expect(result.getByRole("alert")).toContainText("revocation is incomplete");
-  await expect(result).toContainText("Final agent status: inactive");
+  await expect(result).toContainText("Final agent status: Inactive");
   await expect(result).toContainText("Agent deactivation");
   await page.screenshot({ path: test.info().outputPath("deactivation-result-mobile.png"), fullPage: true });
   await page.getByRole("button", { name: "Done", exact: true }).click();

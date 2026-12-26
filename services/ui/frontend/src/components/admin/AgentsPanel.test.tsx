@@ -5,12 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentsPanel } from "./AgentsPanel";
 import { AppProviders } from "../../providers/AppProviders";
 
-function setup(options: { role?: "admin" | "user"; teamRole?: "owner" | "member"; accessNamespace?: string; grants?: unknown[]; initialTeam?: string; secondTeam?: boolean } = {}) {
-  let status = "active";
+function setup(options: { role?: "admin" | "user"; teamRole?: "owner" | "member"; accessNamespace?: string; grants?: unknown[]; initialTeam?: string; secondTeam?: boolean; noTeams?: boolean; inactive?: boolean; teamsFail?: boolean } = {}) {
+  let status = options.inactive ? "inactive" : "active";
   const agent = () => ({ id: "agt_01arz3ndektsv4rrffq69g5fav", team_id: "team-acme", team_slug: "acme", name: "Ops Agent", status });
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.includes("/user/analytics/usage")) return { ok: true, status: 200, json: async () => ({ filters: { agent_id: "agt_01arz3ndektsv4rrffq69g5fav" }, totals: { events: 0, allowed: 0, denied: 0 }, recent: [], requests: [] }) } as unknown as Response;
+    if (url.endsWith("/runtime/teams") && options.teamsFail) return new Response(JSON.stringify({ message: "teams backend offline" }), { status: 500 });
+    if (url.endsWith("/runtime/teams") && options.noTeams) return { ok: true, status: 200, json: async () => ({ teams: [] }) } as unknown as Response;
     if (url.endsWith("/runtime/teams")) {
       return { ok: true, status: 200, json: async () => ({ teams: [{ id: "team-acme", slug: "acme", name: "Acme", namespace: "mcp-team-acme", role: options.teamRole || "owner" }, ...(options.secondTeam ? [{ id: "team-beta", slug: "beta", name: "Beta", namespace: "mcp-team-beta", role: "owner" }] : [])] }) } as unknown as Response;
     }
@@ -52,7 +54,7 @@ describe("AgentsPanel", () => {
 
     await screen.findByText("Ops Agent");
     await user.click(screen.getByRole("button", { name: "Create agent identity" }));
-    await user.selectOptions(screen.getByRole("combobox", { name: /Identity team/ }), "acme");
+    await user.selectOptions(screen.getByRole("combobox", { name: /Owning team/ }), "acme");
     await user.type(screen.getByTestId("agent-create-name"), "New Agent");
     await user.click(screen.getByTestId("agent-create-submit"));
     await screen.findByTestId("agent-action-notice");
@@ -100,6 +102,60 @@ describe("AgentsPanel", () => {
     expect(screen.queryByRole("button", { name: "Revoke" })).not.toBeInTheDocument();
   });
 
+  it("explains an empty team list by role and what to do next", async () => {
+    setup({ role: "user", noTeams: true });
+    expect(await screen.findByTestId("agents-no-team")).toHaveTextContent("Ask a team owner or platform administrator to add you to a team.");
+    expect(screen.getByTestId("agent-manage-note")).toHaveTextContent("Only team owners and platform administrators can create or change agents.");
+  });
+
+  it("points an administrator without teams at Teams and explains the disabled create button", async () => {
+    setup({ role: "admin", noTeams: true });
+    await waitFor(() => expect(screen.getByTestId("agent-create-disabled-reason")).toHaveTextContent("Create a team first."));
+    expect(screen.getByRole("link", { name: "Teams" })).toHaveAttribute("href", "#/admin/teams");
+    expect(screen.getByRole("button", { name: "Create agent identity" })).toBeDisabled();
+  });
+
+  it("shows why teams could not be loaded and why create is disabled", async () => {
+    setup({ teamsFail: true });
+    expect(await screen.findByTestId("agents-teams-error")).toHaveTextContent("teams backend offline");
+    await waitFor(() => expect(screen.getByTestId("agent-create-disabled-reason")).toHaveTextContent("Teams could not be loaded."));
+  });
+
+  it("labels the create-form team as the owning team in the list filter format", async () => {
+    const user = userEvent.setup();
+    setup();
+    await screen.findByText("Ops Agent");
+    await user.click(screen.getByRole("button", { name: "Create agent identity" }));
+    const select = screen.getByRole("combobox", { name: /Owning team/ });
+    expect(within(select).getByRole("option", { name: "Acme (acme)" })).toBeInTheDocument();
+    expect(screen.getByText(/owns this agent identity/)).toBeInTheDocument();
+  });
+
+  it("gives connect guidance when no grant is usable", async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(await screen.findByTestId("agent-open"));
+    expect(await screen.findByTestId("agent-grants-empty")).toHaveTextContent("Create a grant to let this agent use a server.");
+    expect(screen.getByText("Servers with usable access")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Connect" }));
+    expect(screen.getByText("No enabled, unexpired grant for this agent yet.")).toBeInTheDocument();
+    expect(screen.getByText(/--runtime-url https:\/\/<mcp-host>\/<server>\/mcp --server <server>/)).toBeInTheDocument();
+    expect(screen.getByText("http://127.0.0.1:8099/mcp")).toBeInTheDocument();
+  });
+
+  it("tells the viewer to reactivate an inactive agent before granting access", async () => {
+    const user = userEvent.setup();
+    setup({ inactive: true });
+    await user.click(await screen.findByTestId("agent-open"));
+    expect(await screen.findByTestId("agent-grants-empty")).toHaveTextContent("This agent is inactive. Reactivate it from Agent lifecycle before granting access.");
+  });
+
+  it("explains the CLI team placeholder when no single team is selected", async () => {
+    setup();
+    await screen.findByText("Ops Agent");
+    expect(screen.getByTestId("agent-cli-help")).toHaveTextContent("Replace <team-slug> with a team slug from the Team list.");
+  });
+
   it("follows team changes from browser history", async () => {
     const { rerender } = setup({ initialTeam: "acme" });
     await screen.findByTestId("agent-open");
@@ -112,7 +168,7 @@ describe("AgentsPanel", () => {
     setup({ initialTeam: "acme", secondTeam: true });
     await screen.findByText("Ops Agent");
     await user.click(screen.getByRole("button", { name: "Create agent identity" }));
-    await user.selectOptions(screen.getByRole("combobox", { name: /Identity team/ }), "beta");
+    await user.selectOptions(screen.getByRole("combobox", { name: /Owning team/ }), "beta");
     await user.type(screen.getByTestId("agent-create-name"), "Beta Agent");
     await user.click(screen.getByTestId("agent-create-submit"));
     await screen.findByTestId("agent-action-notice");
@@ -134,5 +190,8 @@ describe("AgentsPanel", () => {
     await user.click(screen.getByRole("tab", { name: "Access & sessions" }));
     await user.click(screen.getAllByRole("button", { name: "Disable" })[0]!);
     expect(screen.getByRole("alertdialog")).toHaveTextContent("loses access to demo unless another grant allows it");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getAllByRole("button", { name: "Revoke sessions" })[0]!);
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(/for every agent this grant covers.*reconnect.*grant stays enabled/);
   });
 });

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppProviders } from "../../providers/AppProviders";
@@ -28,6 +28,18 @@ describe("AgentActivityPanel", () => {
     expect(await screen.findByTestId("agent-activity-error")).toHaveTextContent("did not confirm the agent filter");
     expect(screen.queryByText("9,999")).not.toBeInTheDocument();
     expect(screen.queryByRole("group",{name:"Agent tool call totals"})).not.toBeInTheDocument();
+  });
+  it("shows decisions as badges, says Not recorded, and links empty activity to the connection steps", async () => {
+    const onConnect = vi.fn();
+    const event = { timestamp: "2026-10-25T05:00:00Z", namespace: "ns", server: "srv", tool_name: "echo", decision: "deny" };
+    vi.stubGlobal("fetch",vi.fn(async()=>({ok:true,status:200,json:async()=>({filters:{agent_id:"agent-one"},totals:{events:0},requests:[{namespace:"ns",server:"srv",tool_name:"echo",decision:"allow",events:1,http_failures:0}],recent:[event]})})));
+    render(<AppProviders><AgentActivityPanel agentID="agent-one" platformAdmin={false} onConnect={onConnect} /></AppProviders>);
+    const recent = await screen.findByTestId("agent-recent-calls");
+    expect(within(recent).getByText("Denied")).toBeInTheDocument();
+    expect(within(recent).getAllByText("Not recorded").length).toBeGreaterThan(0);
+    expect(within(screen.getByTestId("agent-tool-calls")).getByText("Allowed")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "View connection steps" }));
+    expect(onConnect).toHaveBeenCalledOnce();
   });
   it("renders identical recent events as separate rows", async () => {
     const event = { timestamp: "2026-10-25T05:00:00Z", namespace: "ns", server: "srv", tool_name: "echo", decision: "allow", session: "s1" };

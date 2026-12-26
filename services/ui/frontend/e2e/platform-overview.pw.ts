@@ -87,7 +87,7 @@ for (const width of [1440, 390]) {
     await expect(page.getByTestId("agent-team-select")).toHaveValue("*");
     await page.getByTestId("agent-create-submit").click();
     expect(requests.filter(item => item.method === "POST")).toEqual([]);
-    await page.getByRole("combobox", { name: /Identity team/ }).selectOption("acme");
+    await page.getByRole("combobox", { name: /Owning team/ }).selectOption("acme");
     await page.getByTestId("agent-create-name").fill("  ");
     await page.getByTestId("agent-create-submit").click();
     await expect(page.getByTestId("agent-action-error")).toContainText("enter an agent name");
@@ -118,7 +118,7 @@ test("team owners can create only for owned teams; members cannot create", async
   await fixture(page, "user", "owner");
   await page.goto("/#/agents");
   await page.getByRole("button", { name: "Create agent identity" }).click();
-  await expect(page.getByRole("combobox", { name: /Identity team/ }).locator("option")).toHaveText(["Choose a team", "Acme"]);
+  await expect(page.getByRole("combobox", { name: /Owning team/ }).locator("option")).toHaveText(["Choose a team", "Acme (acme)"]);
 });
 
 for (const role of ["user", ""]) {
