@@ -4888,7 +4888,7 @@ EOF
   kubectl rollout status "deploy/${OAUTH_ISSUER_NAME}" -n mcp-servers-org --timeout=180s
   # Event-driven: same 120s ceiling as the former 60x2s poll; the endpoint
   # readiness assertion stays.
-  if ! kubectl wait --for=jsonpath='{.subsets[0].addresses[0].ip}' "endpoints/${OAUTH_ISSUER_NAME}" -n mcp-servers-org --timeout=120s; then
+  if ! e2e_wait_service_endpoint "${OAUTH_ISSUER_NAME}" mcp-servers-org 120; then
     echo "timed out waiting for OAuth issuer service endpoint" >&2
     kubectl get svc,endpoints,pods -n mcp-servers-org -o wide >&2 || true
     kubectl describe deployment "${OAUTH_ISSUER_NAME}" -n mcp-servers-org >&2 || true

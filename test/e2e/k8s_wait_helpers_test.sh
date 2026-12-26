@@ -121,4 +121,72 @@ grep -qF 'wait --for=create deployment/dep -n ns --timeout=120s' "${FAKE_LOG}" |
 export WORKDIR="${TMP}/work" CLUSTER_NAME=test KUBECONFIG_FILE=/nonexistent
 if FAKE_WAIT_RC=1 wait_for_deployment_exists ns dep 60 2>/dev/null >/dev/null; then fail "existence timeout masked"; fi
 
+# 6. OAuth issuer endpoints: the Endpoints object may not exist yet, so the
+# jsonpath wait must be preceded by --for=create, share one ceiling, and a
+# missing object must fail the wait (not pass, not hang).
+reset
+FAKE_WAIT_RC=0 e2e_wait_service_endpoint oauth-issuer mcp-servers-org 120
+create_line="$(grep -nF 'wait --for=create endpoints/oauth-issuer -n mcp-servers-org --timeout=120s' "${FAKE_LOG}" | cut -d: -f1)"
+jsonpath_line="$(grep -nF 'wait --for=jsonpath={.subsets[0].addresses[0].ip} endpoints/oauth-issuer -n mcp-servers-org' "${FAKE_LOG}" | cut -d: -f1)"
+[[ -n "${create_line}" && -n "${jsonpath_line}" ]] || fail "endpoints wait missing create or jsonpath step"
+((create_line < jsonpath_line)) || fail "jsonpath endpoints wait ran before --for=create"
+grep -Eq 'endpoints/oauth-issuer -n mcp-servers-org --timeout=([1-9][0-9]?|1[01][0-9]|120)s' "${FAKE_LOG}" || fail "jsonpath wait timeout outside the shared 120s ceiling"
+# Endpoints never created: fail at the create step and never reach jsonpath.
+reset
+if FAKE_WAIT_RC=1 e2e_wait_service_endpoint oauth-issuer mcp-servers-org 120 2>"${TMP}/err"; then fail "missing Endpoints accepted"; fi
+grep -q 'oauth-issuer' "${TMP}/err" || fail "endpoints failure message missing"
+grep -q -- '--for=jsonpath' "${FAKE_LOG}" && fail "jsonpath wait attempted after create timed out"
+# Created but never populated: the jsonpath wait fails the call.
+reset
+cat >"${TMP}/bin/kubectl" <<'SH'
+#!/usr/bin/env bash
+echo "kubectl $*" >>"${FAKE_LOG}"
+[[ "$*" == *"--for=create"* ]] && exit 0
+[[ "$*" == *"--for=jsonpath"* ]] && exit 1
+exit 0
+SH
+if e2e_wait_service_endpoint oauth-issuer mcp-servers-org 120 2>/dev/null; then fail "unpopulated Endpoints accepted"; fi
+
+# 7. cross-team analytics wait: a persistent curl failure must still fail the
+# wait at the deadline (old behaviour: abort) with the last error printed, and
+# never retry past that bound; a transient failure converges.
+source "${SCRIPT_DIR}/scenarios/cross-team.sh"
+VCLOCK=0
+_poll_now() { printf '%s' "${VCLOCK}"; }
+_poll_sleep() { VCLOCK=$(awk -v c="${VCLOCK}" -v s="$1" 'BEGIN { printf "%d", c + s + 0.999 }'); }
+PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+export PROJECT_ROOT PLATFORM_PORT=1 WORKDIR="${TMP}/work-ct"
+mkdir -p "${WORKDIR}"
+cat >"${TMP}/bin/curl" <<'SH'
+#!/usr/bin/env bash
+echo "curl" >>"${FAKE_LOG}"
+n="$(grep -c '^curl$' "${FAKE_LOG}")"
+if ((n <= ${FAKE_CURL_FAILS:-0})); then
+  echo "curl: (22) The requested URL returned error: 503 attempt-${n}" >&2
+  exit 22
+fi
+cat "${FAKE_EVENTS_JSON}"
+SH
+chmod +x "${TMP}/bin/curl"
+cat >"${TMP}/events.json" <<'JSON'
+{"events":[
+ {"server":"s","session_id":"sess","tool_name":"aaa-ping","decision":"allow","subject_team_id":"b","resource_team_id":"a"},
+ {"server":"s","session_id":"sess","tool_name":"echo","decision":"deny","subject_team_id":"b","resource_team_id":"a"}]}
+JSON
+export FAKE_EVENTS_JSON="${TMP}/events.json"
+reset; VCLOCK=0
+if FAKE_CURL_FAILS=100000 cross_team_wait_attribution admin 120 s sess b a 2>"${TMP}/err"; then fail "persistent curl failure passed"; fi
+grep -q 'did not arrive' "${TMP}/err" || fail "timeout message missing"
+grep -q 'returned error: 503 attempt-' "${TMP}/err" || fail "last curl error not surfaced"
+((VCLOCK >= 120)) || fail "gave up before the 120s deadline (virtual ${VCLOCK}s)"
+((VCLOCK < 125)) || fail "kept retrying past the deadline (virtual ${VCLOCK}s)"
+((VCLOCK >= 120 && $(grep -c '^curl$' "${FAKE_LOG}") > 5)) || fail "did not keep retrying until the deadline"
+reset; VCLOCK=0
+FAKE_CURL_FAILS=2 cross_team_wait_attribution admin 120 s sess b a || fail "transient curl failure did not converge"
+[[ "$(grep -c '^curl$' "${FAKE_LOG}")" == 3 ]] || fail "wrong attempt count after transient failure"
+# Events that never carry the expected decisions time out and say why.
+reset; VCLOCK=0
+if FAKE_CURL_FAILS=0 cross_team_wait_attribution admin 120 other sess b a 2>"${TMP}/err"; then fail "missing attribution passed"; fi
+grep -q 'waiting for the granted and ungranted' "${TMP}/err" || fail "assertion reason not surfaced"
+
 echo "[pass] kubernetes state wait helpers"

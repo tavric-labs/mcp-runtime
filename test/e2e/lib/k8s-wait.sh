@@ -13,6 +13,26 @@ e2e_wait_deleted() {
   fi
 }
 
+# e2e_wait_service_endpoint <name> <namespace> <timeout-seconds>
+# Waits until Endpoints/<name> has a ready address. The object may not exist
+# yet (the controller creates it after the Service gets a selected Pod), and
+# `kubectl wait --for=jsonpath` errors immediately on a missing object, so wait
+# for creation first. Both waits share one ceiling.
+e2e_wait_service_endpoint() {
+  local name="$1" namespace="$2" timeout="${3:-120}" end remaining
+  end=$((SECONDS + timeout))
+  if ! kubectl wait --for=create "endpoints/${name}" -n "${namespace}" --timeout="${timeout}s"; then
+    echo "[wait][fail] endpoints/${name} in ${namespace} was not created within ${timeout}s" >&2
+    return 1
+  fi
+  remaining=$((end - SECONDS))
+  ((remaining >= 1)) || remaining=1
+  if ! kubectl wait --for=jsonpath='{.subsets[0].addresses[0].ip}' "endpoints/${name}" -n "${namespace}" --timeout="${remaining}s"; then
+    echo "[wait][fail] endpoints/${name} in ${namespace} had no ready address within ${timeout}s" >&2
+    return 1
+  fi
+}
+
 # e2e_workloads_ready_from_json <expected-kafka-replicas> < `kubectl get deploy,sts,ds,job -A -o json`
 # Evaluates every platform workload once with the rollout-status predicate:
 # observedGeneration == generation and replicas == readyReplicas ==

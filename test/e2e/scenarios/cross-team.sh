@@ -4,6 +4,37 @@
 # shellcheck source=../lib/poll.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/poll.sh"
 
+# cross_team_wait_attribution ADMIN_TOKEN DEADLINE_S SERVER SESSION SUBJECT_TEAM RESOURCE_TEAM [NAMESPACE]
+# Polls the analytics events until both cross-team decisions carry the expected
+# attribution. A request failure (curl -f) used to abort the scenario under
+# `set -e`; it is now retried only until the deadline and then fails with the
+# last request or assertion error, so a persistently broken analytics API is
+# never retried forever or silently swallowed.
+_cross_team_attr_last=""
+_cross_team_attribution_attempt() {
+  local token="$1" server="$2" session="$3" subject="$4" resource="$5" namespace="$6" err
+  if ! err="$(curl -fsS -H "Authorization: Bearer ${token}" \
+    "http://127.0.0.1:${PLATFORM_PORT}/api/v1/events?namespace=${namespace}&server=${server}&limit=100" \
+    2>&1 >"${WORKDIR}/cross-team-events.json")"; then
+    _cross_team_attr_last="events request failed: ${err}"
+    return 1
+  fi
+  if ! err="$(python3 "${PROJECT_ROOT}/test/e2e/cross_team_assertions.py" attribution --server "${server}" --session "${session}" \
+    --subject-team "${subject}" --resource-team "${resource}" <"${WORKDIR}/cross-team-events.json" 2>&1)"; then
+    _cross_team_attr_last="${err##*$'\n'}"
+    return 1
+  fi
+}
+
+cross_team_wait_attribution() {
+  local token="$1" deadline="$2" server="$3" session="$4" subject="$5" resource="$6" namespace="${7:-}"
+  _cross_team_attr_last=""
+  if ! poll_until "${deadline}" 0.5 2 _cross_team_attribution_attempt "${token}" "${server}" "${session}" "${subject}" "${resource}" "${namespace}"; then
+    echo "cross-team actor/authority analytics did not arrive: ${_cross_team_attr_last}" >&2
+    return 1
+  fi
+}
+
 cross_team_cli() {
   local actor_token="$1"
   shift
@@ -142,13 +173,8 @@ PY
   python3 "${PROJECT_ROOT}/test/e2e/cross_team_assertions.py" revoked --url "${url}" \
     --credentials "${credentials_b}" --host "${host}" --protocol "${MCP_PROTOCOL_VERSION}" --mcp-session "${mcp_session}"
 
-  cross_team_attribution_arrived() {
-    curl -fsS -H "Authorization: Bearer ${admin_token}" \
-      "http://127.0.0.1:${PLATFORM_PORT}/api/v1/events?namespace=${namespace_a}&server=${server_name}&limit=100" >"${WORKDIR}/cross-team-events.json" &&
-      python3 "${PROJECT_ROOT}/test/e2e/cross_team_assertions.py" attribution --server "${server_name}" --session "${session_b}" \
-        --subject-team "${team_b_id}" --resource-team "${team_a_id}" <"${WORKDIR}/cross-team-events.json"
-  }
   # Same 120s ceiling; starts at 0.5s so already-persisted events return at once.
-  poll_until 120 0.5 2 cross_team_attribution_arrived || { echo "cross-team actor/authority analytics did not arrive" >&2; return 1; }
+  cross_team_wait_attribution "${admin_token}" 120 "${server_name}" "${session_b}" "${team_b_id}" "${team_a_id}" \
+    "${namespace_a}" || return 1
   log_line policy "three-team certificate delegation, denial, revocation and persisted attribution passed"
 )
