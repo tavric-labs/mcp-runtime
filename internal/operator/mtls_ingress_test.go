@@ -2,6 +2,7 @@ package operator
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -596,6 +597,37 @@ func TestReconcileMTLSIngressWaitsForCompleteBackendSecrets(t *testing.T) {
 			}
 			if !tc.wantRoute && !apierrors.IsNotFound(err) {
 				t.Fatalf("IngressRoute must not be created before backend secrets are usable, got %v", err)
+			}
+		})
+	}
+}
+
+// A failed Secret lookup is not "not ready yet": the error must surface so the
+// reconcile retries instead of silently skipping the route.
+func TestReconcileMTLSIngressPropagatesBackendSecretLookupErrors(t *testing.T) {
+	boom := errors.New("apiserver unavailable")
+	for _, tc := range []struct {
+		name       string
+		failSecret func(*mcpv1alpha1.MCPServer) string
+	}{
+		{name: "client secret lookup fails", failSecret: traefikClientCertSecretName},
+		{name: "trust bundle lookup fails", failSecret: mtlsTrustBundleSecretName},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scheme := traefikScheme(t)
+			server := mtlsServer()
+			failName := tc.failSecret(server)
+			c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(append([]client.Object{server}, mtlsBackendSecretObjects(server)...)...).
+				WithInterceptorFuncs(interceptor.Funcs{Get: func(ctx context.Context, cl client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+					if _, ok := obj.(*corev1.Secret); ok && key.Name == failName {
+						return boom
+					}
+					return cl.Get(ctx, key, obj, opts...)
+				}}).Build()
+			r := MCPServerReconciler{
+				GatewayProxyImage: "example.com/mcp-gateway:test", Client: c, Scheme: scheme, AdapterCertificatesEnabled: true, AdapterTrustDomain: "example.org", MTLSClusterIssuer: "mcp-runtime-ca"}
+			if err := r.reconcileMTLSIngress(context.Background(), server); !errors.Is(err, boom) {
+				t.Fatalf("err = %v, want %v", err, boom)
 			}
 		})
 	}
