@@ -1,5 +1,16 @@
 package imagecache
 
+// TODO(open requirement, security review fix 2): digest recording and
+// verification of pulled cache images is NOT implemented. The content-hash
+// label is provenance-by-convention only and must not be treated as
+// authenticity: anyone able to push to a read registry can stamp any label.
+// Until a digest manifest or attestation is recorded at push time and verified
+// after pull, the trusted GHCR namespace must stay writable only by the warm
+// workflow, and no consumer (release gate, staging) may rely on
+// E2E_IMAGE_CACHE_REQUIRE_LABEL=1 as a trust boundary. Implement this before
+// any consumer sets REQUIRE_LABEL=1. Tracked by
+// TestDigestVerificationOpenRequirement.
+
 import (
 	"context"
 	"fmt"

@@ -77,3 +77,12 @@ func TestOptionsFromEnvPolicy(t *testing.T) {
 		t.Fatal("guard off must allow push")
 	}
 }
+
+// TestDigestVerificationOpenRequirement records security review fix 2 as an
+// open requirement. It must be implemented (and this skip removed) before any
+// consumer sets E2E_IMAGE_CACHE_REQUIRE_LABEL=1 as a trust control.
+func TestDigestVerificationOpenRequirement(t *testing.T) {
+	t.Skip("OPEN: digest recording at push and verification after pull is not implemented; " +
+		"the content-hash label is not authenticity. Required before any consumer sets " +
+		"E2E_IMAGE_CACHE_REQUIRE_LABEL=1 (see TODO at top of ensure.go).")
+}
