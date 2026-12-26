@@ -1,0 +1,65 @@
+{
+  "epoch": "epoch-1",
+  "sequence": 5,
+  "sessions": [
+    {
+      "id": "tenant/active",
+      "uid": "uid-active",
+      "namespace": "tenant",
+      "server_namespace": "tenant",
+      "server_name": "server",
+      "server_uid": "server-uid",
+      "grant_namespace": "tenant",
+      "grant_name": "grant",
+      "authority_team_id": "team-1",
+      "binding": {
+        "name": "active",
+        "namespace": "tenant",
+        "human_id": "human-1",
+        "agent_id": "agent-1",
+        "team_id": "team-1",
+        "consented_trust": "medium",
+        "expires_at": "2099-01-01T00:00:00Z",
+        "policy_version": "v1"
+      },
+      "created_at": "2026-01-01T00:00:00Z"
+    },
+    {
+      "id": "tenant/revoked",
+      "uid": "uid-revoked",
+      "namespace": "tenant",
+      "server_namespace": "tenant",
+      "server_name": "server",
+      "server_uid": "server-uid",
+      "binding": {
+        "name": "revoked",
+        "namespace": "tenant",
+        "human_id": "human-1",
+        "agent_id": "agent-1",
+        "team_id": "team-1",
+        "revoked": true,
+        "expires_at": "2099-01-01T00:00:00Z"
+      },
+      "created_at": "2026-01-01T00:00:00Z",
+      "revoked_at": "2026-01-02T00:00:00Z",
+      "revocation_cause": "operator"
+    },
+    {
+      "id": "tenant/deactivated",
+      "uid": "uid-deactivated",
+      "namespace": "tenant",
+      "server_namespace": "tenant",
+      "server_name": "server",
+      "server_uid": "server-uid",
+      "binding": {
+        "name": "deactivated",
+        "namespace": "tenant",
+        "human_id": "human-2",
+        "agent_id": "agent-2",
+        "team_id": "team-1",
+        "expires_at": "2099-01-01T00:00:00Z"
+      },
+      "created_at": "2026-01-01T00:00:00Z"
+    }
+  ]
+}

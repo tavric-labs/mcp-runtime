@@ -1,0 +1,62 @@
+{
+  "epoch": "epoch-1",
+  "sequence": 8,
+  "changes": [
+    {
+      "kind": "session",
+      "sequence": 6,
+      "operation": "upsert",
+      "id": "tenant/active",
+      "session": {
+        "id": "tenant/active",
+        "uid": "uid-active",
+        "namespace": "tenant",
+        "server_namespace": "tenant",
+        "server_name": "server",
+        "server_uid": "server-uid",
+        "binding": {
+          "name": "active",
+          "namespace": "tenant",
+          "human_id": "human-1",
+          "agent_id": "agent-1",
+          "team_id": "team-1",
+          "revoked": true,
+          "expires_at": "2099-01-01T00:00:00Z"
+        },
+        "created_at": "2026-01-01T00:00:00Z",
+        "revoked_at": "2026-01-03T00:00:00Z",
+        "revocation_cause": "operator"
+      }
+    },
+    {
+      "kind": "session",
+      "sequence": 7,
+      "operation": "upsert",
+      "id": "tenant/fresh",
+      "session": {
+        "id": "tenant/fresh",
+        "uid": "uid-fresh",
+        "namespace": "tenant",
+        "server_namespace": "tenant",
+        "server_name": "server",
+        "server_uid": "server-uid",
+        "binding": {
+          "name": "fresh",
+          "namespace": "tenant",
+          "human_id": "human-1",
+          "agent_id": "agent-1",
+          "team_id": "team-1",
+          "expires_at": "2099-01-01T00:00:00Z"
+        },
+        "created_at": "2026-01-03T00:00:00Z"
+      }
+    },
+    {
+      "kind": "session",
+      "sequence": 8,
+      "operation": "delete",
+      "id": "tenant/deactivated"
+    }
+  ],
+  "more": false
+}
