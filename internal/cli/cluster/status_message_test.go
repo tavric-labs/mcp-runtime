@@ -33,6 +33,56 @@ func TestCheckClusterStatusExplainsUnreachableCluster(t *testing.T) {
 	}
 }
 
+func statusMockFailing(failing ...string) *core.MockExecutor {
+	return &core.MockExecutor{
+		DefaultOutput: []byte("ok"),
+		CommandFunc: func(spec core.ExecSpec) *core.MockCommand {
+			cmd := &core.MockCommand{Args: spec.Args, OutputData: []byte("ok")}
+			for _, f := range failing {
+				if strings.Contains(strings.Join(spec.Args, " "), f) {
+					cmd.RunErr = errors.New("NotFound")
+				}
+			}
+			return cmd
+		},
+	}
+}
+
+func TestCheckClusterStatusFailsWhenCRDOrOperatorMissing(t *testing.T) {
+	cases := []struct {
+		name    string
+		failing []string
+		want    []string
+	}{
+		{"crd", []string{"get crd"}, []string{"MCPServer CRD"}},
+		{"operator", []string{"get pods"}, []string{"operator pods"}},
+		{"both", []string{"get crd", "get pods"}, []string{"MCPServer CRD", "operator pods"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mock := statusMockFailing(tc.failing...)
+			mgr := NewClusterManager(core.NewTestKubectlClient(mock), mock, zap.NewNop())
+			err := mgr.CheckClusterStatus()
+			if err == nil {
+				t.Fatal("expected error")
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Fatalf("error %q missing %q", err, w)
+				}
+			}
+		})
+	}
+}
+
+func TestCheckClusterStatusHealthyReturnsNil(t *testing.T) {
+	mock := statusMockFailing()
+	mgr := NewClusterManager(core.NewTestKubectlClient(mock), mock, zap.NewNop())
+	if err := mgr.CheckClusterStatus(); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
 func TestStatusWarningNamesNextStep(t *testing.T) {
 	got := statusWarning("Failed to get MCP CRD", errors.New("exit status 1"), "run setup")
 	for _, want := range []string{"Failed to get MCP CRD: exit status 1", "run setup"} {
