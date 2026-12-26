@@ -81,6 +81,8 @@ any traffic. The request is evaluated against the rendered gateway policy. Use
 it to debug a grant before or after you apply it.
 
 Sign in first: mcp-runtime auth login --api-url <platform-url>
+A server that requires agent sessions denies a request without one, so also
+pass --session and the --agent-id it was issued to.
 In the console: Access control.
 
 Policy source
@@ -103,11 +105,11 @@ Exit status
   An allowed decision exits with status 0. A denied decision is printed and
   exits with status 1.`,
 		Example: `  mcp-runtime access explain --server workspace-demo --namespace mcp-team-acme \
-    --human alice@example.com --tool write-file
+    --human-id alice@example.com --tool write-file
   mcp-runtime access explain --server workspace-demo --namespace mcp-team-acme \
-    --human alice@example.com --tool write-file --policy-file candidate-policy.json --json
+    --human-id alice@example.com --tool write-file --policy-file candidate-policy.json --json
   mcp-runtime access explain --server workspace-demo --namespace mcp-team-acme \
-    --agent agt_01arz3ndektsv4rrffq69g5fav --session <session-id> --tool write-file`,
+    --agent-id agt_01arz3ndektsv4rrffq69g5fav --session <session-id> --tool write-file`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return mgr.ExplainAccess(opts, cmd.OutOrStdout())
@@ -115,9 +117,9 @@ Exit status
 	}
 	cmd.Flags().StringVar(&opts.Server, "server", "", "Server name (required)")
 	cmd.Flags().StringVar(&opts.Namespace, "namespace", core.DefaultServerNamespace, "Namespace of the server; team servers use mcp-team-<team-slug>")
-	cmd.Flags().StringVar(&opts.HumanID, "human", "", "Human ID: platform user ID or the sub claim from your identity provider")
-	cmd.Flags().StringVar(&opts.AgentID, "agent", "", "Agent ID (agt_...; see mcp-runtime agent list <team-slug>)")
-	cmd.Flags().StringVar(&opts.TeamID, "team", "", "Team ID, not the slug (see mcp-runtime agent get <agent-id>)")
+	cmd.Flags().StringVar(&opts.HumanID, "human-id", "", "Human ID: platform user ID or the sub claim from your identity provider")
+	cmd.Flags().StringVar(&opts.AgentID, "agent-id", "", "Agent ID (agt_...; see mcp-runtime agent list <team-slug>)")
+	cmd.Flags().StringVar(&opts.TeamID, "team-id", "", "Team ID, not the slug (see mcp-runtime agent get <agent-id>)")
 	cmd.Flags().StringVar(&opts.SessionID, "session", "", "Agent session ID to evaluate")
 	cmd.Flags().StringVar(&opts.Tool, "tool", "", "Tool name to evaluate")
 	cmd.Flags().StringVar(&opts.RPCMethod, "rpc-method", opts.RPCMethod, "MCP JSON-RPC method to evaluate")
@@ -126,6 +128,7 @@ Exit status
 	cmd.Flags().StringVar(&opts.PolicyFile, "policy-file", "", "Local rendered policy JSON file (skips live policy lookup)")
 	cmd.Flags().BoolVar(&opts.JSON, "json", false, "Print a JSON decision for scripting")
 	_ = cmd.MarkFlagRequired("server")
+	core.AliasFlags(cmd.Flags(), core.IdentityFlagAliases)
 	return cmd
 }
 
@@ -145,7 +148,7 @@ func (m *AccessManager) ExplainAccess(opts explainOptions, out io.Writer) error 
 	identitySource := ""
 	if tokenSubject != "" {
 		if humanID != "" {
-			return core.NewWithBase(nil, "--human cannot be combined with --token-file or --token-env; the token's sub is the human identity")
+			return core.NewWithBase(nil, "--human-id cannot be combined with --token-file or --token-env; the token's sub is the human identity")
 		}
 		humanID = tokenSubject
 		identitySource = "token"
@@ -163,7 +166,7 @@ func (m *AccessManager) ExplainAccess(opts explainOptions, out io.Writer) error 
 	toolName := strings.TrimSpace(opts.Tool)
 	if rpcMethod == "tools/call" {
 		if identity.HumanID == "" && identity.AgentID == "" && identity.TeamID == "" {
-			return core.NewWithBase(nil, "one of --human, --agent, or --team is required for tools/call")
+			return core.NewWithBase(nil, "one of --human-id, --agent-id, or --team-id is required for tools/call")
 		}
 		if toolName == "" {
 			return core.NewWithBase(nil, "--tool is required when --rpc-method is tools/call")

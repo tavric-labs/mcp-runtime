@@ -4,7 +4,7 @@ https://<mcp-host>/<server>/mcp, shown in the server details in the console.
 By default it presents a session's client certificate. It runs until you stop it.
 Sign in first, unless you pass certificate files or use header mode.
 
-Use certificate files or provide --server and --agent to enroll a certificate at startup.
+Use certificate files or provide --server and --agent-id to enroll a certificate at startup.
 When the target server enables OAuth, the local MCP client must send Authorization
 or --auth-header must provide it. The gateway then binds the verified certificate
 identity to the OAuth subject.
@@ -21,10 +21,10 @@ Usage:
 Examples:
   mcp-runtime adapter proxy --runtime-url https://mcp.example.com/workspace-demo/mcp \
     --server workspace-demo --namespace mcp-team-acme \
-    --agent agt_01arz3ndektsv4rrffq69g5fav --auto-refresh --listen 127.0.0.1:8099
+    --agent-id agt_01arz3ndektsv4rrffq69g5fav --auto-refresh --listen 127.0.0.1:8099
 
 Flags:
-      --agent string                        Agent ID (agt_...; see mcp-runtime agent list <team-slug>) (default: $MCP_RUNTIME_ADAPTER_AGENT)
+      --agent-id string                     Agent ID (agt_...; see mcp-runtime agent list <team-slug>) (default: $MCP_RUNTIME_ADAPTER_AGENT)
       --auth-header string                  Static OAuth Authorization value when the local MCP client does not send one, e.g. "Bearer <token>" (default: $MCP_RUNTIME_AUTH_HEADER)
       --auth-mode string                    Adapter authentication mode: certificate (default) or header for upstream-owned credential authentication (env MCP_RUNTIME_AUTH_MODE)
       --auto-refresh                        Renew the in-memory adapter certificate a few minutes before expiry (default: $MCP_RUNTIME_ADAPTER_AUTO_REFRESH)

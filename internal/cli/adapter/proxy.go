@@ -28,7 +28,7 @@ https://<mcp-host>/<server>/mcp, shown in the server details in the console.
 By default it presents a session's client certificate. It runs until you stop it.
 Sign in first, unless you pass certificate files or use header mode.
 
-Use certificate files or provide --server and --agent to enroll a certificate at startup.
+Use certificate files or provide --server and --agent-id to enroll a certificate at startup.
 When the target server enables OAuth, the local MCP client must send Authorization
 or --auth-header must provide it. The gateway then binds the verified certificate
 identity to the OAuth subject.
@@ -40,7 +40,7 @@ platform session. The client can send application credentials directly, or use
 local credential sources. Header values are never configured in server metadata.`,
 		Example: `  mcp-runtime adapter proxy --runtime-url https://mcp.example.com/workspace-demo/mcp \
     --server workspace-demo --namespace mcp-team-acme \
-    --agent agt_01arz3ndektsv4rrffq69g5fav --auto-refresh --listen 127.0.0.1:8099`,
+    --agent-id agt_01arz3ndektsv4rrffq69g5fav --auto-refresh --listen 127.0.0.1:8099`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			resolvedFlags, sources, err := resolveHeaderConfig(cmd, flags, headerFlags)
 			if err != nil {
@@ -66,7 +66,7 @@ local credential sources. Header values are never configured in server metadata.
 
 			if cfg.AuthMode == agentadapter.AuthModeHeader {
 				if resolvedFlags.tlsClientCert != "" || resolvedFlags.tlsClientKey != "" || sessionFlags.enabled() || sessionFlags.agent != "" || sessionFlags.autoRefresh {
-					return fmt.Errorf("header mode cannot use certificate enrollment, client certificates, --agent, or --auto-refresh")
+					return fmt.Errorf("header mode cannot use certificate enrollment, client certificates, --agent-id, or --auto-refresh")
 				}
 			} else {
 				transport, stopAuth, err := resolveAuth(ctx, resolvedFlags, &sessionFlags, cfg.Transport, cmd.ErrOrStderr())

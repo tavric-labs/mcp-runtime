@@ -26,18 +26,18 @@ func newEnrollCmd(_ *core.Runtime) *cobra.Command {
 		Short: "Create and save a client certificate for your own adapter",
 		Long: `Create a session and save its client certificate, key and CA bundle on this
 machine, for use with the --tls flags of adapter proxy or your own client.
-You do not need this if adapter proxy is given --server and --agent.
+You do not need this if adapter proxy is given --server and --agent-id.
 
 Sign in first: mcp-runtime auth login --api-url <platform-url>
 Next step: the output prints the --tls flags to pass to adapter proxy.`,
 		Example: `  mcp-runtime adapter enroll --server workspace-demo --namespace mcp-team-acme \
-    --agent agt_01arz3ndektsv4rrffq69g5fav`,
+    --agent-id agt_01arz3ndektsv4rrffq69g5fav`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if !flags.enabled() {
 				return fmt.Errorf("--server (or $%s) is required", EnvAdapterServer)
 			}
 			if strings.TrimSpace(flags.agent) == "" {
-				return fmt.Errorf("--agent (or $%s) is required; list agent IDs with mcp-runtime agent list <team-slug>", EnvAdapterAgent)
+				return fmt.Errorf("--agent-id (or $%s) is required; list agent IDs with mcp-runtime agent list <team-slug>", EnvAdapterAgent)
 			}
 			if u := strings.TrimSpace(flags.platformURL); u != "" {
 				if err := os.Setenv(EnvPlatformURL, u); err != nil {

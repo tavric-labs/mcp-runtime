@@ -3,6 +3,8 @@ any traffic. The request is evaluated against the rendered gateway policy. Use
 it to debug a grant before or after you apply it.
 
 Sign in first: mcp-runtime auth login --api-url <platform-url>
+A server that requires agent sessions denies a request without one, so also
+pass --session and the --agent-id it was issued to.
 In the console: Access control.
 
 Policy source
@@ -30,23 +32,23 @@ Usage:
 
 Examples:
   mcp-runtime access explain --server workspace-demo --namespace mcp-team-acme \
-    --human alice@example.com --tool write-file
+    --human-id alice@example.com --tool write-file
   mcp-runtime access explain --server workspace-demo --namespace mcp-team-acme \
-    --human alice@example.com --tool write-file --policy-file candidate-policy.json --json
+    --human-id alice@example.com --tool write-file --policy-file candidate-policy.json --json
   mcp-runtime access explain --server workspace-demo --namespace mcp-team-acme \
-    --agent agt_01arz3ndektsv4rrffq69g5fav --session <session-id> --tool write-file
+    --agent-id agt_01arz3ndektsv4rrffq69g5fav --session <session-id> --tool write-file
 
 Flags:
-      --agent string         Agent ID (agt_...; see mcp-runtime agent list <team-slug>)
+      --agent-id string      Agent ID (agt_...; see mcp-runtime agent list <team-slug>)
   -h, --help                 help for explain
-      --human string         Human ID: platform user ID or the sub claim from your identity provider
+      --human-id string      Human ID: platform user ID or the sub claim from your identity provider
       --json                 Print a JSON decision for scripting
       --namespace string     Namespace of the server; team servers use mcp-team-<team-slug> (default "mcp-servers-org")
       --policy-file string   Local rendered policy JSON file (skips live policy lookup)
       --rpc-method string    MCP JSON-RPC method to evaluate (default "tools/call")
       --server string        Server name (required)
       --session string       Agent session ID to evaluate
-      --team string          Team ID, not the slug (see mcp-runtime agent get <agent-id>)
+      --team-id string       Team ID, not the slug (see mcp-runtime agent get <agent-id>)
       --token-env string     Environment variable containing a JWT; its sub claim is used as the human identity
       --token-file string    File containing a JWT; its sub claim is used as the human identity
       --tool string          Tool name to evaluate

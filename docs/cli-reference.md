@@ -28,7 +28,7 @@ with `mcp-runtime agent create <team-slug> --name <name>`.
 | Grant an agent access | `access grant init` → `server validate --grant-file` → `access grant apply` |
 | Bind an upstream credential | `credential source apply --file source.json` → `credential binding apply --file binding.json`; [provider setup and scope](credential-broker.md) |
 | Create a session manually | `access session init` → `access session apply` |
-| Connect an MCP client | `adapter proxy --server ... --agent ... --auto-refresh` |
+| Connect an MCP client | `adapter proxy --server ... --agent-id ... --auto-refresh` |
 | Find a tool | `catalog tools` · `catalog tool <name>` |
 | Create a team and assign users | `team create` → `team user create` or `team user add` |
 | Check platform health | `status` |
@@ -76,7 +76,7 @@ mcp-runtime access grant apply --file grant.yaml
 mcp-runtime adapter proxy \
   --runtime-url https://mcp.example.com/workspace-demo/mcp \
   --server workspace-demo --namespace mcp-team-acme \
-  --agent agt_01arz3ndektsv4rrffq69g5fav \
+  --agent-id agt_01arz3ndektsv4rrffq69g5fav \
   --auto-refresh --log-level info
 ```
 
@@ -86,15 +86,15 @@ the decisions and the traffic:
 
 ```bash
 # Find the adapter's session. Pass its ID as --session and its human (and
-# team ID, not the slug, if set) as --human and --team; the session's subject
+# team ID, not the slug, if set) as --human-id and --team-id; the session's subject
 # must match
 mcp-runtime access session list --namespace mcp-team-acme
 mcp-runtime access explain --server workspace-demo --namespace mcp-team-acme \
-  --human <user-id> --agent agt_01arz3ndektsv4rrffq69g5fav \
+  --human-id <user-id> --agent-id agt_01arz3ndektsv4rrffq69g5fav \
   --session <session-name> --tool echo
 # a denied decision exits with status 1
 mcp-runtime access explain --server workspace-demo --namespace mcp-team-acme \
-  --human <user-id> --agent agt_01arz3ndektsv4rrffq69g5fav \
+  --human-id <user-id> --agent-id agt_01arz3ndektsv4rrffq69g5fav \
   --session <session-name> --tool upper
 mcp-runtime server policy inspect workspace-demo --namespace mcp-team-acme
 mcp-runtime server logs workspace-demo --namespace mcp-team-acme --since 30m
@@ -726,6 +726,16 @@ mcp-runtime access grant revoke-sessions workspace-ops --namespace mcp-team-acme
 mcp-runtime access grant delete  workspace-ops --namespace mcp-team-acme
 ```
 
+`access grant list` and `access session list` (platform API) end each row with a
+`STATUS` column (`active`, `disabled`, `revoked` or `expired`; revoked and
+disabled take precedence over expired) and the `EXPIRES` time, or `-` when none is set.
+
+The identity flags are `--human-id`, `--agent-id` and `--team-id` on `access grant init`,
+`access session init` and `access explain`, and `--agent-id` on the adapter commands
+(`adapter proxy`, `adapter enroll`, `adapter service profile add`). The shorter
+`--human`, `--agent` and `--team` spellings are accepted as aliases wherever the
+corresponding `-id` flag exists.
+
 `grant revoke-sessions` revokes all active adapter sessions explicitly linked
 to the grant, keeps the grant enabled, and records the revocations in the
 platform audit trail. It requires platform API authentication; it is not a
@@ -770,7 +780,7 @@ one, so also pass `--session` and the `--agent` it was issued to. Use
 a valid policy revision.
 
 Servers created with `server init` require agent sessions by default. Pass
-`--agent <agt_...>` and `--session <id>` (list sessions with
+`--agent-id <agt_...>` and `--session <id>` (list sessions with
 `mcp-runtime access session list`), or the decision is a deny. `--human` takes
 the platform user ID (see `mcp-runtime team user list <team-slug>`) or the
 IdP `sub` claim. `--team`
@@ -780,16 +790,16 @@ takes the team ID, not the slug; `mcp-runtime agent get <agent-id>` shows it.
 mcp-runtime access explain \
   --server workspace-demo \
   --namespace mcp-team-acme \
-  --human <user-id> \
-  --agent agt_01arz3ndektsv4rrffq69g5fav \
+  --human-id <user-id> \
+  --agent-id agt_01arz3ndektsv4rrffq69g5fav \
   --session <session-name> \
   --tool write-file
 
 mcp-runtime access explain \
   --server workspace-demo \
   --namespace mcp-team-acme \
-  --human <user-id> \
-  --agent agt_01arz3ndektsv4rrffq69g5fav \
+  --human-id <user-id> \
+  --agent-id agt_01arz3ndektsv4rrffq69g5fav \
   --session <session-name> \
   --tool write-file \
   --policy-file candidate-policy.json \
@@ -878,7 +888,7 @@ mcp-runtime adapter enroll \
   --platform-url https://platform.example.com \
   --server workspace-demo \
   --namespace mcp-team-acme \
-  --agent agt_01arz3ndektsv4rrffq69g5fav \
+  --agent-id agt_01arz3ndektsv4rrffq69g5fav \
   --trust-domain mcpruntime.org
 
 # Run with an in-memory certificate and refresh it before expiry
@@ -886,7 +896,7 @@ mcp-runtime adapter proxy \
   --runtime-url https://mcp.example.com/workspace-demo/mcp \
   --server workspace-demo \
   --namespace mcp-team-acme \
-  --agent agt_01arz3ndektsv4rrffq69g5fav \
+  --agent-id agt_01arz3ndektsv4rrffq69g5fav \
   --auto-refresh \
   --listen 127.0.0.1:8099
 
@@ -903,7 +913,7 @@ mcp-runtime adapter service start
 mcp-runtime adapter service profile add \
   --server workspace-demo \
   --namespace mcp-team-acme \
-  --agent agt_01arz3ndektsv4rrffq69g5fav \
+  --agent-id agt_01arz3ndektsv4rrffq69g5fav \
   --runtime-url https://mcp.example.com/workspace-demo/mcp
 mcp-runtime adapter service status --output json
 ```
@@ -1562,8 +1572,8 @@ All `access` commands accept:
 ```text
 # Check whether a tool call would be allowed
 mcp-runtime access explain [flags]
-      --agent string         Agent ID (agt_...; see mcp-runtime agent list <team-slug>)
-      --human string         Human ID: platform user ID or the sub claim from your identity provider
+      --agent-id string      Agent ID (agt_...; see mcp-runtime agent list <team-slug>)
+      --human-id string      Human ID: platform user ID or the sub claim from your identity provider
       --json                 Print a JSON decision for scripting
       --namespace string     Namespace of the server; team servers use mcp-team-<team-slug> (default "mcp-servers-org")
       --policy-file string   Local rendered policy JSON file (skips live policy lookup)

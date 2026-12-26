@@ -16,7 +16,7 @@ Start here:
        mcp-runtime access grant init <grant> --namespace <namespace> --server <server> --agent-id <agent-id> --tool <tool>
        mcp-runtime access grant apply --file grant.yaml
   4. Connect an MCP client through the local adapter
-       mcp-runtime adapter proxy --runtime-url <runtime-url> --server <server> --namespace <namespace> --agent <agent-id>
+       mcp-runtime adapter proxy --runtime-url <runtime-url> --server <server> --namespace <namespace> --agent-id <agent-id>
 
 The "Platform administration" commands need admin access to the cluster.
 In the console: Servers, Agents, Access control.

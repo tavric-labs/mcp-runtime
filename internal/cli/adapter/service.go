@@ -276,7 +276,7 @@ func newServiceProfileCmd() *cobra.Command {
 			req.Server, _ = cmd.Flags().GetString("server")
 			req.Namespace, _ = cmd.Flags().GetString("namespace")
 			req.Team, _ = cmd.Flags().GetString("team")
-			req.Agent, _ = cmd.Flags().GetString("agent")
+			req.Agent, _ = cmd.Flags().GetString("agent-id")
 			req.PlatformURL, _ = cmd.Flags().GetString("platform-url")
 			req.RuntimeURL, _ = cmd.Flags().GetString("runtime-url")
 			var created struct {
@@ -295,9 +295,10 @@ func newServiceProfileCmd() *cobra.Command {
 	add.Flags().String("server", "", "Server name (required)")
 	add.Flags().String("namespace", "", "Namespace of the server")
 	add.Flags().String("team", "", "Team label shown in status")
-	add.Flags().String("agent", "", "Agent ID (agt_...; see mcp-runtime agent list <team-slug>)")
+	add.Flags().String("agent-id", "", "Agent ID (agt_...; see mcp-runtime agent list <team-slug>)")
 	add.Flags().String("platform-url", "", "Platform URL (default: your sign-in)")
 	add.Flags().String("runtime-url", "", "Server URL, https://<mcp-host>/<server>/mcp (required)")
+	core.AliasFlags(add.Flags(), map[string]string{"agent": "agent-id"})
 	_ = add.MarkFlagRequired("server")
 	_ = add.MarkFlagRequired("runtime-url")
 	remove := &cobra.Command{

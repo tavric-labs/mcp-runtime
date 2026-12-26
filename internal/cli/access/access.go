@@ -32,7 +32,7 @@ Typical flow:
     --agent-id <agent-id> --tool <tool>
   mcp-runtime access grant apply --file grant.yaml
   mcp-runtime adapter proxy --runtime-url <server-url> --server <server> \
-    --namespace <namespace> --agent <agent-id>
+    --namespace <namespace> --agent-id <agent-id>
 
 A team's namespace is mcp-team-<team-slug>.
 
@@ -180,6 +180,7 @@ func bindAccessInitCommonFlags(cmd *cobra.Command, opts *accessManifestInitOptio
 	cmd.Flags().StringVar(&opts.PolicyVersion, "policy-version", policypkg.DefaultVersion, "Policy version")
 	cmd.Flags().BoolVar(&opts.Force, "force", false, "Replace output file if it already exists")
 	_ = cmd.MarkFlagRequired("server")
+	core.AliasFlags(cmd.Flags(), core.IdentityFlagAliases)
 }
 
 // signInText says how to authenticate. Grants may also be changed directly in

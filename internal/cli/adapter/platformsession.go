@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"mcp-runtime/internal/cli/core"
 )
 
 const (
@@ -45,7 +47,7 @@ func bindPlatformSessionFlags(cmd *cobra.Command, f *platformSessionFlags) {
 		"Server name; creates a session and client certificate for it (default: $"+EnvAdapterServer+")")
 	cmd.Flags().StringVar(&f.namespace, "namespace", os.Getenv(EnvAdapterNamespace),
 		"Namespace of the server; defaults to your primary namespace (default: $"+EnvAdapterNamespace+")")
-	cmd.Flags().StringVar(&f.agent, "agent", os.Getenv(EnvAdapterAgent),
+	cmd.Flags().StringVar(&f.agent, "agent-id", os.Getenv(EnvAdapterAgent),
 		"Agent ID (agt_...; see mcp-runtime agent list <team-slug>) (default: $"+EnvAdapterAgent+")")
 	cmd.Flags().StringVar(&f.platformURL, "platform-url", os.Getenv(EnvPlatformURL),
 		"Platform API base URL; overrides the URL stored by mcp-runtime auth login (default: $"+EnvPlatformURL+")")
@@ -53,6 +55,7 @@ func bindPlatformSessionFlags(cmd *cobra.Command, f *platformSessionFlags) {
 		"Explicit session trust request: low, medium, or high; capped by the grant (default: low or $"+EnvAdapterRequestedTrust+")")
 	cmd.Flags().BoolVar(&f.autoRefresh, "auto-refresh", parseEnvBoolSimple(EnvAdapterAutoRefresh),
 		"Renew the in-memory adapter certificate a few minutes before expiry (default: $"+EnvAdapterAutoRefresh+")")
+	core.AliasFlags(cmd.Flags(), map[string]string{"agent": "agent-id"})
 }
 
 func parseEnvBoolSimple(name string) bool {
