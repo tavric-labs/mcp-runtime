@@ -76,28 +76,31 @@ These commands use `platform.mcpruntime.org` to try the user workflow. For
 your own organization, first follow [Platform Installation](self-hosting.md)
 and use your platform, registry, and MCP route hostnames.
 
-Install the CLI first: [walkthrough step 1](hosted-quickstart.md#1-install-the-cli).
-Your team slug is your team's short ID, shown in **My workspace** as
-`mcp-team-<team-slug>`.
+Prerequisites: a user account with team membership on the platform, the CLI
+([walkthrough step 1](hosted-quickstart.md#1-install-the-cli)), and Docker with
+its daemon running. Your team slug is your team's short ID. **My workspace**
+shows it as the namespace `mcp-team-<team-slug>`.
 
 ```bash
-mcp-runtime auth login --api-url https://platform.mcpruntime.org
+mcp-runtime auth login --api-url https://platform.mcpruntime.org --email you@example.com
 mcp-runtime server init my-server --tool <tool-name>
+mcp-runtime server validate --metadata-dir .mcp
 mcp-runtime server build image my-server --tag v1
 # Copy the "Push it with: ..." line that this command prints.
 mcp-runtime server push --image <image-ref-from-build> --scope tenant
 mcp-runtime server deploy my-server --scope tenant --team <team-slug> --metadata-dir .mcp
 ```
 
-Run these commands from your server’s source directory, with a Dockerfile
-and Docker running. Use the exact image reference printed by the build command.
-Repeat `--tool` for each tool your server offers.
-The CLI generates the Kubernetes resources. To connect an MCP client, follow the
-[client connection guide](connect-clients.md). On macOS, the Adapter app manages
-saved profiles and can install a profile into Cursor, Codex, Claude Code, or VS
-Code; other platforms can use the CLI proxy. The public platform lets you test
-the connection. The example tool
-calls are denied because it cannot verify which agent made them. The
+Run these commands from your server's source directory, which must contain a
+Dockerfile. `auth login` asks for your password. Use the exact image reference
+printed by the build command. Repeat `--tool` for each tool your server offers.
+The CLI generates the Kubernetes resources.
+
+To connect an MCP client, follow the [client connection guide](connect-clients.md).
+On macOS, the Adapter app manages saved profiles and can install a profile into
+Cursor, Codex, Claude Code, or VS Code; other platforms can use the CLI proxy.
+The public platform lets you test the connection, but the example tool calls
+are denied because it cannot verify which agent made them. The
 [walkthrough](hosted-quickstart.md) explains what to expect. To match console
 pages with commands, see [Console and CLI](reference-overview.md#console-and-cli).
 
