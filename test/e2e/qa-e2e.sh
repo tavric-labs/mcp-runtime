@@ -534,6 +534,8 @@ E2E_PIPELINE_CONFIG_DIR="${WORKDIR}/e2e-pipeline-config"
 mkdir -p "${E2E_PIPELINE_CONFIG_DIR}"
 STAGE_LOG_DIR="${WORKDIR}/stage-logs"
 source "${PROJECT_ROOT}/test/e2e/lib/rollout-diagnostics.sh"
+# shellcheck source=lib/poll.sh
+source "${PROJECT_ROOT}/test/e2e/lib/poll.sh"
 KIND_CONFIG="$(mktemp)"
 KUBECONFIG_FILE="$(mktemp)"
 KUBECONFIG_BACKUP_FILE="$(mktemp)"
