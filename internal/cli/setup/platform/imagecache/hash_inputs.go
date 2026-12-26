@@ -13,7 +13,7 @@ import (
 // hashSchemaVersion is written first into every content hash. Bump it when the
 // hash inputs change in a way that must stop old (possibly stale or poisoned)
 // tags from being reused.
-const hashSchemaVersion = "v2"
+const hashSchemaVersion = "v3"
 
 // baseEpochEnv overrides the freshness epoch mixed into hashes of images whose
 // Dockerfile builds from a floating (not digest-pinned) base.
@@ -29,6 +29,13 @@ var now = time.Now
 // patched upstream without any change in this repository, so a cache hit older
 // than a week is rebuilt once per week and pushed to the trusted registry by
 // the warm workflow. Fully digest-pinned Dockerfiles never see the epoch.
+//
+// CI must compute the epoch ONCE per workflow run (in the qa-plan job) and pass
+// it to every job through E2E_IMAGE_CACHE_BASE_EPOCH. If each job read the
+// clock itself, a run straddling an ISO-week boundary could hash the lookup
+// and push jobs differently. A whitespace-only override is ignored (clock
+// week); any other value is used verbatim. The workflow wiring lives in the CI
+// workstream, not in this package.
 func baseEpoch() string {
 	if v := strings.TrimSpace(os.Getenv(baseEpochEnv)); v != "" {
 		return "env:" + v
@@ -172,20 +179,89 @@ func moduleHashLines(repoRoot string, modules []goModuleInfo) (lines []string, o
 	return lines, true
 }
 
-// goModDirectiveLines returns the `go` and `toolchain` lines of a go.mod. ok is
-// false when the file cannot be read.
+// goModDirectiveLines returns the `go`, `toolchain` and `godebug` lines of a
+// go.mod (godebug in both its single-line and `godebug ( ... )` block form, one
+// line per setting). These change how the binary is built or behaves without
+// touching any module requirement. ok is false when the file cannot be read or
+// has a parse oddity (an unterminated godebug block), so callers hash the full
+// file instead.
 func goModDirectiveLines(root, rel string) (lines []string, ok bool) {
 	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel))) // #nosec G304 -- path is a fixed repository-relative build input joined to the checkout root.
 	if err != nil {
 		return nil, false
 	}
+	inGodebugBlock := false
 	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "go ") || strings.HasPrefix(line, "toolchain ") {
+		line = stripGoModComment(line)
+		if line == "" {
+			continue
+		}
+		if inGodebugBlock {
+			if line == ")" {
+				inGodebugBlock = false
+				continue
+			}
+			lines = append(lines, rel+": godebug "+line)
+			continue
+		}
+		switch {
+		case line == "godebug (":
+			inGodebugBlock = true
+		case strings.HasPrefix(line, "godebug "):
+			lines = append(lines, rel+": "+line)
+		case strings.HasPrefix(line, "go ") || strings.HasPrefix(line, "toolchain "):
 			lines = append(lines, rel+": "+line)
 		}
 	}
+	if inGodebugBlock {
+		return nil, false
+	}
 	return lines, true
+}
+
+// stripGoModComment removes a trailing // comment and surrounding space.
+func stripGoModComment(line string) string {
+	if i := strings.Index(line, "//"); i >= 0 {
+		line = line[:i]
+	}
+	return strings.TrimSpace(line)
+}
+
+// goModModulePath returns the module path declared by the go.mod at rel.
+func goModModulePath(root, rel string) (string, bool) {
+	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+	if err != nil {
+		return "", false
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(stripGoModComment(line))
+		if len(fields) >= 2 && fields[0] == "module" {
+			return strings.Trim(fields[1], `"`), true
+		}
+	}
+	return "", false
+}
+
+// goModMentionsModule reports whether any non-module line of the go.mod at rel
+// names modulePath as a whole field (require or replace, single-line or block).
+// It over-approximates on purpose: any doubt means "mentioned".
+func goModMentionsModule(root, rel, modulePath string) (bool, bool) {
+	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+	if err != nil {
+		return false, false
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(stripGoModComment(line))
+		if len(fields) == 0 || fields[0] == "module" {
+			continue
+		}
+		for _, f := range fields {
+			if strings.Trim(f, `"`) == modulePath {
+				return true, true
+			}
+		}
+	}
+	return false, true
 }
 
 // narrowedModuleLines returns the module hash lines that replace the root
@@ -207,6 +283,17 @@ func narrowedModuleLines(root string, spec Spec, deps goDeps) []string {
 	}
 	lines = append(lines, directives...)
 	if svc := spec.GoPackage + "/go.mod"; fileExists(filepath.Join(root, filepath.FromSlash(svc))) {
+		// A service module that requires or replaces the root module builds
+		// root packages whose requirements live in the root go.mod/go.sum, so
+		// narrowing would drop inputs. Hash the full files instead.
+		rootPath, ok := goModModulePath(root, "go.mod")
+		if !ok || rootPath == "" {
+			return nil
+		}
+		mentions, ok := goModMentionsModule(root, svc, rootPath)
+		if !ok || mentions {
+			return nil
+		}
 		more, ok := goModDirectiveLines(root, svc)
 		if !ok {
 			return nil
