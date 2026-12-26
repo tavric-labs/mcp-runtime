@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -393,7 +394,18 @@ func TestContextComponentSanitizes(t *testing.T) {
 }
 
 func TestSpecsDockerfilesExistAndDoctorSmokeMapped(t *testing.T) {
-	repoRoot := filepath.Join("..", "..", "..", "..", "..")
+	_, thisFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("cannot locate test source")
+	}
+	repoRoot := thisFile
+	for i := 0; i < 5; i++ { // imagecache -> platform -> setup -> cli -> internal -> repo
+		repoRoot = filepath.Dir(repoRoot)
+	}
+	repoRoot = filepath.Dir(repoRoot)
+	if _, err := os.Stat(filepath.Join(repoRoot, "go.mod")); err != nil {
+		t.Fatalf("repo root %s has no go.mod: %v", repoRoot, err)
+	}
 	for name, spec := range Specs {
 		if spec.Dockerfile == "" {
 			continue
