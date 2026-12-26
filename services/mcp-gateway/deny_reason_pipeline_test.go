@@ -18,6 +18,9 @@ import (
 // HTTP status, that the upstream was never called, and that exactly one audit
 // event carries the same reason with decision=deny.
 //
+// ADDITIVE lower-layer coverage: it does not replace the live E2E deny-reason
+// loop, which also proves Kafka/processor/ClickHouse delivery of the events.
+//
 // Protocol-version (-32022) and "requires Mcp-Session-Id" rows are produced by
 // the upstream example server, not the gateway, so they are not covered here.
 func TestGatewayDenyReasonsReachTheAuditEvent(t *testing.T) {

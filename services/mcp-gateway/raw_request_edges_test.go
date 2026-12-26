@@ -54,6 +54,11 @@ func attachAuditSink(t *testing.T, s *gatewayServer) func() []events.MCPRequest 
 	}
 }
 
+// ADDITIVE lower-layer coverage only: these tests call handleGateway directly
+// and do not replace the live E2E raw-edge or deny-reason checks, which also
+// prove the listener, mTLS/Traefik path and Kafka/processor/ClickHouse
+// delivery of audit events.
+//
 // Raw request-body edges run the real handler chain (inspect, policy, auth,
 // authz, upstream, audit) with a valid OAuth token so the body is the only
 // variable. Denied rows must never reach the upstream.
@@ -134,5 +139,70 @@ func TestGatewayRawRequestBodyEdges(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A body of unknown length is sent by net/http as real HTTP/1.1 chunked
+// transfer encoding on the wire; the gateway must decode it and forward the
+// initialize body intact exactly once.
+func TestGatewayRawRequestChunkedOnTheWire(t *testing.T) {
+	t.Parallel()
+	issuer := newTestJWTIssuer(t)
+	const initBody = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`
+	policy := oauthPolicy(issuer.url)
+	policy.Session.Required = false
+	policy.Sessions = nil
+	var calls atomic.Int32
+	server := newTestGatewayServer(t, policy, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		got, _ := io.ReadAll(r.Body)
+		if string(got) != initBody {
+			t.Errorf("upstream body = %q, want %q", got, initBody)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{}}`)
+	})
+	drain := attachAuditSink(t, server)
+
+	var sawChunked atomic.Bool
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.TransferEncoding) == 1 && r.TransferEncoding[0] == "chunked" {
+			sawChunked.Store(true)
+		}
+		server.handleGateway(w, r)
+	}))
+	t.Cleanup(front.Close)
+
+	// io.MultiReader hides the length, forcing chunked encoding on the wire.
+	body := io.MultiReader(strings.NewReader(initBody[:20]), strings.NewReader(initBody[20:]))
+	req, err := http.NewRequest(http.MethodPost, front.URL+"/mcp", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = "proxy.example.com"
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+issuer.sign(t, jwt.MapClaims{
+		"iss": issuer.url, "aud": "http://proxy.example.com/mcp",
+		"sub": "human-1", "azp": "client-1", "exp": time.Now().Add(time.Hour).Unix(),
+	}))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	audits := drain()
+
+	if !sawChunked.Load() {
+		t.Fatal("request was not chunked on the wire")
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d body=%s", resp.StatusCode, raw)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("upstream calls = %d, want 1", calls.Load())
+	}
+	if len(audits) != 1 || audits[0].Decision != "allow" || audits[0].Reason != "allowed" {
+		t.Fatalf("audits = %+v, want one allow/allowed", audits)
 	}
 }
