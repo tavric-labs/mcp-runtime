@@ -1209,6 +1209,8 @@ source "${PROJECT_ROOT}/test/e2e/lib/namespace-placement.sh"
 source "${PROJECT_ROOT}/test/e2e/lib/adapter-certificates.sh"
 # shellcheck source=scenarios/platform-update.sh
 source "${PROJECT_ROOT}/test/e2e/scenarios/platform-update.sh"
+# shellcheck source=scenarios/cross-team.sh
+source "${PROJECT_ROOT}/test/e2e/scenarios/cross-team.sh"
 
 # Adapter-certificate IngressRoutes terminate on Traefik websecure only, so
 # direct MCP probes must use the TLS port-forward rather than plain :18080.
@@ -5585,7 +5587,6 @@ for item in json.load(sys.stdin).get("sessions", []):
     wait_for_adapter_certificate_initialize "${ADAPTER_CERT_URL}" 401 session_not_found \
       "${WORKDIR}/adapter-after-retire-headers.txt" "${WORKDIR}/adapter-after-retire.json" true
     cleanup_mcp_server_and_wait "${WRONG_SERVER_NAME}" mcp-servers-org 120s
-    source "${PROJECT_ROOT}/test/e2e/scenarios/cross-team.sh"
     run_e2e_cross_team_scenario
   fi
   fi
@@ -6901,7 +6902,6 @@ if scenario_selected "platform-update"; then
 fi
 
 if scenario_selected "credential-broker"; then
-  source "${PROJECT_ROOT}/test/e2e/scenarios/cross-team.sh"
   source "${PROJECT_ROOT}/test/e2e/scenarios/credential-broker.sh"
   run_e2e_credential_broker_scenario
 fi
