@@ -1336,8 +1336,9 @@ platform-api and UI. Missing mode-dependent manifest entries become config-only
 entries, preserving their images. Namespace selection comes from the target
 cluster's shared configuration, never the workstation environment. Existing
 namespaces must already be managed catalogs with the requested scope; update
-refuses to adopt an existing namespace that is not a managed org catalog. The former `mcp-servers-public` namespace is no longer managed and can be deleted by the operator. Catalog namespaces
-are additive and retained on rollback or a later mode change. `--only` skips
+refuses to adopt an existing namespace that is not a managed org catalog. The
+former `mcp-servers-public` namespace is no longer managed and can be deleted by
+the operator. Catalog namespaces are additive and retained on rollback or a later mode change. `--only` skips
 ConfigMaps and catalog preparation and cannot be combined with `--platform-mode`.
 
 When a platform-api, runtime-api or analytics-api rollout is planned, update first
@@ -1363,8 +1364,8 @@ declare `secretEnv` (Secret references) and `removeEnv` (retired variables);
 
 Apart from those two keys, update never modifies Secrets, PVCs, cert-manager
 Issuers/Certificates, Services, or Ingresses, other RBAC, or Deployment
-settings other than the wiring a release declares, and never deletes or recreates workloads. mcp-auth and cert-manager
-are skipped unless selected with `--include-auth`, `--include-cert-manager`, or
+settings other than the wiring a release declares, and never deletes or recreates
+workloads. mcp-auth and cert-manager are skipped unless selected with `--include-auth`, `--include-cert-manager`, or
 `--only`.
 
 With `--build`, update builds and pushes Built-component images from the release
@@ -1398,7 +1399,7 @@ Relative repositories resolve against the registry of the running image.
 |---|---|---|
 | `--to` | none | Target release version (for example v0.5.0); fetches that release's platform-manifest.json unless `--release-manifest` is set |
 | `--release-manifest` | none | Release component manifest path or https URL; its version must match `--to` when both are set |
-| `--crds` | none | CRD multi-document YAML path or https URL when the manifest omits embedded `crds` |
+| `--crds` | none | CRD multi-document YAML path or https URL when the manifest omits embedded `crds` (optional; `--to` also tries `platform-crds.yaml`) |
 | `--dry-run` | `false` | Print the update plan and exit without changing the cluster |
 | `--yes` | `false` | Apply without the interactive confirmation prompt |
 | `--only` | all non-opt-in components | Comma-separated components to consider |
@@ -1409,12 +1410,12 @@ Relative repositories resolve against the registry of the running image.
 | `--timeout` | `5m0s` | Rollout wait timeout per workload |
 | `--output` | `text` | Output format: text or json |
 | `--build` | `false` | Build and push Built-component images from `--source` before rolling; release commit images are always rebuilt |
-| `--source` | `.` | Repository root used with `--build` |
+| `--source` | `.` | Repository root used with `--build` (must contain `go.mod`, `services/` and `k8s/`) |
 | `--image-platform` | `MCP_IMAGE_PLATFORM` or `linux/amd64` | Docker `--platform` for `--build` |
 | `--build-parallelism` | `1` | Max concurrent image builds with `--build` |
 | `--platform-mode` | unchanged | `org` or `public`; prepares catalogs and restarts mode-dependent services; incompatible with `--only` |
 | `--kubeconfig`, `--context` | current kubeconfig context | Target cluster |
-| `--expect-cluster-id` | none | Refuse to run unless the target cluster ID (`kube-system` namespace UID) matches |
+| `--expect-cluster-id` | none | Refuse to run unless the target cluster ID (`kube-system` namespace UID, shown in the plan) matches; guards against a renamed or wrong context |
 
 Components: `operator`, `gateway-proxy`, `platform-api`, `runtime-api`,
 `analytics-api`, `ingest`, `processor`, `ui`, `doctor-smoke` (image only, no
@@ -1463,6 +1464,11 @@ mcp-runtime cluster config --ingress traefik
 mcp-runtime cluster provision --provider kind --nodes 3
 mcp-runtime cluster provision --provider eks --name prod-mcp
 
+# Pin a kubeconfig and context for --use-kube commands only
+mcp-runtime cluster bind --kubeconfig ~/.kube/config --context kind-mcp-runtime
+mcp-runtime cluster binding
+mcp-runtime cluster unbind
+
 mcp-runtime cluster cert status
 mcp-runtime cluster cert apply
 mcp-runtime cluster cert wait --timeout 10m
@@ -1476,7 +1482,8 @@ mcp-runtime cluster operator-rbac apply --kubeconfig /path/to/kubeconfig --conte
 mcp-runtime cluster operator-rbac apply --kubeconfig /path/to/kubeconfig --context prod --yes
 ```
 
-`operator-rbac apply` reconciles the product-owned operator ClusterRole. If
+`operator-rbac apply` reconciles the product-owned operator ClusterRole. Run it
+from inside the repository checkout; preview with `--dry-run`, then pass `--yes`. If
 bundled MCP Auth is installed, it also grants the operator `patch` on only the
 `mcp-platform/mcp-auth-server` Deployment. It does not change workload images,
 Secrets, or tenant namespace bindings.
@@ -1511,11 +1518,11 @@ Sign in to the platform and manage saved profiles.
 mcp-runtime auth login [flags]
       --api-url string         Platform URL, required (scheme and host, no /api path)
       --email string           Platform account email for password login
-      --password string        Platform account password (omit with --email to be asked with hidden input)
+      --password string        Platform account password (visible in shell history and the process list; omit with --email to be asked with hidden input)
       --profile string         Profile name to save as (defaults to admin, the email local part, or default)
       --registry-host string   Image registry host:port to use with docker (optional)
       --skip-verify            Save the API key without checking it with the platform
-      --token string           API key (or use --token-stdin, or the prompt)
+      --token string           API key (visible in shell history and the process list; prefer --token-stdin or the prompt)
       --token-stdin            Read the API key from stdin (non-interactive)
       --username string        Alias for --email
 
@@ -1863,7 +1870,7 @@ mcp-runtime server init <name> [flags]
 
 # Upload a server image to the platform
 mcp-runtime server push [flags]
-      --image string   Local image to push (required)
+      --image string   Local image to push (required); use the ref printed by server build image <name>, also saved in .mcp/servers.yaml
       --name string    Override target repository/name
       --scope string   Publish scope: tenant or org
 
@@ -1877,9 +1884,9 @@ mcp-runtime server validate [flags]
 
 # Print client connection config for an MCP server
 mcp-runtime server connect-config <name> [flags]
-      --client string      Client config: claude, cursor, vscode, or json (default "json")
+      --client string      Client config shape: claude, cursor and json print mcpServers; vscode prints servers (default "json")
       --namespace string   Namespace (team servers: mcp-team-<slug>; see server list) (default "mcp-servers-org")
-  -o, --output string      Output format: text, json, or yaml (default "text")
+  -o, --output string      Output encoding (not the client): text prints the same JSON as json; yaml prints YAML. Use --client to pick the client shape (default "text")
 
 # Delete an MCP server
 mcp-runtime server delete <name> [flags]
@@ -1904,7 +1911,7 @@ mcp-runtime server logs <name> [flags]
       --previous           Show logs from the previous container instance (direct Kubernetes mode only)
       --since string       Only return logs newer than a relative duration like 5m or 1h
       --start string       Platform API: window start as RFC3339 with timezone
-      --tail int           Kubernetes: recent log lines to show (-1 for all). Platform API: explicit positive value mapped to --limit (default 200)
+      --tail int           Recent log lines. Default 200 applies only with --use-kube (-1 for all); the platform API uses --limit (default 100), and a positive --tail there is treated as --limit (default 200)
 
 # Show traffic metrics and dashboard links for a server
 mcp-runtime server metrics <name> [flags]
