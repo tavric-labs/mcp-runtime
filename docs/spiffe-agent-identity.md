@@ -6,6 +6,9 @@ checked, and where its guarantees stop.
 **Prerequisites:** [Identity and Authorization](identity-and-authorization.md)
 for the governance model and [Client Connections](connect-clients.md) for the
 adapter commands.
+**Reading order:** this is a concept page with no setup steps. Read the short
+version and lifecycle first; use [Operating and debugging](#operating-and-debugging)
+when a denial or enrollment error needs diagnosing.
 
 ## The short version
 
@@ -166,10 +169,11 @@ It does **not** give you:
 ## Operating and debugging
 
 - Set `MCP_TRUST_DOMAIN` to a **lowercase** trust domain. Production also needs
-  a dedicated workload issuer (`MCP_SETUP_MTLS_CLUSTER_ISSUER`).
+  a dedicated workload issuer, passed to `setup` as `--mtls-cluster-issuer` (or
+  `MCP_SETUP_MTLS_CLUSTER_ISSUER`); it requires `--with-tls`.
 - A gateway denial with reason `invalid_spiffe_identity` means the header did not
   parse as `spiffe://<trust-domain>/ns/<ns>/session/<name>` or used a different
-  trust domain than the policy's `auth.trustDomain`.
+  trust domain than the policy's `auth.trust_domain`.
 - `adapter enroll` or the certificate endpoint failing with an error mentioning
   the session SPIFFE ID means the namespace or session name falls outside the
   SPIFFE alphabet, or the trust domain is not valid.

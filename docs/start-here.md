@@ -1,7 +1,11 @@
 # Getting Started
 
-Start here if you are new to MCP Runtime. Choose where to run it, then learn
-how a server, grant, session, gateway, and client fit together.
+**Audience:** anyone new to MCP Runtime: users, platform administrators and
+contributors.
+**Prerequisites:** none. Each path below lists what it needs.
+
+Choose where to run MCP Runtime, then learn how a server, grant, session,
+gateway, and client fit together.
 
 ## Choose your path
 
