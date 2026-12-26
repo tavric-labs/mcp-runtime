@@ -16,6 +16,7 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
+	"mcp-runtime/internal/platformrelease"
 	"mcp-runtime/pkg/authgateway"
 )
 
@@ -362,5 +363,141 @@ func TestInstallKeepsResourceLoginsAndClientsWrittenBesideTheGateway(t *testing.
 	}
 	if got := wiring.Data["resource-logins.json"]; !strings.Contains(got, "res-example-api") || !strings.Contains(got, "form-demo") {
 		t.Fatalf("resource logins = %s, want the gateway's form-demo and the kept res-example-api", got)
+	}
+}
+
+func TestGatewayOptionsValidateRequiresTargetAndConfirmation(t *testing.T) {
+	complete := func(mutate func(*gatewayOptions)) gatewayOptions {
+		o := gatewayOptions{file: "g.json", tls: "tls", kubeconfig: "kc", kubeContext: "ctx", clusterID: "uid", yes: true}
+		if mutate != nil {
+			mutate(&o)
+		}
+		return o
+	}
+	const required = "--file, --tls-secret, --kubeconfig, --context and --expect-cluster-id are required"
+	tests := []struct {
+		name    string
+		opts    gatewayOptions
+		wantErr string
+	}{
+		{"complete with --yes is accepted", complete(nil), ""},
+		{"complete dry-run needs no --yes", complete(func(o *gatewayOptions) { o.yes, o.dryRun = false, true }), ""},
+		{"missing file", complete(func(o *gatewayOptions) { o.file = "" }), required},
+		{"missing tls secret", complete(func(o *gatewayOptions) { o.tls = "" }), required},
+		{"missing kubeconfig", complete(func(o *gatewayOptions) { o.kubeconfig = "" }), required},
+		{"missing context", complete(func(o *gatewayOptions) { o.kubeContext = "" }), required},
+		{"missing expected cluster id", complete(func(o *gatewayOptions) { o.clusterID = "" }), required},
+		{"neither --yes nor --dry-run", complete(func(o *gatewayOptions) { o.yes = false }), "pass --yes after reviewing --dry-run"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.opts.validate()
+			switch {
+			case tc.wantErr == "" && err != nil:
+				t.Fatalf("unexpected error: %v", err)
+			case tc.wantErr != "" && (err == nil || err.Error() != tc.wantErr):
+				t.Fatalf("error = %v, want %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestValidateGatewayFilesRejectsUnsafeFileReferences(t *testing.T) {
+	mounted := map[string][]byte{"client.pem": []byte("fixture")}
+	tests := []struct {
+		name    string
+		raw     string
+		payload map[string][]byte
+		wantErr string
+	}{
+		{"reference to a provided mounted file", `{"a":{"private_key_file":"` + authgateway.MountPath + `/client.pem"}}`, mounted, ""},
+		{"no file references", `{"listen":{"port":1}}`, nil, ""},
+		{"reference outside the mount path", `{"private_key_file":"/etc/passwd"}`, mounted, "gateway file references must use " + authgateway.MountPath + "/<key>"},
+		{"relative reference", `{"private_key_file":"client.pem"}`, mounted, "gateway file references must use " + authgateway.MountPath + "/<key>"},
+		{"non-string reference", `{"private_key_file":7}`, mounted, "gateway file references must use " + authgateway.MountPath + "/<key>"},
+		{"reference to an unprovided file", `{"private_key_file":"` + authgateway.MountPath + `/other.pem"}`, mounted, "gateway configuration references an unprovided mounted file"},
+		{"reference to an empty provided file", `{"private_key_file":"` + authgateway.MountPath + `/client.pem"}`, map[string][]byte{"client.pem": nil}, "gateway configuration references an unprovided mounted file"},
+		{"nested reference inside an array", `{"services":[{"resource_client":{"private_key_file":"/tmp/x"}}]}`, mounted, "gateway file references must use " + authgateway.MountPath + "/<key>"},
+		{"payload over 900 KiB", `{}`, map[string][]byte{"big": make([]byte, 901<<10)}, "gateway Secret payload exceeds 900 KiB"},
+		{"payload exactly 900 KiB", `{}`, map[string][]byte{"big": make([]byte, 900<<10)}, ""},
+		{"not JSON", `not json`, nil, "invalid gateway configuration"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateGatewayFiles([]byte(tc.raw), tc.payload)
+			switch {
+			case tc.wantErr == "" && err != nil:
+				t.Fatalf("unexpected error: %v", err)
+			case tc.wantErr != "" && (err == nil || err.Error() != tc.wantErr):
+				t.Fatalf("error = %v, want %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestUpsertGatewaySecretCreatesUpdatesAndRefusesForeignSecrets(t *testing.T) {
+	ctx := context.Background()
+	payload := map[string][]byte{"config.json": []byte("{}"), "session.key": []byte("fake-key-material")}
+
+	t.Run("creates an owned Secret holding exactly the payload keys", func(t *testing.T) {
+		c := fake.NewSimpleClientset()
+		if _, err := upsertGatewaySecret(ctx, c, payload); err != nil {
+			t.Fatal(err)
+		}
+		got, err := c.CoreV1().Secrets(mcpAuthNamespace).Get(ctx, authgateway.GatewayName, metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !ownedByRuntime(got.ObjectMeta) || len(got.Data) != 2 || got.Data["config.json"] == nil || got.Data["session.key"] == nil {
+			t.Fatalf("unexpected Secret: labels=%v keys=%d", got.Labels, len(got.Data))
+		}
+	})
+
+	t.Run("replaces changed data on an owned Secret", func(t *testing.T) {
+		c := fake.NewSimpleClientset(&corev1.Secret{ObjectMeta: gatewayMeta(authgateway.GatewayName), Data: map[string][]byte{"stale": []byte("x")}})
+		if _, err := upsertGatewaySecret(ctx, c, payload); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := c.CoreV1().Secrets(mcpAuthNamespace).Get(ctx, authgateway.GatewayName, metav1.GetOptions{})
+		if _, stale := got.Data["stale"]; stale || len(got.Data) != 2 {
+			t.Fatalf("Secret keys after update: %d, stale present=%v", len(got.Data), stale)
+		}
+	})
+
+	t.Run("refuses to overwrite a Secret without Runtime ownership", func(t *testing.T) {
+		foreign := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: authgateway.GatewayName, Namespace: mcpAuthNamespace}, Data: map[string][]byte{"theirs": []byte("x")}}
+		c := fake.NewSimpleClientset(foreign)
+		_, err := upsertGatewaySecret(ctx, c, payload)
+		if err == nil || err.Error() != "gateway Secret exists without Runtime ownership" {
+			t.Fatalf("error = %v", err)
+		}
+		got, _ := c.CoreV1().Secrets(mcpAuthNamespace).Get(ctx, authgateway.GatewayName, metav1.GetOptions{})
+		if len(got.Data) != 1 || got.Data["theirs"] == nil {
+			t.Fatal("foreign Secret was modified")
+		}
+	})
+}
+
+func TestOperatorGatewayImageReadsTheOperatorSidecarImage(t *testing.T) {
+	ctx := context.Background()
+	operator := func(env ...corev1.EnvVar) *appsv1.Deployment {
+		return &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: platformrelease.OperatorDeployment, Namespace: "mcp-runtime"},
+			Spec: appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "manager", Env: env}}}}}}
+	}
+	tests := []struct {
+		name   string
+		client *fake.Clientset
+		want   string
+	}{
+		{"image from MCP_GATEWAY_PROXY_IMAGE", fake.NewSimpleClientset(operator(corev1.EnvVar{Name: "OTHER", Value: "x"}, corev1.EnvVar{Name: "MCP_GATEWAY_PROXY_IMAGE", Value: "registry.example.com/mcp-gateway:v9"})), "registry.example.com/mcp-gateway:v9"},
+		{"operator without the variable", fake.NewSimpleClientset(operator(corev1.EnvVar{Name: "OTHER", Value: "x"})), ""},
+		{"no operator Deployment", fake.NewSimpleClientset(), ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := operatorGatewayImage(ctx, tc.client); got != tc.want {
+				t.Fatalf("image = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
