@@ -20,6 +20,28 @@ import (
 	"mcp-runtime/pkg/sessionstate"
 )
 
+// lifecycleTestDSN returns the disposable database DSN. The unified
+// MCP_PLATFORM_TEST_POSTGRES_DSN wins; PLATFORM_SESSION_TEST_DSN is accepted
+// only while callers migrate. With MCP_REQUIRE_POSTGRES_TESTS=1 a missing DSN
+// fails instead of skipping, so CI cannot silently skip these tests.
+func lifecycleTestDSN(t *testing.T) string {
+	t.Helper()
+	dsn := os.Getenv("MCP_PLATFORM_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		dsn = os.Getenv("PLATFORM_SESSION_TEST_DSN")
+	}
+	if dsn == "" {
+		if os.Getenv("MCP_REQUIRE_POSTGRES_TESTS") == "1" {
+			t.Fatal("MCP_REQUIRE_POSTGRES_TESTS=1 but MCP_PLATFORM_TEST_POSTGRES_DSN is unset")
+		}
+		t.Skip("set MCP_PLATFORM_TEST_POSTGRES_DSN to disposable Postgres")
+	}
+	if u, err := url.Parse(dsn); strings.Contains(dsn, "://") && (err != nil || (u.Hostname() != "127.0.0.1" && u.Hostname() != "localhost")) {
+		t.Fatal("lifecycle tests require a localhost disposable Postgres URL")
+	}
+	return dsn
+}
+
 // Uses an explicitly configured disposable database, never ambient POSTGRES_DSN.
 func lifecyclePostgresStore(t *testing.T) *Store {
 	t.Helper()
@@ -29,10 +51,7 @@ func lifecyclePostgresStore(t *testing.T) *Store {
 
 func lifecyclePostgresStoreWithDSN(t *testing.T) (*Store, string) {
 	t.Helper()
-	dsn := os.Getenv("PLATFORM_SESSION_TEST_DSN")
-	if dsn == "" {
-		t.Skip("set PLATFORM_SESSION_TEST_DSN to disposable Postgres")
-	}
+	dsn := lifecycleTestDSN(t)
 	admin, err := sql.Open("postgres", dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -199,6 +218,22 @@ func TestPostgresAccountCleanupRollsBackIfAuditCannotBeSaved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, registryRaw, err := s.CreateRegistryCredential(ctx, user.ID, "fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := sessionFixture()
+	item.Binding.AgentID = ""
+	item.Binding.TeamID = ""
+	item.Binding.HumanID = policy.HumanID(user.ID)
+	if _, err = s.PutSession(ctx, item); err != nil {
+		t.Fatal(err)
+	}
+	server := sessionstate.Server{Namespace: item.ServerNamespace, Name: item.ServerName, UID: item.ServerUID}
+	before, err := s.SessionSnapshot(ctx, server)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err = s.db.ExecContext(ctx, `CREATE FUNCTION reject_lifecycle_audit() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'audit unavailable'; END$$;
  CREATE TRIGGER reject_lifecycle_audit BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION reject_lifecycle_audit()`); err != nil {
 		t.Fatal(err)
@@ -211,6 +246,75 @@ func TestPostgresAccountCleanupRollsBackIfAuditCannotBeSaved(t *testing.T) {
 	}
 	if _, err = s.PrincipalForUserID(ctx, user.ID); err != nil {
 		t.Fatalf("failed transaction disabled account: %v", err)
+	}
+	if _, ok, err := s.AuthenticateRegistryCredential(ctx, user.Email, registryRaw); err != nil || !ok {
+		t.Fatalf("failed transaction revoked registry credential: ok=%t err=%v", ok, err)
+	}
+	stored, ok, err := s.GetSession(ctx, item.Namespace, string(item.Binding.Name))
+	if err != nil || !ok || stored.Binding.Revoked {
+		t.Fatalf("failed transaction revoked session: %+v ok=%t err=%v", stored, ok, err)
+	}
+	after, err := s.SessionSnapshot(ctx, server)
+	if err != nil || after.Sequence != before.Sequence {
+		t.Fatalf("failed transaction advanced the session change log: before=%d after=%d err=%v", before.Sequence, after.Sequence, err)
+	}
+}
+
+// DeactivateUser must take the session-state lock before the users table lock.
+// Session writers hold the state lock and then read users, so the reverse order
+// can deadlock. The test holds the state lock, waits (without sleeping) until
+// DeactivateUser is blocked on it, then proves the users table is still free.
+func TestPostgresAccountDeactivationTakesSessionStateLockBeforeUsersLock(t *testing.T) {
+	s := lifecyclePostgresStore(t)
+	ctx := t.Context()
+	admin, err := s.CreatePasswordUser(ctx, "admin@example.test", "password-for-test", "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err := s.CreatePasswordUser(ctx, "user@example.test", "password-for-test", "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Rollback()
+	if err = lockSessionState(ctx, holder); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.DeactivateUser(ctx, user.ID, admin.ID, AuditEvent{Source: "test"})
+		done <- err
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var waiting bool
+		if err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%session_sync_state%' AND pid<>pg_backend_pid())`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("deactivation finished while the session-state lock was held: %v", err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("deactivation never blocked on the session-state lock")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err = holder.ExecContext(ctx, `LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE NOWAIT`); err != nil {
+		t.Fatalf("deactivation took the users lock before the session-state lock (lock-order inversion): %v", err)
+	}
+	if err = holder.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if err = <-done; err != nil {
+		t.Fatal(err)
 	}
 }
 
