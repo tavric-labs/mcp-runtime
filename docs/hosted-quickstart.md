@@ -6,7 +6,9 @@
 public reference deployment. With a user account and team access, you can
 publish and deploy a sample MCP server, create grants, connect a client, and
 explore the user and team views. You do not need your own Kubernetes cluster.
-Allow about 10 minutes with the prerequisites below installed.
+**Audience:** a user or team member who wants to try the workflows.
+
+**Reading order:** follow steps 1 to 5 in order.
 
 **Prerequisites**
 
@@ -15,6 +17,7 @@ Allow about 10 minutes with the prerequisites below installed.
 - An agent ID in your team; ask a team owner to create one if you have none
 - Permission to apply grants (team owner or platform administrator)
 - Git
+- Go `1.27+` (step 3 builds the example server)
 - Docker, with its daemon running
 
 This platform is for getting a feel for the user and team workflows. To try
@@ -120,7 +123,7 @@ under your team name is `mcp-team-<team-slug>`. From the CLI, run
 
 ## 3. Deploy an example server
 
-This example needs Git and Docker with its daemon running.
+This example needs Git, Go `1.27+`, and Docker with its daemon running.
 These are example build prerequisites; installing the release CLI does not
 require Go.
 
@@ -152,7 +155,7 @@ Validate the metadata, build the image, push it, and deploy:
 mcp-runtime server validate --metadata-dir .mcp
 
 mcp-runtime server build image workspace-demo --tag v1
-# Copy the "Push it with: ..." line that this command prints.
+# Use the image ref this command prints; it is also saved in .mcp/servers.yaml.
 
 mcp-runtime server push --image <image-ref-from-build> --scope tenant
 
