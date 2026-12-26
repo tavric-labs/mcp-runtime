@@ -1,5 +1,15 @@
 # Scoped credential broker
 
+**Audience:** platform administrators (enable delivery, register sources),
+namespace owners (bind sources to servers) and contributors (provider
+interface). **Prerequisites:** an HTTPS platform installation, the `mcp-runtime`
+CLI logged in to it, and an explicit cluster-administrator kubeconfig and
+context for the two cluster-permission commands. **Reading order:**
+[Enable delivery](#enable-delivery), then
+[Kubernetes source and binding](#kubernetes-source-and-binding), then
+[Rotation, revocation and cleanup](#rotation-revocation-and-cleanup). The
+remaining sections describe the trust boundary, limits and contributor notes.
+
 Credential bindings let an MCP tool use an approved upstream credential without
 returning it to its human caller. An administrator registers an exact provider
 reference; a namespace owner binds that source to a live server UID, explicit
@@ -176,8 +186,8 @@ and HTTP fixture tests call them directly.
 ## Rotation, revocation and cleanup
 
 Rotate the Secret value in Kubernetes. Reads use current Secret data on every
-call, without server redeployment. To change metadata, save `get` output, edit permitted fields
-and apply it with its returned `revision`. Stale updates/deletes return conflict.
+call, without server redeployment. To change metadata, save `get` output, edit
+permitted fields and apply it with its returned `revision`. Stale updates/deletes return conflict.
 A reference change may require revoking its old exact-Secret grant before
 authorizing the new reference.
 
@@ -243,8 +253,9 @@ the credentials bound to that server's already-authorized tools, nothing wider.
 - The provider read runs outside the platform-wide session lock. The broker
   reads provider metadata, fetches the value without holding any database lock,
   then takes the lock and re-validates the session, subjects, bindings and
-  sources (full content, so a delete and recreate that reuses a revision is caught), server UID/retiring state and grant before it
-  audits and returns anything. A revocation that lands during the read denies
+  sources (full content, so a delete and recreate that reuses a revision is
+  caught), server UID/retiring state and grant before it audits and returns
+  anything. A revocation that lands during the read denies
   the request and no value is returned.
 - `POST /api/v1/credential-resolutions` is on the public ingress because the
   gateway reaches it over HTTPS. A valid Pod-bound token for the dedicated
@@ -276,8 +287,8 @@ the credentials bound to that server's already-authorized tools, nothing wider.
 manifests require the analytics mutual-TLS wiring before ordinary image
 updates, and the updater refuses legacy plaintext wiring. Existing plaintext
 Kafka installs must take encrypted backups and restore into a fresh TLS
-installation (see "Analytics transport security" in
-[platform-services.md](platform-services.md)) before updating to a release that
+installation (see
+[Analytics transport security](platform-services.md#analytics-transport-security)) before updating to a release that
 includes the credential broker. Test-mode installs are exempt.
 
 ## QA E2E
