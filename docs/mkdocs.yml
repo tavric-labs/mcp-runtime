@@ -69,6 +69,7 @@ nav:
       - Overview: usage-overview.md
       - Server Publishing: publish-mcp-server.md
       - Teams and Access: teams-and-access.md
+      - Credential Broker: credential-broker.md
       - Client Connections: connect-clients.md
       - MCP OAuth: mcp-oauth.md
       - MCP Implementation Reference:
@@ -119,6 +120,7 @@ nav:
           - Staging End-to-End Tests: contributor/staging-e2e.md
           - Bundled MCP Auth Pin: contributor/mcp-auth-pin.md
           - Release Gate: contributor/release-gate.md
+          - Gateway Session Sync: contributor/gateway-session-sync.md
           - Production Audit Fixture: prod-audit.md
           - Regression Coverage: contributor/regression-index.md
   - Implementation Details:
@@ -133,6 +135,7 @@ nav:
           - CLI Implementation: internals/cli.md
           - Operator: internals/operator.md
           - Component Inventory: internals/component-inventory.md
+          - MCPServer Port Transitions: internals/operator-port-transitions.md
       - Security and Lifecycle:
           - Credential Ownership: internals/credential-consumers.md
           - Operator Secret Access: internals/operator-secret-access.md

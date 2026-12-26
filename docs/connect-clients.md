@@ -37,6 +37,11 @@ need more.
 {"mcpServers": {"<server>": {"url": "http://127.0.0.1:8099"}}}
 ```
 
+If it does not work, see
+[Adapter will not start or client cannot connect](troubleshooting.md#adapter-will-not-start-or-client-cannot-connect),
+and [no_matching_grant](troubleshooting.md#no_matching_grant) or
+[tool_not_granted](troubleshooting.md#tool_not_granted) for denied calls.
+
 ## How the adapter identifies you
 
 The adapter gets a certificate for the agent's session and keeps it refreshed.
@@ -83,6 +88,9 @@ spec:
     - name: add
       decision: allow
 ```
+
+Replace `mcp-team-acme` with `mcp-team-<team-slug>` (the same value you pass as
+`--namespace` in step 2), the server name, and a tool the server lists.
 
 ## In-memory enrollment
 
@@ -738,8 +746,10 @@ and the operator-rendered session binding.
 ## Next steps
 
 Verify an allowed and a denied tool call, then inspect the gateway decisions in
-[Services and Observability](platform-services.md). For identity or policy
-failures, use [Troubleshooting](troubleshooting.md) and
+[Services and Observability](platform-services.md). For adapter startup or connection
+problems, use
+[Adapter will not start or client cannot connect](troubleshooting.md#adapter-will-not-start-or-client-cannot-connect).
+For identity or policy failures, use [Troubleshooting](troubleshooting.md) and
 [Identity and Authorization](identity-and-authorization.md).
 
 For a server requiring OAuth, follow [MCP OAuth](mcp-oauth.md) for token and

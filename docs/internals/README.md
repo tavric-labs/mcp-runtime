@@ -17,7 +17,7 @@ follow the component involved in your change. Use
 | Guide group | What it covers | Entry points |
 |---|---|---|
 | Contracts and Flows | Resource shapes, request paths, server metadata, and manifests | [API Types](api-types.md), [Request Flows](request-flows.md) |
-| Components | CLI startup and commands, operator reconciliation, and workload inventory | [CLI Implementation](cli.md), [Operator](operator.md), [Component Inventory](component-inventory.md) |
+| Components | CLI startup and commands, operator reconciliation, port transitions, and workload inventory | [CLI Implementation](cli.md), [Operator](operator.md), [Component Inventory](component-inventory.md), [MCPServer Port Transitions](operator-port-transitions.md) |
 | Security and Lifecycle | Credential consumers, Secret access, rollouts, and log collector admission | [Credential Ownership](credential-consumers.md), [Operator Secret Access](operator-secret-access.md), [Dependency Rollouts](dependency-rollouts.md) |
 | Developer References | Package documentation, design background, and test coverage | [Go package docs](https://docs.pkg.mcpruntime.org/github.com/mcp-runtime/mcp-runtime), [Tests and Coverage](testing.md) |
 

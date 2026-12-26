@@ -27,7 +27,16 @@ configuration for any setup repair.
 | `server push` returns 401 | The saved sign-in was rejected | [server push returns 401](#server-push-returns-401) |
 | `ImagePullBackOff` | The cluster cannot pull the server image | [Image pull credentials](#no-basic-auth-credentials-on-image-pull) |
 | `x509: certificate signed by unknown authority` | A node or service does not trust a certificate | [x509 errors](#x509-certificate-signed-by-unknown-authority) |
-| Tool calls missing from **Activity** or **Requests** | The analytics path is not delivering events | [Missing tool calls](#tool-calls-not-showing-in-the-analytics-dashboard) |
+| Tool calls missing from **Activity** or **Requests** | The analytics path is not delivering events | [Missing tool calls](#tool-calls-missing-from-activity-or-requests) |
+| `address already in use`, or the adapter refuses to start or issue a session or certificate | The adapter port is taken, no grant matches, or `--runtime-url` is not https | [Adapter will not start or client cannot connect](#adapter-will-not-start-or-client-cannot-connect) |
+| `server deploy` times out or prints an operator error | The operator rejected the server spec, or the rollout is still pending | [server deploy reports an operator error](#server-deploy-reports-an-operator-error) |
+| Server `Pending`, `NotReady` or `CrashLoopBackOff` | The pod cannot schedule, pull its image or start | [Server stuck in Pending or NotReady](#server-stuck-in-pending-or-notready) |
+| Setup pre-flight check blocked by a Certificate | A stale Certificate resource remains from an earlier setup | [Stale Certificate](#setup-pre-flight-check-blocked-by-stale-certificate) |
+| Split platform API returns 401 | A component holds a stale or wrong-audience credential | [Split platform API 401](#split-platform-api-returns-401) |
+| 401 `session_revoked` | The session was revoked | [Session expired](#session-expired-or-session_not_found); [error reference](mcp-implementation/error-reference.md) |
+| 401 `missing_bearer_token` or `invalid_token` | The OAuth route needs a valid bearer token | [error reference](mcp-implementation/error-reference.md); [MCP OAuth](mcp-oauth.md) |
+| 401 `missing_client_certificate` | The call carried no adapter certificate | [error reference](mcp-implementation/error-reference.md); [adapter section](#adapter-will-not-start-or-client-cannot-connect) |
+| 403 `grant_without_trust` or `tool_not_allowed` | The grant sets no trust level, or (`tool_not_allowed`) a delegated tool rule does not allow the tool | [error reference](mcp-implementation/error-reference.md) |
 
 ## Sign-in
 
@@ -105,6 +114,9 @@ requests renewed access, subject to the current grant.
 
 ### Server stuck in `Pending` or `NotReady`
 
+The `kubectl` commands below (describe, events) are administrator-only. Members
+start with `mcp-runtime server status` and ask an administrator for the rest.
+
 ```bash
 mcp-runtime server status --namespace mcp-team-<team-slug>
 kubectl describe pod -n mcp-team-<team-slug> -l app=<server-name>
@@ -115,7 +127,7 @@ Common causes:
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `ImagePullBackOff` | Registry credentials stale | Re-push image; check pull secret |
+| `ImagePullBackOff` | Registry credentials stale | See [image pull credentials](#no-basic-auth-credentials-on-image-pull); redeploy with `server deploy --update` |
 | `Pending` (no node) | Cluster resource exhaustion | Scale nodes or reduce replicas |
 | `CrashLoopBackOff` | Server crashes on start | Admin only: `mcp-runtime server logs <name> --namespace mcp-team-<team-slug> --use-kube --previous` |
 
@@ -185,6 +197,10 @@ The response body names the reason:
 
 ### Grant applied but calls still denied
 
+Read the error reason in the response body and jump to its section in
+[Find your symptom](#find-your-symptom). The steps below apply when the
+reason does not point to a specific fix.
+
 1. Confirm the grant exists:
    ```bash
    mcp-runtime access grant list --namespace mcp-team-<team-slug>
@@ -195,7 +211,7 @@ The response body names the reason:
    mcp-runtime access session list --namespace mcp-team-<team-slug>
    ```
 
-3. Check the gateway logs for the denial reason:
+3. Administrator only: check the gateway logs for the denial reason:
    ```bash
    mcp-runtime server logs <server-name> --namespace mcp-team-<team-slug> \
      --use-kube 2>&1 | grep -E "deny|allow|session|grant"
@@ -209,8 +225,12 @@ The response body names the reason:
 
 ### Session expired or `session_not_found`
 
-The adapter auto-refreshes sessions when started with `--auto-refresh`. If you are
-using manual sessions:
+Restart the adapter with `mcp-runtime adapter proxy ... --auto-refresh`, which
+renews the in-memory adapter certificate a few minutes before expiry. If you see
+`session_revoked`, the session was revoked; ask a team owner or platform
+administrator to restore access.
+
+The manual flow below is administrator-only. It uses manual sessions:
 
 Use the active agent ID and team ID for this server. The sample ID
 below only shows the format; replace it with an ID from the team's agent
@@ -227,6 +247,18 @@ mcp-runtime access session init new-session \
 MCP_PLATFORM_API_PROFILE=admin \
   mcp-runtime access session apply --file session.yaml
 ```
+
+## Adapter will not start or client cannot connect
+
+- `address already in use` on `127.0.0.1:8099`: another process holds the
+  default port. Start the adapter on another port with
+  `--listen 127.0.0.1:<port>` (or set `MCP_RUNTIME_LISTEN_ADDR`), then update
+  the URL in your MCP client to match.
+- The platform refuses session or certificate issuance: no enabled grant
+  matches the server and agent. Create one; see
+  [Required grant](connect-clients.md#required-grant).
+- `requires an https --runtime-url`: use the URL from the server's details in
+  the console, `https://<mcp-host>/<server>/mcp`.
 
 ## Registry and images
 

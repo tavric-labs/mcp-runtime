@@ -14,6 +14,9 @@ start with [Getting Started](start-here.md).
 3. [Client Connections](connect-clients.md): connect through the adapter using
    the authorized agent and its platform-issued session certificate.
 
+To let a tool use an approved upstream credential without exposing its value,
+see [Credential Broker](credential-broker.md).
+
 A ready server is the deployment milestone. An allowed tool call also needs
 verified caller identity and policy that permits the requested tool. Read
 [Identity and Authorization](identity-and-authorization.md) when deciding which

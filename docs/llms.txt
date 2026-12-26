@@ -16,10 +16,17 @@
 - Overview: https://docs.mcpruntime.org/usage-overview/ — Follow server publishing, team access, client connections, and optional OAuth setup.
 
 - Publish an MCP server: https://docs.mcpruntime.org/publish-mcp-server/ — Generate metadata, build and push an image, deploy, verify the server, and request approved external egress.
-- Multi-team isolation: https://docs.mcpruntime.org/teams-and-access/ — Team namespaces, RBAC, NetworkPolicy, and cross-team grants.
-- Agent adapters: https://docs.mcpruntime.org/connect-clients/ — Configure the CLI proxy or macOS Adapter app, create profiles, connect Cursor, Codex, Claude Code, or VS Code, and pass OAuth tokens when the target uses OAuth.
-- MCP authorization: https://docs.mcpruntime.org/mcp-oauth/ — Configure the optional authorization server and OAuth resource settings.
+- Teams and access: https://docs.mcpruntime.org/teams-and-access/ — Team namespaces, RBAC, NetworkPolicy, and cross-team grants.
+- Client connections: https://docs.mcpruntime.org/connect-clients/ — Configure the CLI proxy or macOS Adapter app, create profiles, connect Cursor, Codex, Claude Code, or VS Code, and pass OAuth tokens when the target uses OAuth.
+- MCP OAuth: https://docs.mcpruntime.org/mcp-oauth/ — Configure the optional authorization server and OAuth resource settings.
+- Credential broker: https://docs.mcpruntime.org/credential-broker/ — Scoped credential bindings that let a tool use an approved upstream credential without exposing its value.
 - MCP implementation reference: https://docs.mcpruntime.org/mcp-implementation/ — Operational reference for session lifecycle, transports, tool registration, auth propagation, errors, and state ownership.
+- Session lifecycle: https://docs.mcpruntime.org/mcp-implementation/session-lifecycle/ — The platform agent session and the MCP transport session, and how each starts, expires and ends.
+- Transports: https://docs.mcpruntime.org/mcp-implementation/transports/ — How JSON-RPC messages move between a client and server.
+- Tool registration: https://docs.mcpruntime.org/mcp-implementation/tool-registration/ — What a server reports at tools/list versus the metadata Runtime evaluates.
+- Auth propagation: https://docs.mcpruntime.org/mcp-implementation/auth-propagation/ — How the adapter certificate and OAuth bearer carry identity from client to server.
+- Error reference: https://docs.mcpruntime.org/mcp-implementation/error-reference/ — Identify which layer produced a failure, its reason codes, and what the caller should do.
+- State model: https://docs.mcpruntime.org/mcp-implementation/state-model/ — Which component owns each piece of state and what survives a reconnect.
 
 ## Deployment and operations
 
@@ -73,6 +80,7 @@
 - Staging E2E: https://docs.mcpruntime.org/contributor/staging-e2e/ — Run and inspect the disposable VM test suite.
 - Bundled MCP Auth pin: https://docs.mcpruntime.org/contributor/mcp-auth-pin/ — Where the default MCP Auth image is pinned and how Dependabot bumps it.
 - Release gate: https://docs.mcpruntime.org/contributor/release-gate/ — Required release combinations, completion criteria and exact-commit publication checks.
+- Gateway session sync: https://docs.mcpruntime.org/contributor/gateway-session-sync/ — Session persistence, the dedicated sync port, workload identity, revocation and database restore.
 - Contributor troubleshooting: https://docs.mcpruntime.org/contributor/troubleshooting/ — Fix common development environment failures.
 - Regression coverage: https://docs.mcpruntime.org/contributor/regression-index/ — Map confirmed incidents to regression checks.
 

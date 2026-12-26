@@ -25,6 +25,8 @@ production-style installation on a disposable VM, and
 version is bumped.
 [Release Gate](release-gate.md) defines the required matrix and publication
 criteria for release candidates.
+[Gateway Session Sync](gateway-session-sync.md) describes the session
+synchronization contract between platform-api and the gateways.
 Choose checks for the changed behavior; the contribution loop below explains
 when to use each guide.
 
