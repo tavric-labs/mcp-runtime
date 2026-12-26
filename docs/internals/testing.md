@@ -347,6 +347,36 @@ test-mode; only GHCR uses the hash tag. Forks without `packages: write` to the
 parent org can pull existing cache entries but cannot publish misses. Bust the cache with
 `E2E_IMAGE_CACHE=0` or by changing a hashed input file.
 
+#### Image cache trust policy
+
+The unscoped cache namespace (`ghcr.io/<owner>/mcp-runtime/<component>:<hash>-<arch>`)
+is read by Staging E2E and release setup, so it may only contain images built
+from merged code. Writers are split by trust:
+
+| Writer | Ref | Namespace | Env |
+|--------|-----|-----------|-----|
+| `image-cache-warm.yaml` | `refs/heads/main` only (push or dispatch; no PR trigger) | trusted, unscoped | `E2E_GHCR_PUSH=1`, `E2E_GHCR_PUSH_REF_GUARD=1` |
+| Pre-release Regression Full Kind QA | pushes only when `github.ref` is main; a dispatch from a branch pulls but never writes | trusted, unscoped | `E2E_GHCR_PUSH` follows the ref, `E2E_GHCR_PUSH_REF_GUARD=1` |
+| Pull-request QA E2E | PR refs | scratch, keyed by `E2E_IMAGE_CACHE_SCOPE=pr-<number>`; reads the trusted registry through `E2E_IMAGE_CACHE_READ_REGISTRIES` | `E2E_GHCR_PUSH=0` for fork and untrusted events |
+| Staging E2E, release | any | read-only (`packages: read`); never sets a scope or the scratch registry | none |
+
+`E2E_GHCR_PUSH_REF_GUARD=1` makes the cache tool refuse to push unless the
+checkout ref is `refs/heads/main`, so a misconfigured `E2E_GHCR_PUSH` cannot
+write trusted tags from a branch. The warm workflow runs after every merge to
+main, so a PR whose diff does not touch a component hits the trusted tag for it
+and rebuilds only what it changed. `E2E_IMAGE_CACHE_REGISTRY` must always be
+`ghcr.io/<owner>/...`.
+
+`python3 hack/tests/image_cache_workflow_policy_test.py` enforces this offline:
+PR-reachable workflows (including reusable workflows they call) cannot set a
+literal `E2E_GHCR_PUSH=1` or hold `packages: write` without a scope; any
+non-`0` push needs the ref guard; Staging stays read-only on the trusted
+registry; the warm workflow has no PR trigger, tests `refs/heads/main`, and its
+component list, images and Dockerfiles equal `imagecache.Specs`. Each rule is
+checked against a bad fixture inside the test. `ci.yaml` is temporarily
+allowlisted (`ALLOW_CI_PUSH_UNTIL`); set `IMAGE_CACHE_POLICY_STRICT=1` to
+ignore the allowlist.
+
 `E2E_DEEP_REQUEST_FLOWS=1` is for explicit full Kind sweeps, not normal PR feedback.
 It requires `E2E_SCENARIOS=all` and adds broader CLI help, adapter proxy,
 platform API, UI auth, registry authz, team, deployment, and item-level runtime
