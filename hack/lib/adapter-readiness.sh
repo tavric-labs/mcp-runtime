@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# shellcheck source=../../test/e2e/lib/poll.sh
+# shellcheck source=test/e2e/lib/poll.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../../test/e2e/lib/poll.sh"
 
 # Only a freshly enrolled session's missing policy is transient. Other auth
