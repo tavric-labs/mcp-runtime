@@ -130,6 +130,8 @@ for confirmation. Check 'kubectl config current-context' first. --context also
 switches the current context in your kubeconfig. --expect-cluster-id stops the
 run unless the cluster ID (kube-system namespace UID) matches; it is checked
 against the current context, so switch to the target context before you run it.
+cluster doctor has no --context flag either: run 'kubectl config use-context
+<name>' first, then doctor and setup both act on that context.
 
 Order:
   1. mcp-runtime cluster doctor                          check the cluster is ready
@@ -408,7 +410,7 @@ Run it from the repository root, because it reads manifests from the checkout.`,
 	cmd.Flags().StringVar(&routes.DocsURL, "docs-url", topology.DefaultDocsURL, "HTTPS documentation destination used by the docs route and dashboard links")
 	cmd.Flags().StringVar(&envFile, "env-file", "", "Path to an env file to source before setup (e.g. config/deployments/mcpruntime-org.env); variables already in the environment are not overridden")
 	cmd.Flags().StringVar(&registryType, "registry-type", "docker", "Registry type (docker; harbor coming soon)")
-	cmd.Flags().StringVar(&registryStorageSize, "registry-storage", "20Gi", "Registry storage size (default: 20Gi)")
+	cmd.Flags().StringVar(&registryStorageSize, "registry-storage", "20Gi", "Registry storage size")
 	cmd.Flags().StringVar(&registryMode, "registry-mode", "auto", "Registry setup mode (auto|bundled-http|bundled-https|external). auto uses a provisioned registry config when present, otherwise the bundled registry")
 	cmd.Flags().StringVar(&externalRegistryURL, "external-registry-url", "", "External/provisioned registry URL for --registry-mode external (overrides PROVISIONED_REGISTRY_URL and registry provision config)")
 	cmd.Flags().StringVar(&externalRegistryUsername, "external-registry-username", "", "External/provisioned registry username for --registry-mode external")

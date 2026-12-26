@@ -169,10 +169,10 @@ func RunSetupDoctorWithProgress(kubectl core.KubectlRunner, progress DoctorCheck
 
 // RunDoctorAndPrint streams doctor progress and results as checks execute.
 func RunDoctorAndPrint(kubectl core.KubectlRunner) DoctorReport {
-	core.Section("Cluster Doctor")
+	core.Section("Cluster Diagnostics (installed platform)")
 	core.Info("Detecting Kubernetes distribution — reading node kubelet versions, node names, and current context")
-	distro := DetectDistribution(kubectl)
-	core.Info(fmt.Sprintf("Distribution: %s", distro))
+	distro, kubeContext := detectDistributionAndContext(kubectl)
+	printDoctorTarget(kubeContext, distro)
 
 	report := runDoctorChecks(kubectl, distro, printDoctorCheckProgress)
 	printDoctorReportFooter(report)
@@ -181,10 +181,10 @@ func RunDoctorAndPrint(kubectl core.KubectlRunner) DoctorReport {
 
 // RunSetupDoctorAndPrint streams setup-preflight progress and results.
 func RunSetupDoctorAndPrint(kubectl core.KubectlRunner) DoctorReport {
-	core.Section("Cluster Doctor")
+	core.Section("Cluster Doctor (pre-setup)")
 	core.Info("Detecting Kubernetes distribution — reading node kubelet versions, node names, and current context")
-	distro := DetectDistribution(kubectl)
-	core.Info(fmt.Sprintf("Distribution: %s", distro))
+	distro, kubeContext := detectDistributionAndContext(kubectl)
+	printDoctorTarget(kubeContext, distro)
 
 	report := runDoctorChecksWithSpecs(kubectl, distro, printDoctorCheckProgress, doctorSetupCheckSpecs(kubectl, distro))
 	printDoctorReportFooter(report)
@@ -433,20 +433,42 @@ func nodeLookup(kubectl core.KubectlRunner, jsonpath string) (string, error) {
 // DetectDistribution inspects node info to guess which distribution is running.
 // This is best-effort: callers should treat DistroGeneric as "probably kubeadm/unknown".
 func DetectDistribution(kubectl core.KubectlRunner) Distribution {
+	distro, _ := detectDistributionAndContext(kubectl)
+	return distro
+}
+
+// printDoctorTarget names the kube context the checks run against, so a user
+// can see which cluster is being checked before any failure scrolls past.
+func printDoctorTarget(kubeContext string, distro Distribution) {
+	if kubeContext != "" {
+		core.Info(fmt.Sprintf("Context: %s", kubeContext))
+	}
+	core.Info(fmt.Sprintf("Distribution: %s", distro))
+}
+
+// detectDistributionAndContext also returns the current kube context name
+// ("" when it could not be read), using the single current-context read.
+func detectDistributionAndContext(kubectl core.KubectlRunner) (Distribution, string) {
+	kubeContext := ""
 	cmd, err := kubectl.CommandArgs([]string{"config", "current-context"})
 	if err == nil {
 		if out, err := runKubectlOutput(cmd); err == nil {
-			ctx := strings.ToLower(strings.TrimSpace(string(out)))
+			kubeContext = strings.TrimSpace(string(out))
+			ctx := strings.ToLower(kubeContext)
 			switch {
 			case strings.HasPrefix(ctx, "kind-"):
-				return DistroKind
+				return DistroKind, kubeContext
 			case strings.HasPrefix(ctx, "minikube"):
-				return DistroMinikube
+				return DistroMinikube, kubeContext
 			case ctx == "docker-desktop":
-				return DistroDockerDesktop
+				return DistroDockerDesktop, kubeContext
 			}
 		}
 	}
+	return detectDistributionFromNodes(kubectl), kubeContext
+}
+
+func detectDistributionFromNodes(kubectl core.KubectlRunner) Distribution {
 
 	// Check the local context before bounded node lookups so doctor remains
 	// responsive when the API endpoint is offline.

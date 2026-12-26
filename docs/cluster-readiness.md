@@ -13,6 +13,13 @@ Without that configuration, you typically see:
 The sections below list what each distribution needs before you run `setup`.
 To choose where to deploy, see [Deployment Options](deployment-targets.md).
 
+> **Which cluster is checked.** `mcp-runtime cluster doctor` (and `setup`) act on
+> your current kube context; there is no `--context` flag. Run
+> `kubectl config current-context`, and switch with
+> `kubectl config use-context <name>` first if needed. The doctor prints
+> `Context: <name>` when it can read the current context. A saved `cluster bind` target is used only by
+> `--use-kube` commands, not by the doctor.
+
 ## Dev vs production readiness
 
 Most examples on this page use the **dev/local** path: the bundled Docker

@@ -78,7 +78,7 @@ Examples:
 Flags:
       --allow-downgrade            Allow a target version lower than the installed version
       --build                      Build and push Built-component images from --source before rolling Deployments; release commit images are always rebuilt
-      --build-parallelism int      Max concurrent image builds with --build (default 1; raise carefully) (default 1)
+      --build-parallelism int      Max concurrent image builds with --build (raise carefully) (default 1)
       --context string             Kubernetes context to use (default: current context)
       --crds string                CRD multi-document YAML path or https URL when the manifest omits embedded crds (optional; --to also tries platform-crds.yaml)
       --dry-run                    Print the update plan and exit without changing the cluster

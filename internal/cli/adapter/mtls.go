@@ -209,10 +209,10 @@ func resolveAuth(
 		return baseTransport, noop, nil
 	}
 	if sessionFlags == nil || !sessionFlags.enabled() {
-		return nil, noop, fmt.Errorf("--server (or $%s) is required to enroll a certificate", EnvAdapterServer)
+		return nil, noop, fmt.Errorf("--server (or $%s) is required to enroll a certificate; or pass --tls-client-cert and --tls-client-key to use an existing certificate", EnvAdapterServer)
 	}
 	if strings.TrimSpace(sessionFlags.agent) == "" {
-		return nil, noop, fmt.Errorf("--agent (or $%s) is required to enroll a certificate; list agent IDs with mcp-runtime agent list <team-slug>", EnvAdapterAgent)
+		return nil, noop, fmt.Errorf("--agent (or $%s) is required to enroll a certificate; list agent IDs with mcp-runtime agent list <team-slug>. Or pass --tls-client-cert and --tls-client-key to use an existing certificate", EnvAdapterAgent)
 	}
 	trustDomain := strings.TrimSpace(idFlags.trustDomain)
 

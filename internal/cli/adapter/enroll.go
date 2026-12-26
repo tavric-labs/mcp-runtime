@@ -33,8 +33,11 @@ Next step: the output prints the --tls flags to pass to adapter proxy.`,
 		Example: `  mcp-runtime adapter enroll --server workspace-demo --namespace mcp-team-acme \
     --agent agt_01arz3ndektsv4rrffq69g5fav`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if !flags.enabled() || strings.TrimSpace(flags.agent) == "" {
-				return fmt.Errorf("--server and --agent are required")
+			if !flags.enabled() {
+				return fmt.Errorf("--server (or $%s) is required", EnvAdapterServer)
+			}
+			if strings.TrimSpace(flags.agent) == "" {
+				return fmt.Errorf("--agent (or $%s) is required; list agent IDs with mcp-runtime agent list <team-slug>", EnvAdapterAgent)
 			}
 			if u := strings.TrimSpace(flags.platformURL); u != "" {
 				if err := os.Setenv(EnvPlatformURL, u); err != nil {

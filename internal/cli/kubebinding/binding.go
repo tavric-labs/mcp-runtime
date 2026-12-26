@@ -24,16 +24,26 @@ type Binding struct {
 
 // Validate checks the referenced file without contacting Kubernetes or running
 // credential plugins. A broken binding must never select an ambient cluster.
-func (b Binding) Validate() error {
+func (b Binding) Validate() error { return b.validate(false) }
+
+// validate checks the binding. saving selects wording about the flags the user
+// just passed, instead of telling them to run bind again.
+func (b Binding) validate(saving bool) error {
 	if !filepath.IsAbs(b.Kubeconfig) || strings.TrimSpace(b.Context) == "" || strings.ContainsAny(b.Kubeconfig+b.Context, "\r\n\x00") {
 		return errors.New("binding requires an absolute kubeconfig path and a context")
 	}
 	cfg, err := clientcmd.LoadFromFile(b.Kubeconfig)
 	if err != nil {
+		if saving {
+			return fmt.Errorf("cannot read kubeconfig %q; check the --kubeconfig path", b.Kubeconfig)
+		}
 		return fmt.Errorf("cannot read bound kubeconfig %q; check the file or run `mcp-runtime cluster bind` again", b.Kubeconfig)
 	}
 	ctx := cfg.Contexts[b.Context]
 	if ctx == nil || cfg.Clusters[ctx.Cluster] == nil || cfg.Clusters[ctx.Cluster].Server == "" {
+		if saving {
+			return fmt.Errorf("context %q in %q has no configured cluster; check --context (list names with: kubectl --kubeconfig %s config get-contexts)", b.Context, b.Kubeconfig, b.Kubeconfig)
+		}
 		return fmt.Errorf("bound context %q has no configured cluster; run `mcp-runtime cluster bind` again", b.Context)
 	}
 	return nil
@@ -43,14 +53,14 @@ func (b Binding) Validate() error {
 // and kubectl's current-context are never modified.
 func Save(path, context string) (*Binding, error) {
 	if strings.TrimSpace(path) == "" || strings.TrimSpace(context) == "" {
-		return nil, errors.New("--kubeconfig and --context are required")
+		return nil, errors.New("--kubeconfig and --context are required\nExample: mcp-runtime cluster bind --kubeconfig <path> --context <context>")
 	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
 	}
 	b := &Binding{Kubeconfig: abs, Context: context}
-	if err := b.Validate(); err != nil {
+	if err := b.validate(true); err != nil {
 		return nil, err
 	}
 	dest, err := runtimeconfig.Path(fileName)

@@ -245,6 +245,30 @@ login, with a five-second timeout. It prints the platform URL and `READY`,
 servers and `cluster status` or `ops status` for cluster and workload health.
 The command does not query Kubernetes or list servers.
 
+## Scripting and output formats
+
+Commands exit `0` on success and `1` on failure (the CLI entry point exits `1`
+for any returned error). Errors go to stderr as `Error: ...`.
+
+Machine-readable output is not uniform, so check the command's `--help`. These
+are examples, not an exhaustive list:
+
+| Flag | Commands |
+|---|---|
+| `--json` (boolean) | `access explain`, `user deactivate` |
+| `--output json` (also `-o json` where shown; `catalog` and `server connect-config` also take `yaml`) | `catalog tool`, `catalog tools`, `server logs`, `server metrics`, `server connect-config`, `update`, `adapter service status` |
+
+On `server generate`, `access grant init` and `access session init`, `--output`
+is a file or directory path for the written manifests, not a format. On
+`adapter service profile client-config` it is the new file for the secret client
+configuration. Other `list` and `status` commands, including `status`, `server list`
+and `cluster status`, print human text only; do not parse them.
+
+`access explain` separates a deny from an error. A denied decision is printed on
+stdout (as JSON with `--json`), then `Error: policy denied: ...` is printed on
+stderr and the exit code is `1`. An actual failure, such as a bad policy file or
+an unreachable platform, prints only the `Error:` line and no decision.
+
 ## server
 
 **[User]** by default, **[Admin]** with `--use-kube`
@@ -593,7 +617,12 @@ Binding validates local configuration without contacting the cluster or copying
 credentials. It does not change kubectl's configuration, platform API login,
 or cluster/setup/update commands that do not use `--use-kube`.
 
-Use `mcp-runtime cluster unbind` to remove the binding. Without a binding,
+The saved target is used only by commands run with `--use-kube`. `cluster doctor`,
+`cluster status`, `cluster diagnostics` and `setup` do not take `--use-kube` and run
+against the current kube context; check it with `kubectl config current-context`.
+
+Use `mcp-runtime cluster unbind` to remove the binding. It does not touch your
+kubeconfig or current context. Without a binding,
 `--use-kube` retains normal kubectl selection through `KUBECONFIG` and the current
 context. The binding is local to the user's CLI configuration directory and is
 shared by binaries using that directory.

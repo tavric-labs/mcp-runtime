@@ -1,6 +1,7 @@
 package doctor
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -2968,5 +2969,27 @@ func TestDoctorServerNamespaceChecksTargetTheOrgCatalog(t *testing.T) {
 		if !found {
 			t.Fatalf("doctor checks %v are missing %q", names, want)
 		}
+	}
+}
+
+func TestPrintDoctorReportFooterSummarisesFailures(t *testing.T) {
+	var buf bytes.Buffer
+	orig := core.DefaultPrinter.Writer
+	core.DefaultPrinter.Writer = &buf
+	t.Cleanup(func() { core.DefaultPrinter.Writer = orig })
+
+	printDoctorReportFooter(DoctorReport{Checks: []DoctorCheck{
+		{Name: "a", OK: true}, {Name: "storage", OK: false}, {Name: "ingress", OK: false},
+	}})
+	out := buf.String()
+	for _, want := range []string{"2 of 3 checks failed: storage, ingress", "See each failing check above for details"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("footer %q missing %q", out, want)
+		}
+	}
+	buf.Reset()
+	printDoctorReportFooter(DoctorReport{Checks: []DoctorCheck{{Name: "a", OK: true}}})
+	if buf.Len() != 0 {
+		t.Fatalf("passing report printed a footer: %q", buf.String())
 	}
 }

@@ -182,7 +182,7 @@ Relative repositories resolve against the registry of the running image.`,
 	f.BoolVar(&opts.Build, "build", false, "Build and push Built-component images from --source before rolling Deployments; release commit images are always rebuilt")
 	f.StringVar(&opts.Source, "source", ".", "Repository root used with --build (must contain go.mod, services/, k8s/)")
 	f.StringVar(&opts.ImagePlatform, "image-platform", "", "Docker --platform for --build (default: MCP_IMAGE_PLATFORM or linux/amd64)")
-	f.IntVar(&opts.BuildParallelism, "build-parallelism", defaultBuildParallelism, "Max concurrent image builds with --build (default 1; raise carefully)")
+	f.IntVar(&opts.BuildParallelism, "build-parallelism", defaultBuildParallelism, "Max concurrent image builds with --build (raise carefully)")
 	f.StringVar(&opts.PlatformMode, "platform-mode", "", "Set platform mode (org or public), prepare catalog namespaces, and restart mode-dependent services (incompatible with --only)")
 	return cmd
 }

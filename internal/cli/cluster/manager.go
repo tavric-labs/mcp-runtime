@@ -239,6 +239,13 @@ func configureEKSKubeconfig(exec core.Executor, region, clusterName, kubeconfig 
 	return cmd.Run()
 }
 
+// statusWarning formats a non-fatal status warning with a next step. kubectl's
+// own stderr is streamed (the error here is only "exit status 1"), so the hint
+// does not claim a cause. Status still exits 0.
+func statusWarning(prefix string, err error, hint string) string {
+	return fmt.Sprintf("%s: %v\n  %s", prefix, err, hint)
+}
+
 // CheckClusterStatus checks and displays cluster status.
 func (m *ClusterManager) CheckClusterStatus() error {
 	m.logger.Info("Checking cluster status")
@@ -265,14 +272,14 @@ func (m *ClusterManager) CheckClusterStatus() error {
 	core.Section("MCP CRD")
 	// #nosec G204 -- fixed kubectl command.
 	if err := m.kubectl.RunWithOutput([]string{"get", "crd", core.MCPServerCRDName}, os.Stdout, os.Stderr); err != nil {
-		core.Warn(fmt.Sprintf("Failed to get MCP CRD: %v", err))
+		core.Warn(statusWarning("Failed to get MCP CRD", err, "if kubectl reported NotFound above, the MCP Runtime CRDs are not installed. Run: mcp-runtime cluster doctor to check readiness, then mcp-runtime setup"))
 	}
 
 	// Check operator
 	core.Section("Operator")
 	// #nosec G204 -- fixed kubectl command with hardcoded namespace.
 	if err := m.kubectl.RunWithOutput([]string{"get", "pods", "-n", core.NamespaceMCPRuntime}, os.Stdout, os.Stderr); err != nil {
-		core.Warn(fmt.Sprintf("Failed to get operator pods: %v", err))
+		core.Warn(statusWarning("Failed to get operator pods", err, "Check the kubeconfig and cluster connection, then run: mcp-runtime cluster doctor to check readiness"))
 	}
 
 	return nil

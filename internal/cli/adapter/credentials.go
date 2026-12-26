@@ -49,7 +49,7 @@ func issueAdapterCredential(ctx context.Context, client *platformapi.PlatformCli
 		if reason == "" {
 			reason = "adapter PKI is not ready"
 		}
-		return issuedCredential{}, fmt.Errorf("adapter enrollment is unavailable: %s (issuer=%q, trust-domain=%q, adapter-certificates=%t, issuer-ready=%t, route-eligible=%t, route-ready=%t)",
+		return issuedCredential{}, fmt.Errorf("adapter enrollment is unavailable: ask a platform administrator to fix this (they can check with: mcp-runtime cluster diagnostics). Platform reports: %s (issuer=%q, trust-domain=%q, adapter-certificates=%t, issuer-ready=%t, route-eligible=%t, route-ready=%t)",
 			reason, preflight.Issuer, preflight.TrustDomain, preflight.AdapterCertificates, preflight.IssuerReady, preflight.RouteEligible, preflight.RouteReady)
 	}
 	if trustDomain != "" && trustDomain != strings.TrimSpace(preflight.TrustDomain) {

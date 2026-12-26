@@ -3,6 +3,7 @@
 package adapter
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/x509"
@@ -12,6 +13,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -142,5 +144,38 @@ func TestServiceRenewalCertificateLifetime(t *testing.T) {
 				t.Fatalf("renewal must track actual leaf expiry: %s", credential.Expires)
 			}
 		})
+	}
+}
+
+func TestPrintProfileAddedExplainsUnenrolledProfile(t *testing.T) {
+	var out, errOut bytes.Buffer
+	printProfileAdded(&out, &errOut, adapterd.Profile{ID: "p1", AuthState: adapterd.AuthSignInRequired, LastError: "sign-in required: no saved platform credentials"}, "http://127.0.0.1:8088/demo/mcp")
+	got := out.String() + errOut.String()
+	if strings.Contains(out.String(), "auth:") || strings.Contains(out.String(), "error:") {
+		t.Fatalf("diagnostics leaked onto stdout: %q", out.String())
+	}
+	for _, want := range []string{"profile ID: p1", "auth: sign_in_required", "error: sign-in required", "mcp-runtime auth login --api-url <platform-url>", "client-config p1"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("output %q missing %q", got, want)
+		}
+	}
+	out.Reset()
+	errOut.Reset()
+	printProfileAdded(&out, &errOut, adapterd.Profile{ID: "p2", AuthState: adapterd.AuthEnrolled}, "http://x/mcp")
+	if errOut.Len() != 0 {
+		t.Fatalf("enrolled profile printed recovery steps: %q", errOut.String())
+	}
+}
+
+func TestPrintServiceStatusKeepsStdoutFormat(t *testing.T) {
+	var out, errOut bytes.Buffer
+	printServiceStatus(&out, &errOut, adapterd.Status{ListenAddr: "127.0.0.1:8088", Profiles: []adapterd.ProfileStatus{
+		{ID: "p1", Server: "demo", LocalURL: "http://x/demo/mcp", AuthState: "renewal_failed", RenewalError: "unauthorized"},
+	}})
+	if want := "running listen=127.0.0.1:8088 ready=false profiles=1\ndemo http://x/demo/mcp auth=renewal_failed\n"; out.String() != want {
+		t.Fatalf("stdout = %q, want %q", out.String(), want)
+	}
+	if got := errOut.String(); !strings.Contains(got, "profile ID p1") || !strings.Contains(got, "unauthorized") {
+		t.Fatalf("stderr = %q", got)
 	}
 }

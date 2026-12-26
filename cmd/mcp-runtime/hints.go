@@ -22,6 +22,8 @@ var (
 	apiStatusPattern = regexp.MustCompile(`API (?:returned HTTP )?(\d{3})`)
 	// otherHTTP401Pattern matches 401s that come from somewhere other than the platform API.
 	otherHTTP401Pattern = regexp.MustCompile(`(initialize|tools/list|server/discover|discovery|preflight) returned HTTP 401`)
+	// kubeConnectionPattern matches client-go and kubectl messages for a missing or unreachable kube configuration.
+	kubeConnectionPattern = regexp.MustCompile(`(?i)no configuration has been provided|current-context is not set|invalid configuration: no|unable to connect to the server|the connection to the server .* was refused|couldn't get current server API group list`)
 )
 
 var unknownFlagPattern = regexp.MustCompile(`^unknown flag: --([A-Za-z0-9][A-Za-z0-9-]*)$`)
@@ -105,9 +107,13 @@ func errorHint(cmd *cobra.Command, err error) string {
 	case isStatus:
 		return ""
 	case status == "404":
-		return "Check the name and --namespace with the matching list command. Team servers live in mcp-team-<slug>."
+		return notFoundHint(cmd)
 	case strings.HasPrefix(status, "5"):
 		return "The platform could not complete the request. Run `mcp-runtime status`, then try again."
+	}
+
+	if kubeConnectionPattern.MatchString(message) {
+		return "Cannot reach a Kubernetes cluster. Run `kubectl config current-context` and `kubectl cluster-info` to see which cluster this command would use. Platform users do not need Kubernetes: run `mcp-runtime status` instead."
 	}
 
 	var urlErr *url.Error
@@ -115,4 +121,24 @@ func errorHint(cmd *cobra.Command, err error) string {
 		return "Cannot reach the platform API. Run `mcp-runtime auth status` to check the URL, then `mcp-runtime status`."
 	}
 	return ""
+}
+
+// notFoundHint says how to find the right name. It names the sibling list
+// command only when the parent group really has a `list` subcommand (with its
+// own usage, including any required arguments), and mentions --namespace only
+// when the command has that flag.
+func notFoundHint(cmd *cobra.Command) string {
+	hint := "Check the name."
+	if parent := cmd.Parent(); parent != nil && parent != cmd.Root() {
+		for _, sibling := range parent.Commands() {
+			if sibling.Name() == "list" {
+				hint = "Check the name. See what exists with: " + parent.CommandPath() + " " + strings.TrimSpace(sibling.Use)
+				break
+			}
+		}
+	}
+	if cmd.Flag("namespace") != nil {
+		hint += " Check --namespace too; team servers live in mcp-team-<slug>."
+	}
+	return hint
 }

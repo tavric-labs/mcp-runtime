@@ -11,7 +11,7 @@ func newClusterDoctorCmd(mgr *ClusterManager) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "doctor",
 		Short:   "Check whether a cluster is ready for MCP Runtime setup",
-		Long:    "Run pre-setup checks for Kubernetes nodes, storage, ingress, public DNS, TLS, and cluster prerequisites before installing MCP Runtime. See docs/cluster-readiness.md for the full checklist.\n\nRun it before 'mcp-runtime setup'. It uses the current kube context and needs cluster admin access. After install, use 'mcp-runtime cluster diagnostics'.",
+		Long:    "Run pre-setup checks for Kubernetes nodes, storage, ingress, public DNS, TLS, and cluster prerequisites before installing MCP Runtime. See docs/cluster-readiness.md for the full checklist.\n\nRun it before 'mcp-runtime setup'. It uses the current kube context and needs cluster admin access. There is no --context flag: switch first with 'kubectl config use-context <name>' (check with 'kubectl config current-context'); the output prints the context it checked. After install, use 'mcp-runtime cluster diagnostics'.",
 		Example: "  mcp-runtime cluster doctor",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			report := clusterdoctor.RunSetupDoctorAndPrint(mgr.KubectlRunner())

@@ -36,7 +36,7 @@ var httpDoHook func(req *http.Request) (*http.Response, error)
 var passwordPrompt = func(stderr io.Writer) (string, error) {
 	stdinFD, err := terminalFD(os.Stdin.Fd())
 	if err != nil || !term.IsTerminal(stdinFD) {
-		return "", core.NewWithBase(core.ErrAuthTTYRequired, "password login needs an interactive terminal (TTY) to prompt securely; pass --password for non-interactive login")
+		return "", core.NewWithBase(core.ErrAuthTTYRequired, "password login needs an interactive terminal (TTY) to prompt securely. For non-interactive login, prefer an API key with --token-stdin (keeps it out of shell history); --email with --password also works but exposes the password in history and the process list")
 	}
 	fmt.Fprint(stderr, "Enter platform account password: ")
 	password, err := term.ReadPassword(stdinFD)
@@ -126,8 +126,8 @@ Next: mcp-runtime status`,
 	cmd.Flags().StringVar(&f.apiURL, "api-url", os.Getenv(authfile.EnvAPIURL), "Platform URL, required (scheme and host, no /api path)")
 	cmd.Flags().StringVar(&f.email, "email", "", "Platform account email for password login")
 	cmd.Flags().StringVar(&f.username, "username", "", "Alias for --email")
-	cmd.Flags().StringVar(&f.password, "password", "", "Platform account password (omit with --email to be asked with hidden input)")
-	cmd.Flags().StringVar(&f.token, "token", "", "API key (or use --token-stdin, or the prompt)")
+	cmd.Flags().StringVar(&f.password, "password", "", "Platform account password (visible in shell history and the process list; omit with --email to be asked with hidden input)")
+	cmd.Flags().StringVar(&f.token, "token", "", "API key (visible in shell history and the process list; prefer --token-stdin or the prompt)")
 	cmd.Flags().BoolVar(&f.tokenFromStdin, "token-stdin", false, "Read the API key from stdin (non-interactive)")
 	cmd.Flags().StringVar(&f.registryHost, "registry-host", "", "Image registry host:port to use with docker (optional)")
 	cmd.Flags().StringVar(&f.profile, "profile", "", "Profile name to save as (defaults to admin, the email local part, or default)")
@@ -177,7 +177,7 @@ func (m *manager) runLogin(cmd *cobra.Command, f loginFlags) error {
 				return err
 			}
 			if strings.TrimSpace(password) == "" {
-				return core.NewWithBase(core.ErrAuthTokenRequired, "password is required")
+				return core.NewWithBase(core.ErrAuthTokenRequired, "password is required: type it at the hidden prompt, or pass --password (visible in shell history and the process list)")
 			}
 		}
 		tok, role, err := loginPlatformPassword(context.Background(), apiURL, loginEmail, password)
@@ -198,7 +198,7 @@ func (m *manager) runLogin(cmd *cobra.Command, f loginFlags) error {
 	} else {
 		stdinFD, err := terminalFD(os.Stdin.Fd())
 		if err != nil || !term.IsTerminal(stdinFD) {
-			return core.NewWithBase(core.ErrAuthTTYRequired, "not a TTY (no interactive terminal): pass --token-stdin or --token, or run in an interactive terminal")
+			return core.NewWithBase(core.ErrAuthTTYRequired, "not a TTY (no interactive terminal): prefer --token-stdin (for example: mcp-runtime auth login --api-url <platform-url> --token-stdin < key.txt); --token, or --email with --password, also work but leave secrets in shell history and the process list. Or run in an interactive terminal")
 		}
 		fmt.Fprint(stderr, "Enter platform API key (create one on the console API keys page): ")
 		tok, err := term.ReadPassword(stdinFD)
@@ -209,7 +209,7 @@ func (m *manager) runLogin(cmd *cobra.Command, f loginFlags) error {
 		token = strings.TrimSpace(string(tok))
 	}
 	if token == "" {
-		return core.NewWithBase(core.ErrAuthTokenRequired, "API key is required")
+		return core.NewWithBase(core.ErrAuthTokenRequired, "API key is required: paste it at the prompt, send it with --token-stdin, or pass --token. Create one on the console API keys page")
 	}
 
 	// Password login has already been checked by the platform.
@@ -318,10 +318,17 @@ This does not revoke API keys on the platform, and it does not unset ` + authfil
 			if err != nil {
 				return err
 			}
+			if _, statErr := os.Stat(path); errors.Is(statErr, os.ErrNotExist) {
+				fmt.Fprintf(cmd.OutOrStdout(), "No saved credentials at %s; nothing to remove.\n", path)
+				if strings.TrimSpace(os.Getenv(authfile.EnvAPIToken)) != "" {
+					fmt.Fprintln(cmd.OutOrStdout(), authfile.EnvAPIToken+" is still set and will still be used.")
+				}
+				return nil
+			}
 			if err := authfile.Remove(path); err != nil {
 				return err
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), "Logged out from the platform (local credentials removed).")
+			fmt.Fprintf(cmd.OutOrStdout(), "Logged out from the platform (local credentials removed from %s).\n", path)
 			if strings.TrimSpace(os.Getenv(authfile.EnvAPIToken)) != "" {
 				fmt.Fprintln(cmd.OutOrStdout(), authfile.EnvAPIToken+" is still set and will still be used.")
 			}
@@ -390,7 +397,7 @@ To check it, run: mcp-runtime status`,
 			if src == authfile.EnvAPIToken {
 				keyState = "set"
 			}
-			fmt.Fprintf(stdout, "Status: API key %s (not verified; run `mcp-runtime status` to check it)\n", keyState)
+			fmt.Fprintf(stdout, "Status: API key %s (not checked with the platform; run `mcp-runtime status` to check it)\n", keyState)
 			fmt.Fprintln(stdout, "  source:", src)
 			if api != "" {
 				fmt.Fprintln(stdout, "  API base URL:", api)
@@ -405,6 +412,9 @@ To check it, run: mcp-runtime status`,
 					}
 					if account.RegistryHost != "" {
 						fmt.Fprintln(stdout, "  saved registry host:", account.RegistryHost)
+					}
+					if account.Username != "" {
+						fmt.Fprintln(stdout, "  account:", account.Username)
 					}
 					if account.Role != "" {
 						fmt.Fprintln(stdout, "  role (from saved file):", account.Role)
@@ -451,7 +461,7 @@ func loginPlatformPassword(ctx context.Context, apiBaseURL, email, password stri
 		} `json:"user"`
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", "", core.NewWithBase(core.ErrAuthLoginHTTPStatus, fmt.Sprintf("HTTP %d", resp.StatusCode))
+		return "", "", core.NewWithBase(core.ErrAuthLoginHTTPStatus, loginStatusMessage(resp.StatusCode))
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return "", "", err
@@ -460,6 +470,20 @@ func loginPlatformPassword(ctx context.Context, apiBaseURL, email, password stri
 		return "", "", core.NewWithBase(core.ErrAuthLoginResponseMissingAccessToken, "login response did not include access_token")
 	}
 	return strings.TrimSpace(out.AccessToken), strings.TrimSpace(out.User.Role), nil
+}
+
+// loginStatusMessage turns a failed password-login status into a cause the user can act on.
+func loginStatusMessage(status int) string {
+	switch {
+	case status == http.StatusUnauthorized:
+		return "email or password was not accepted (HTTP 401)"
+	case status == http.StatusTooManyRequests:
+		return "too many login attempts (HTTP 429); wait a moment and retry later"
+	case status >= 500:
+		return fmt.Sprintf("the platform is unavailable (HTTP %d); retry later or check with the platform administrator", status)
+	default:
+		return fmt.Sprintf("HTTP %d", status)
+	}
 }
 
 func fileCredentialsIfRelevant() (*authfile.Credentials, error) {
@@ -494,9 +518,9 @@ func verifyPlatformAPIToken(ctx context.Context, apiBaseURL, token string) error
 	defer drainAndCloseBody(resp.Body)
 	switch resp.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return core.NewWithBase(core.ErrAuthServerRejectedToken, fmt.Sprintf("server rejected the token (HTTP %d)", resp.StatusCode))
+		return core.NewWithBase(core.ErrAuthServerRejectedToken, fmt.Sprintf("server rejected the token (HTTP %d); create a new key on the console API keys page and log in again", resp.StatusCode))
 	case http.StatusNotFound:
-		return core.NewWithBase(core.ErrAuthAPIURLMayBeWrong, fmt.Sprintf("API URL may be wrong (path returned HTTP 404, expected %q)", u))
+		return core.NewWithBase(core.ErrAuthAPIURLMayBeWrong, fmt.Sprintf("API URL may be wrong (path returned HTTP 404, expected %q); --api-url is the platform base URL, with no /api path", u))
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return nil

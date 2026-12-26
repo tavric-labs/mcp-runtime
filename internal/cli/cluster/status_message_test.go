@@ -32,3 +32,12 @@ func TestCheckClusterStatusExplainsUnreachableCluster(t *testing.T) {
 		}
 	}
 }
+
+func TestStatusWarningNamesNextStep(t *testing.T) {
+	got := statusWarning("Failed to get MCP CRD", errors.New("exit status 1"), "run setup")
+	for _, want := range []string{"Failed to get MCP CRD: exit status 1", "run setup"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("statusWarning() = %q, want %q", got, want)
+		}
+	}
+}

@@ -219,7 +219,7 @@ func (c *Credentials) SelectedAccount(profile string) (CredentialAccount, string
 			}
 			return account, profile, nil
 		}
-		return CredentialAccount{}, "", fmt.Errorf("profile %q not found", profile)
+		return CredentialAccount{}, "", fmt.Errorf("profile %q not found; saved profiles: %s. Run: mcp-runtime auth use <profile>", profile, strings.Join(c.ProfileNames(), ", "))
 	}
 	if profile == "" && len(c.Accounts) > 0 {
 		names := c.ProfileNames()
@@ -230,7 +230,7 @@ func (c *Credentials) SelectedAccount(profile string) (CredentialAccount, string
 			}
 			return account, names[0], nil
 		}
-		return CredentialAccount{}, "", errors.New("current profile is not set")
+		return CredentialAccount{}, "", fmt.Errorf("no current profile is selected; saved profiles: %s. Run: mcp-runtime auth use <profile>", strings.Join(names, ", "))
 	}
 	account := CredentialAccount{
 		APIBaseURL:   strings.TrimSpace(c.APIBaseURL),
