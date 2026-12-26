@@ -6,7 +6,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TMP="$(mktemp -d)"
-trap 'rm -rf "${TMP}"' EXIT
+# Clean up only from the top-level shell, never from a forked subshell.
+trap '(( BASH_SUBSHELL == 0 )) && rm -rf "${TMP}"' EXIT
 mkdir -p "${TMP}/bin"
 
 fail() { echo "[fail] $*" >&2; exit 1; }
@@ -30,28 +31,53 @@ source "${SCRIPT_DIR}/lib/poll.sh"
 # shellcheck disable=SC1091
 source "${TMP}/funcs.sh"
 
-# Fake lsof: listener present while the marker file exists.
-cat > "${TMP}/bin/lsof" <<SH
-#!/usr/bin/env bash
-[[ -f "${TMP}/listener" ]] && echo 4242
-exit 0
-SH
-chmod +x "${TMP}/bin/lsof"
+# Fake lsof, a shell function so probes cost no process exec (a spawn takes
+# ~1s on a loaded runner and would eat the helper's 3s deadline). A listener is
+# reported while the marker file exists. If ${TMP}/release_after holds N, the
+# marker is removed on the Nth call, so release timing depends on probe count,
+# not wall-clock races. Counters live in files because probes run in subshells.
+lsof() {
+  local n=0 limit
+  if [[ -f "${TMP}/release_after" ]]; then
+    [[ -f "${TMP}/calls" ]] && read -r n < "${TMP}/calls"
+    n=$((n + 1))
+    echo "${n}" > "${TMP}/calls"
+    read -r limit < "${TMP}/release_after"
+    if (( n >= limit )); then rm -f "${TMP}/listener"; fi
+  fi
+  [[ -f "${TMP}/listener" ]] && echo 4242
+  return 0
+}
 PATH="${TMP}/bin:${PATH}"
 
 # --- wait_port_released polls lsof until empty and never sleeps a fixed 1-2s.
+# The listener disappears on the 3rd probe. Wall-clock bounds flake on loaded
+# runners (a single process spawn can take ~1s), so assert on what the helper
+# actually did: it returned success without the 3s-deadline warning (it did not
+# run out the deadline), and every interval it slept was <= 0.25s, summing to
+# well under the 1s of the old fixed sleep.
+SLEPT_MAX=0
+SLEPT_TOTAL=0
+_poll_sleep() {
+  SLEPT_MAX="$(awk -v a="${SLEPT_MAX}" -v b="$1" 'BEGIN { print (b > a) ? b : a }')"
+  SLEPT_TOTAL="$(awk -v a="${SLEPT_TOTAL}" -v b="$1" 'BEGIN { print a + b }')"
+  sleep "$1"
+}
 touch "${TMP}/listener"
-( sleep 0.3; rm -f "${TMP}/listener" ) &
-start=$SECONDS
+echo 3 > "${TMP}/release_after"
+rm -f "${TMP}/calls"
 wait_port_released 1 2>"${TMP}/err"
+rm -f "${TMP}/release_after"
 [[ ! -s "${TMP}/err" ]] || fail "released listener should not warn: $(cat "${TMP}/err")"
-(( SECONDS - start <= 1 )) || fail "wait_port_released took too long"
-wait
+[[ "$(cat "${TMP}/calls")" == 3 ]] || fail "expected exactly 3 probes, got $(cat "${TMP}/calls")"
+awk -v m="${SLEPT_MAX}" -v t="${SLEPT_TOTAL}" 'BEGIN { exit !(m > 0 && m <= 0.25 && t < 1) }' \
+  || fail "poll intervals must be short (max ${SLEPT_MAX}s, total ${SLEPT_TOTAL}s)"
 
-# --- a stuck listener times out after ~3s with a warning, without failing.
+# --- a stuck listener times out after ~3s with exactly one warning, without failing.
 touch "${TMP}/listener"
 wait_port_released 1 2>"${TMP}/err"
-grep -q "still has a listener" "${TMP}/err" || fail "missing stuck-listener warning"
+grep -q "port_has_no_listener 1" "${TMP}/err" || fail "missing stuck-listener warning: $(cat "${TMP}/err")"
+[[ "$(wc -l < "${TMP}/err" | tr -d ' ')" == 1 ]] || fail "timeout must log exactly one warning: $(cat "${TMP}/err")"
 rm -f "${TMP}/listener"
 
 # --- wait_port fails the run on timeout.
@@ -69,6 +95,8 @@ ensure_traefik_port_forward() {
   restarts=$((restarts + 1))
   sleep 60 &
   LIVE_PID=$!
+  disown "${LIVE_PID}" 2>/dev/null || true # no "Terminated" job noise when the trap kills it
+  SLEEPERS+=("${LIVE_PID}")
   TRAEFIK_PORT_FORWARD_PID="${LIVE_PID}"
 }
 ensure_traefik_tls_port_forward() { :; }
@@ -76,8 +104,11 @@ traefik_http_responding() { return 0; }
 traefik_tls_responding() { return 0; }
 port_is_listening() { return 0; }
 
+SLEEPERS=()
 sleep 60 & LIVE_PID=$!
-trap 'kill "${LIVE_PID}" 2>/dev/null || true; jobs -p | xargs kill 2>/dev/null || true; rm -rf "${TMP}"' EXIT
+disown "${LIVE_PID}" 2>/dev/null || true
+SLEEPERS+=("${LIVE_PID}")
+trap '(( BASH_SUBSHELL == 0 )) || exit 0; kill "${SLEEPERS[@]}" 2>/dev/null || true; rm -rf "${TMP}"' EXIT
 TRAEFIK_PORT_FORWARD_PID="${LIVE_PID}"
 TRAEFIK_TLS_PORT_FORWARD_PID=""
 TRAEFIK_FORWARD_RECOVERIES=0

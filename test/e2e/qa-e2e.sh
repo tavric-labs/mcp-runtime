@@ -652,9 +652,8 @@ port_has_no_listener() {
 
 wait_port_released() {
   local port="$1"
-  if ! poll_until 3 0.1 0.25 port_has_no_listener "${port}"; then
-    echo "[port-forward] localhost:${port} still has a listener after 3s" >&2
-  fi
+  # poll_until already logs one timeout warning naming the port; stay non-fatal.
+  poll_until 3 0.1 0.25 port_has_no_listener "${port}" || true
   return 0
 }
 
