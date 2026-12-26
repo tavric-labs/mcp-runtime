@@ -27,7 +27,7 @@ import (
 )
 
 func TestPostgresCredentialBrokerAPIIsolationRotationRevocationAndAudit(t *testing.T) {
-	s := lifecyclePostgresStore(t)
+	s, _ := schemaStore(t)
 	ctx := t.Context()
 	admin, err := s.CreatePasswordUser(ctx, "credential-admin@example.test", "fixture-test-password", "admin")
 	if err != nil {

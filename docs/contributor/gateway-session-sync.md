@@ -181,7 +181,7 @@ and denial of cross-server gets. Route ownership and manifest tests verify the
 gateway group is absent from the public listener and ingress paths.
 
 For actual SQL and issuance/deactivation concurrency, point
-`PLATFORM_SESSION_TEST_DSN` explicitly at a disposable Postgres database and run:
+`MCP_PLATFORM_TEST_POSTGRES_DSN` explicitly at a disposable localhost Postgres URL (set `MCP_REQUIRE_POSTGRES_TESTS=1` to fail instead of skip when it is missing) and run:
 
 ```sh
 export KUBECONFIG=$(mktemp)
@@ -189,7 +189,7 @@ cd services/platform-api
 go test -race -count=1 ./internal/platformstore -run TestPostgresSessionSyncLifecycle
 ```
 
-The test creates and removes its own schema; it never falls back to the
+The test creates and removes its own schema through `services/platform-api/internal/pgtest`; it never falls back to the
 deployment's `POSTGRES_DSN`. Migration E2E must exercise CLI session creation
 and revocation with real MCP traffic, check the policy ConfigMap revision stays
 unchanged, measure revoke-to-deny delay, and test cold/warm/stale behavior.

@@ -2,12 +2,8 @@ package platformstore
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
-	"net/url"
-	"os"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -20,50 +16,10 @@ import (
 // This integration test requires an explicitly configured disposable Postgres
 // database. It never reads POSTGRES_DSN or ambient cluster credentials.
 func TestPostgresSessionSyncLifecycle(t *testing.T) {
-	dsn := os.Getenv("PLATFORM_SESSION_TEST_DSN")
-	if dsn == "" {
-		t.Skip("set PLATFORM_SESSION_TEST_DSN to a disposable Postgres database")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	s, db := schemaStore(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
-	admin, err := sql.Open("postgres", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer admin.Close()
-	schema := "session_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	if _, err = admin.ExecContext(ctx, `CREATE SCHEMA `+schema); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if _, err := admin.ExecContext(context.Background(), `DROP SCHEMA `+schema+` CASCADE`); err != nil {
-			t.Error(err)
-		}
-	}()
-	if strings.Contains(dsn, "://") {
-		u, err := url.Parse(dsn)
-		if err != nil {
-			t.Fatal(err)
-		}
-		q := u.Query()
-		q.Set("search_path", schema+",public")
-		u.RawQuery = q.Encode()
-		dsn = u.String()
-	} else {
-		dsn += " search_path=" + schema + ",public"
-	}
-	db, err := sql.Open("postgres", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	s := &Store{db: db}
-	if err = s.migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err = s.initializeSessions(ctx); err != nil {
-		t.Fatal(err)
-	}
+	var err error
 	team := uuid.NewString()
 	if _, err = db.ExecContext(ctx, `INSERT INTO teams(id,slug,display_name) VALUES($1,'team','Team');`, team); err != nil {
 		t.Fatal(err)
