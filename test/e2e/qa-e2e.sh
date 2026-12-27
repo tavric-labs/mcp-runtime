@@ -6619,28 +6619,10 @@ for metric, (panel_id, title) in server_card_panel_mapping.items():
         f"grafana {metric} panel {panel_id} has wrong title/datasource or is missing: {panel}",
     )
 
-grafana_gateway_counts = {}
-grafana_gateway_services = set()
-grafana_tempo_base = f"{grafana_base}/api/datasources/proxy/uid/{tempo_uid}"
-for service_name in gateway_trace_services:
-    count, names = wait_for_tempo_service(
-        grafana_tempo_base,
-        service_name,
-        headers=grafana_headers,
-        description=f"grafana tempo traces for {service_name}",
-    )
-    grafana_gateway_counts[service_name] = count
-    grafana_gateway_services.update(names)
-
-grafana_full_trace_id, grafana_full_trace_services, grafana_full_trace_spans = wait_for_tempo_trace_path(
-    grafana_tempo_base,
-    gateway_trace_services[0],
-    required_trace_services,
-    required_trace_spans,
-    headers=grafana_headers,
-    description="grafana tempo full gateway analytics trace path",
-)
-
+# Trace content (per-service search and the full gateway -> ingest -> processor
+# span path) is asserted once, against Tempo directly, above. Grafana's Tempo
+# datasource is proven by following real trace IDs through its proxy above; the
+# same search is not repeated through that proxy (#1050).
 prometheus_jobs = wait_for_prometheus_up(
     prometheus_base,
     headers=headers,
@@ -6693,14 +6675,9 @@ for quantile in (0.50, 0.95, 0.99):
         headers=headers,
         description=f"Prometheus gateway {key} latency quantile",
     )
-grafana_gateway_p95 = wait_for_prometheus_quantile(
-    f"{grafana_base}/api/datasources/proxy/uid/{prometheus_uid}",
-    0.95,
-    "mcp-gateway",
-    "tools/call",
-    headers=grafana_headers,
-    description="Grafana gateway p95 latency quantile",
-)
+# Gateway latency quantiles are asserted once, against Prometheus directly,
+# above. Grafana's Prometheus datasource is proven by the proxied `up` query;
+# the p95 query is not repeated through that proxy (#1051).
 
 grafana_loki_base = f"{grafana_base}/api/datasources/proxy/uid/{loki_uid}"
 
@@ -6789,18 +6766,12 @@ rows = [
     ("traces.tempo_full_path", tempo_full_trace_id),
     ("traces.tempo_full_path_services", ",".join(sorted(tempo_full_trace_services))),
     ("traces.tempo_full_path_spans", ",".join(sorted(tempo_full_trace_spans))),
-    ("traces.grafana_gateway", ",".join(f"{k}:{v}" for k, v in sorted(grafana_gateway_counts.items()))),
-    ("traces.grafana_services", ",".join(sorted(grafana_gateway_services))),
-    ("traces.grafana_full_path", grafana_full_trace_id),
-    ("traces.grafana_full_path_services", ",".join(sorted(grafana_full_trace_services))),
-    ("traces.grafana_full_path_spans", ",".join(sorted(grafana_full_trace_spans))),
     ("grafana.datasources", str(len(grafana_datasources))),
     ("prometheus.jobs", ",".join(f"{k}:{v}" for k, v in sorted(prometheus_jobs.items()))),
     ("grafana.prometheus.jobs", ",".join(f"{k}:{v}" for k, v in sorted(grafana_prometheus_jobs.items()))),
     ("metrics.platform.requests", ",".join(f"{k}:{int(v)}" for k, v in sorted(platform_request_counts.items()))),
     ("metrics.gateway.rpc", ",".join(f"{k}:{int(v)}" for k, v in sorted(gateway_request_counts.items()))),
     ("metrics.gateway.quantiles", ",".join(f"{k}:{v:.6f}s" for k, v in sorted(gateway_quantiles.items()))),
-    ("metrics.grafana.gateway.p95", f"{grafana_gateway_p95:.6f}s"),
     ("logs.loki_streams", str(len(streams))),
     ("grafana.loki_streams", str(len(grafana_streams))),
 ]

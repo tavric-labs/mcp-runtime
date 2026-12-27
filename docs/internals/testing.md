@@ -496,11 +496,14 @@ real-client agent prompts are disabled so CI and local runs do not consume
 OpenAI or Anthropic tokens while validating gateway policy, auth, audit, and
 observability paths.
 
-The `observability` scenario validates the trace backend through both direct
-Tempo and Grafana's Tempo datasource. It must find a single request trace that
-contains the gateway service, `mcp-ingest`, `mcp-processor`,
-and the `kafka.produce`, `kafka.consume`, `clickhouse.insert_event`, and
-`clickhouse.insert_batch` spans.
+The `observability` scenario validates trace content against Tempo directly. It
+must find a single request trace that contains the gateway service,
+`mcp-ingest`, `mcp-processor`, and the `kafka.produce`, `kafka.consume`,
+`clickhouse.insert_event`, and `clickhouse.insert_batch` spans. Grafana's Tempo
+datasource is validated separately by following real trace IDs through its
+proxy; the trace search is not repeated there. Gateway latency quantiles
+(p50, p95, p99) are likewise asserted once against Prometheus, and Grafana's
+Prometheus datasource by a proxied `up` query.
 
 For [#498](https://github.com/tavric-labs/mcp-runtime/issues/498), the same
 scenario follows the controlled invalid-token MCP request by its audit trace ID

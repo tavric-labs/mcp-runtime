@@ -23,6 +23,16 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ### Changed
 
+- Kind QA E2E `observability` scenario asserts trace content once, against
+  Tempo directly, and gateway latency quantiles once, against Prometheus
+  directly; the repeated search and p95 query through Grafana's datasource
+  proxies are removed, and the summary no longer prints `traces.grafana_*` or
+  `metrics.grafana.gateway.p95`. Grafana's Tempo and Prometheus datasources
+  stay covered by the trace-by-ID and `up` proxy checks. Contributors reading
+  the scenario summary should use the `traces.tempo_*` and
+  `metrics.gateway.quantiles` rows
+  ([#1050](https://github.com/tavric-labs/mcp-runtime/issues/1050),
+  [#1051](https://github.com/tavric-labs/mcp-runtime/issues/1051)).
 - `cluster diagnostics`, `cluster doctor` and the post-setup smoke in `setup`
   now show how long each check took: every result line ends with the elapsed
   time, for example `registry Service — … (0.3s)`, and a closing line
