@@ -96,4 +96,3 @@ func TestOAuthAuthenticateHeaderInsufficientScopeChallenge(t *testing.T) {
 		})
 	}
 }
-
