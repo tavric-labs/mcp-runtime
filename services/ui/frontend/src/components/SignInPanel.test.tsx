@@ -31,4 +31,23 @@ describe("SignInPanel", () => {
 
     expect(screen.getByTestId("login-api-key")).toHaveAccessibleDescription(/console admin key \(UI_API_KEY\)/);
   });
+
+  it("puts the cursor in the first field so sign-in can start without a click", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    expect(screen.getByTestId("login-email")).toHaveFocus();
+
+    await user.click(screen.getByTestId("signin-mode-api-key"));
+    expect(screen.getByTestId("login-api-key")).toHaveFocus();
+  });
+
+  it("offers the account form beside an API key error only", async () => {
+    const user = userEvent.setup();
+    const view = render(<SignInPanel onSubmit={vi.fn()} error="Rejected." busy={false} />);
+    expect(screen.queryByTestId("signin-switch-to-account")).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId("signin-mode-api-key"));
+    view.rerender(<SignInPanel onSubmit={vi.fn()} error="Rejected." busy={false} />);
+    expect(screen.getByTestId("signin-switch-to-account")).toBeInTheDocument();
+  });
 });

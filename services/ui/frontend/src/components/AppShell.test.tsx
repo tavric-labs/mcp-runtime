@@ -104,7 +104,73 @@ describe("AppShell", () => {
     expect(screen.queryByText("Workspace")).not.toBeInTheDocument();
   });
 
+  it("exposes the breadcrumb as navigation and marks the current page", () => {
+    render(shell({ workspace: "agents" }));
+
+    const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(within(crumbs).getByText("Agents")).toHaveAttribute("aria-current", "page");
+  });
+
+  it("announces the new page to assistive technology after navigation, not on first load", () => {
+    const view = render(shell({}));
+    expect(screen.getByTestId("route-announcer")).toBeEmptyDOMElement();
+
+    view.rerender(shell({ workspace: "agents" }));
+    expect(screen.getByTestId("route-announcer")).toHaveTextContent("Agents page");
+  });
+
+  it("clears the navigation filter with Escape or the clear action", async () => {
+    const user = userEvent.setup();
+    render(shell({}));
+    const filter = screen.getByRole("searchbox", { name: "Filter navigation" });
+
+    await user.type(filter, "zzz");
+    expect(screen.getByText("No matching pages.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Clear filter" }));
+    expect(filter).toHaveValue("");
+    expect(filter).toHaveFocus();
+    expect(screen.getByTestId("workspace-tab-servers")).toBeInTheDocument();
+
+    await user.type(filter, "zzz{Escape}");
+    expect(filter).toHaveValue("");
+  });
+
+  it("names the theme action once, without a conflicting pressed state", () => {
+    render(shell({}));
+    const toggle = screen.getByTestId("theme-toggle");
+
+    expect(toggle).toHaveAccessibleName("Switch to light mode");
+    expect(toggle).not.toHaveAttribute("aria-pressed");
+  });
+
   describe("compact navigation", () => {
+    it("offers sign-in inside the menu when signed out", async () => {
+      const user = userEvent.setup();
+      const onSignIn = vi.fn();
+      render(shell({ auth: { authenticated: false }, onSignIn }));
+
+      await user.click(screen.getByTestId("nav-toggle"));
+      await user.click(screen.getByTestId("mobile-signin-button"));
+
+      expect(onSignIn).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId("nav-toggle")).toHaveAttribute("aria-expanded", "false");
+    });
+
+    it("closes when keyboard focus leaves the menu", async () => {
+      const user = userEvent.setup();
+      render(shell({}));
+      const toggle = screen.getByTestId("nav-toggle");
+      await user.click(toggle);
+
+      await user.tab({ shift: true });
+      expect(toggle).toHaveFocus();
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+      await user.tab({ shift: true });
+      expect(screen.getByTestId("theme-toggle")).toHaveFocus();
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+    });
+
     it("moves focus into the menu on open and returns it to the toggle on Escape", async () => {
       const user = userEvent.setup();
       render(shell({}));

@@ -81,10 +81,12 @@
   color: var(--text);
 }
 
+/* The current page is marked by weight and an edge bar as well as colour. */
 .nav-item[aria-current="page"] {
   background: var(--accent-soft);
   color: var(--accent);
-  box-shadow: inset 2px 0 0 var(--accent);
+  font-weight: 700;
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .sidebar {
@@ -153,6 +155,7 @@
   font-size: 12px;
 }
 .sidebar-filter input::placeholder { color: var(--text-tertiary); }
+.sidebar-filter:focus-within { border-color: var(--accent-line); color: var(--text-secondary); }
 .sidebar .primary-nav { flex: 1; overflow-y: auto; padding: 0 var(--space-2); }
 .sidebar-group { margin-bottom: var(--space-5); }
 .sidebar-group h2 {
@@ -168,7 +171,7 @@
 .sidebar-callout p { margin: 0 0 8px; font-size: 12px; color: var(--text-secondary); }
 .nav-item-text { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; }
 .nav-item-desc { font-size: 12px; font-weight: 400; color: var(--text-tertiary); white-space: normal; }
-.sidebar-empty { padding: 10px; font-size: 12px; color: var(--text-secondary); }
+.sidebar-empty { display: grid; justify-items: start; gap: var(--space-2); padding: 10px; font-size: 12px; color: var(--text-secondary); }
 .sidebar-footer { padding: 12px 12px 70px; border-top: 1px solid var(--border); }
 .sidebar-docs {
   display: flex;
@@ -182,7 +185,8 @@
 }
 .sidebar-docs .icon:last-child { margin-left: auto; }
 .mobile-brand { display: none; }
-.console-breadcrumb { display: flex; align-items: center; gap: 10px; color: var(--text-tertiary); font-size: 12px; }
+.console-breadcrumb { color: var(--text-tertiary); font-size: 12px; }
+.console-breadcrumb ol, .console-breadcrumb li { display: flex; align-items: center; gap: 10px; margin: 0; padding: 0; }
 .console-breadcrumb strong { color: var(--text); font-weight: 500; }
 .session-indicator { display: flex; align-items: center; gap: 7px; color: var(--text-secondary); font-size: 11px; }
 .session-indicator > span { width: 6px; height: 6px; border-radius: 50%; background: var(--text-tertiary); }
@@ -268,7 +272,30 @@
   justify-content: flex-start;
 }
 
+.mobile-nav .sidebar-callout { margin: 0 0 var(--space-3); }
+
 /* Main --------------------------------------------------------------------- */
+
+/* Explains a fallback to Servers: an address with no page, or a page the
+   signed-in account may not open. */
+.route-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--warning);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: var(--fs-body);
+}
+.route-notice > .icon { margin-top: 3px; color: var(--warning); }
+.route-notice p { flex: 1; min-width: 0; margin: 0; color: var(--text-secondary); }
+.route-notice p strong { color: var(--text); }
+.route-notice .btn { flex: none; }
+.signin-switch { margin: 0; font-size: var(--fs-meta); }
 
 .main {
   flex: 1;
@@ -846,15 +873,26 @@
     display: inline-flex;
   }
 
+  /* Opens directly under the bar wherever the page is scrolled to, instead of
+     at the top of the document. */
   .mobile-nav.is-open {
     display: block;
+    position: sticky;
+    top: var(--topbar-h);
+    z-index: 39;
+    max-height: calc(100vh - var(--topbar-h));
     max-height: calc(100dvh - var(--topbar-h));
     overflow-y: auto;
+    box-shadow: var(--elevation-2);
   }
 
   .account-trigger { max-width: min(210px, 42vw); }
   .account-trigger-label { display: none; }
   .account-trigger { padding: 4px; }
+  /* An unlabelled avatar does not say "sign in"; keep the words when signed out. */
+  .account-trigger.is-signed-out { padding: 4px 12px 4px 5px; }
+  .account-trigger.is-signed-out .account-trigger-label { display: inline; }
+  .account-trigger.is-signed-out .account-trigger-chevron { display: none; }
   .account-popover {
     position: fixed;
     top: calc(var(--topbar-h) + 8px);
@@ -918,6 +956,12 @@
   .page-title {
     font-size: 24px;
   }
+
+  /* Room for the account, theme and menu controls beside the logo at 390px. */
+  .mobile-brand .brand-logo { width: 116px; }
+  .topbar-divider { display: none; }
+  .topbar-inner { gap: var(--space-2); }
+  .route-notice { flex-wrap: wrap; }
 
   .detail-rows > div {
     grid-template-columns: minmax(0, 1fr);
