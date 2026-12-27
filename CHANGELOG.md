@@ -13,6 +13,13 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ### Changed
 
+- `cluster diagnostics`, `cluster doctor` and the post-setup smoke in `setup`
+  now show how long each check took: every result line ends with the elapsed
+  time, for example `registry Service — … (0.3s)`, and a closing line
+  `N checks took <total>; slowest: …` names the five slowest checks. Check
+  names, order, pass/fail results and exit codes are unchanged. Scripts that
+  match a whole result line must allow the ` (<seconds>s)` suffix; the check
+  name before ` — ` is unchanged.
 - Documentation: [Teams and Access](docs/teams-and-access.md#bind-a-grant-to-an-agent)
   now explains how a grant is bound to an agent in the console, what each
   **Subject type** covers, that the default (**Human**) leaves the agent out,

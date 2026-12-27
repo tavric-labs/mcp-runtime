@@ -699,6 +699,7 @@ before `setup`. It checks:
 - Verifies registry reachability, registry image-pull smoke behavior, and common pod image-pull failures. The bundled registry reachability probe uses HTTPS when `registry/registry-internal-tls` is installed, and HTTP otherwise.
 - Reports `http: server gave HTTP response to HTTPS client` when kubelet/containerd tried HTTPS against the HTTP dev registry, including the affected pod and image where possible.
 - Streams the current check before running it, including helper pod probes and waits, so a slow run shows what it is doing.
+- Ends each result line with the time that check took, for example `MCPServer reconcile smoke — … (41.7s)`, and prints a closing line such as `67 checks took 208.4s; slowest: …` naming the five slowest checks. `cluster doctor` and the post-setup smoke in `setup` print the same timings. The time is wall-clock time inside the check, including kubectl calls, image pulls and readiness waits.
 - Prints the distribution-specific registry remediation hint only when registry or image-pull checks fail; Traefik and platform failures use their own check-specific remedies.
 
 Platform API `/health` and `/ready` probes retry transient connection refusals

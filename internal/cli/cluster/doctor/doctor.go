@@ -28,6 +28,9 @@ type DoctorCheck struct {
 	OK     bool
 	Detail string
 	Remedy string // Short hint; detailed steps come from the distro checklist.
+	// Duration is how long the check took when a doctor run executed it. It is
+	// zero for a check that was not timed.
+	Duration time.Duration
 }
 
 // DoctorReport aggregates the full preflight result.
@@ -99,6 +102,9 @@ const (
 	doctorIngressReadinessPermissive = "permissive"
 	doctorDNSLookupTimeout           = 10 * time.Second
 )
+
+// doctorNow is the clock used to time checks; tests replace it.
+var doctorNow = time.Now
 
 var doctorLookupHost = func(ctx context.Context, host string) ([]string, error) {
 	return net.DefaultResolver.LookupHost(ctx, host)
@@ -237,7 +243,9 @@ func runDoctorChecksWithSpecs(kubectl core.KubectlRunner, distro Distribution, p
 				finish = progressFinish
 			}
 		}
+		started := doctorNow()
 		check := spec.Run()
+		check.Duration = doctorNow().Sub(started)
 		if check.Name == "" {
 			check.Name = spec.Name
 		}

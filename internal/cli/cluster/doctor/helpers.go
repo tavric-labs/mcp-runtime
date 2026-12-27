@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -369,10 +370,49 @@ func printDoctorCheckResult(c DoctorCheck) {
 }
 
 func doctorCheckMessage(c DoctorCheck) string {
-	return fmt.Sprintf("%s — %s", c.Name, c.Detail)
+	if c.Duration <= 0 {
+		return fmt.Sprintf("%s — %s", c.Name, c.Detail)
+	}
+	return fmt.Sprintf("%s — %s (%s)", c.Name, c.Detail, formatDoctorDuration(c.Duration))
+}
+
+func formatDoctorDuration(d time.Duration) string {
+	return fmt.Sprintf("%.1fs", d.Seconds())
+}
+
+// doctorSlowestChecksLimit caps how many checks the timing summary names.
+const doctorSlowestChecksLimit = 5
+
+// doctorTimingSummary reports the time spent in checks and names the slowest
+// ones, so a slow run can be explained from its output alone. It returns ""
+// when no check was timed.
+func doctorTimingSummary(r DoctorReport) string {
+	var total time.Duration
+	timed := make([]DoctorCheck, 0, len(r.Checks))
+	for _, c := range r.Checks {
+		if c.Duration > 0 {
+			total += c.Duration
+			timed = append(timed, c)
+		}
+	}
+	if len(timed) == 0 {
+		return ""
+	}
+	sort.SliceStable(timed, func(i, j int) bool { return timed[i].Duration > timed[j].Duration })
+	if len(timed) > doctorSlowestChecksLimit {
+		timed = timed[:doctorSlowestChecksLimit]
+	}
+	slowest := make([]string, 0, len(timed))
+	for _, c := range timed {
+		slowest = append(slowest, fmt.Sprintf("%s (%s)", c.Name, formatDoctorDuration(c.Duration)))
+	}
+	return fmt.Sprintf("%d checks took %s; slowest: %s", len(r.Checks), formatDoctorDuration(total), strings.Join(slowest, ", "))
 }
 
 func printDoctorReportFooter(r DoctorReport) {
+	if summary := doctorTimingSummary(r); summary != "" {
+		core.Info(summary)
+	}
 	if !r.AllOK() {
 		core.Info("")
 		core.Info(doctorFailureSummary(r))
