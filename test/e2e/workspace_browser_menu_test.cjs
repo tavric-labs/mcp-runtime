@@ -26,3 +26,22 @@ test('workspace and tool reads after the click are not a server-list request', (
   ];
   assert.deepEqual(serverListStartedByClick(requests, 1500), []);
 });
+
+test('the session status is read only after the logout response arrives', async () => {
+  const { signOutAndReadStatus } = require('./workspace_browser_menu.cjs');
+  let authenticated = true;
+  const page = {
+    waitForResponse: (matches) => new Promise((resolve) => {
+      page.finishLogout = () => {
+        const response = { url: () => 'https://platform.example/auth/logout', request: () => ({ method: () => 'POST' }) };
+        assert.equal(matches(response), true);
+        assert.equal(matches({ url: () => 'https://platform.example/auth/status', request: () => ({ method: () => 'GET' }) }), false);
+        authenticated = false;
+        resolve(response);
+      };
+    }),
+    getByTestId: (id) => ({ click: async () => { assert.equal(id, 'logout-button'); setTimeout(page.finishLogout, 20); } }),
+  };
+  const status = await signOutAndReadStatus(page, async () => ({ authenticated }));
+  assert.equal(status.authenticated, false);
+});
