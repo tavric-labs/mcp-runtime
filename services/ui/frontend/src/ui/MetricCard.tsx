@@ -1,13 +1,14 @@
 import type { ReactNode } from "react";
 
 import { Icon, type IconName } from "./Icon";
+import { Unavailable } from "./Unavailable";
 
 export type MetricTone = "default" | "success" | "warning" | "danger";
 
 export type Metric = {
   label: string;
   // `undefined` means the value is genuinely unknown (loading or unavailable).
-  // It renders as "—", never as a healthy-looking zero.
+  // It renders as "—" (announced as "Not available"), never as a healthy-looking zero.
   value: number | string | undefined;
   hint?: string;
   icon?: IconName;
@@ -24,7 +25,7 @@ export function MetricCard({ label, value, hint, icon, tone = "default", testId 
         {label}
       </span>
       <strong className={unknown ? "metric-value is-unknown" : "metric-value"}>
-        {unknown ? "—" : typeof value === "number" ? value.toLocaleString() : value}
+        {unknown ? <Unavailable /> : typeof value === "number" ? value.toLocaleString() : value}
       </strong>
       {hint ? <p className="metric-hint">{hint}</p> : null}
     </div>

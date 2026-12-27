@@ -21,7 +21,9 @@ type ConfirmDialogProps = ConfirmRequest & {
 };
 
 // Replaces window.confirm everywhere. It names the affected resource, states
-// the concrete consequence, traps focus, and cannot be double-submitted.
+// the concrete consequence, traps focus, and cannot be double-submitted. A
+// destructive confirmation opens with focus on Cancel, the least destructive
+// choice, so a stray Enter never deletes anything.
 export function ConfirmDialog({
   title,
   body,
@@ -66,7 +68,13 @@ export function ConfirmDialog({
           {body}
         </div>
         <div className="dialog-actions">
-          <Button variant="ghost" onClick={onCancel} disabled={busy} data-testid={cancelTestId}>
+          <Button
+            variant="ghost"
+            onClick={onCancel}
+            disabled={busy}
+            data-autofocus={destructive ? "" : undefined}
+            data-testid={cancelTestId}
+          >
             Cancel
           </Button>
           <Button
@@ -74,7 +82,7 @@ export function ConfirmDialog({
             onClick={() => void onConfirm()}
             busy={busy}
             disabled={confirmDisabled}
-            data-autofocus=""
+            data-autofocus={destructive ? undefined : ""}
             data-testid={confirmTestId}
           >
             {confirmLabel}
