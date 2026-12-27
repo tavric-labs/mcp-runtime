@@ -313,6 +313,13 @@ headers. Summary counts cover the namespace selection, while search filters
 the displayed records. Inactive grants include expired and disabled records;
 unavailable counts show a dash.
 
+The grant form is agent-first: choose an active **Agent** and the grant is bound
+to it, with the team taken from the agent. **Limit to one member** narrows it to
+one member of that team. **Advanced: grant without an agent** offers a member
+through any client (not tied to an agent) or a whole team. A session is created
+from a **Grant**, which supplies its server and subject; when the grant names no
+member, you can optionally choose one from the grant's team.
+
 To delegate in the console, open **Access control**, select the resource
 namespace, create a grant, and choose **Delegate to another team**. Enter the
 recipient's exact team slug and select an active agent, a stable member ID, both,

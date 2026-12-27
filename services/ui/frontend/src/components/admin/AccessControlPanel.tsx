@@ -520,8 +520,6 @@ export function AccessControlPanel({
           draft={sessionDraft}
           servers={catalog.servers}
           namespaces={namespaceOptions}
-          activeGrants={grantsLoaded ? activeGrantList : undefined}
-          activeGrantsNamespace={namespace.trim()}
           busy={busyKey === "create-session"}
           submitError={actionError}
           onChange={setSessionDraft}

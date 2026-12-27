@@ -649,7 +649,7 @@ describe("access control clarity", () => {
     expect(sessions).toHaveTextContent("Grant not recorded");
   });
 
-  it("offers manual session creation beside the sessions and checks for a grant on the chosen server", async () => {
+  it("offers manual session creation beside the sessions, under a grant", async () => {
     const user = userEvent.setup();
     stubAccessApi();
     renderAccess(ADMIN);
@@ -657,12 +657,9 @@ describe("access control clarity", () => {
     const panel = screen.getByTestId("sessions-panel");
     await user.click(within(panel).getByTestId("session-create-toggle"));
     const form = within(panel).getByTestId("session-create-form");
-    await user.type(within(form).getByRole("textbox", { name: "Server (required)" }), "elsewhere");
-    expect(within(form).getByTestId("session-grant-coverage")).toHaveTextContent("No active grant for elsewhere is listed");
-    await user.clear(within(form).getByRole("textbox", { name: "Server (required)" }));
-    await user.type(within(form).getByRole("textbox", { name: "Server (required)" }), "workspace-assistant");
-    expect(within(form).getByTestId("session-grant-coverage")).toHaveTextContent("acme-readonly");
-    expect(within(form).getByTestId("session-grant-coverage")).not.toHaveTextContent("acme-retired");
+    // The subject comes from a grant: there are no free subject fields to fill in.
+    expect(await within(form).findByText(/A session only works under a grant/)).toBeInTheDocument();
+    expect(within(form).queryByTestId("session-subject-mode")).not.toBeInTheDocument();
   }, 20000);
 
   it("states how many listed sessions a grant-wide revoke will end", async () => {
