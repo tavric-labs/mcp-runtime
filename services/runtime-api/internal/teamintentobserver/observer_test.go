@@ -25,6 +25,8 @@ type fakeObserverPlatform struct {
 	intents      map[string]apikit.TeamNamespaceIntent
 	leaseEpochs  map[string]int64
 	observations []apikit.TeamIntentObservationRequest
+	// recorded receives one token per stored observation (nil disables).
+	recorded chan struct{}
 }
 
 func newFakeObserverPlatform(intents ...apikit.TeamNamespaceIntent) *fakeObserverPlatform {
@@ -118,6 +120,12 @@ func (f *fakeObserverPlatform) RecordTeamIntentObservation(_ context.Context, te
 	it.Observation = &obs
 	f.intents[teamID] = it
 	f.observations = append(f.observations, req)
+	if f.recorded != nil {
+		select {
+		case f.recorded <- struct{}{}:
+		default:
+		}
+	}
 	return obs, nil
 }
 
@@ -558,6 +566,7 @@ func TestObserverRunLoopReactsToInformerAndPeriodicVerification(t *testing.T) {
 		},
 	})
 
+	platform.recorded = make(chan struct{}, 64)
 	obs, err := New(Config{
 		ObserverID:     "observer-loop",
 		Platform:       platform,
@@ -576,16 +585,14 @@ func TestObserverRunLoopReactsToInformerAndPeriodicVerification(t *testing.T) {
 		done <- obs.Run(ctx)
 	}()
 
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		platform.mu.Lock()
-		count := len(platform.observations)
-		current := platform.intents["team-1"].Observation
-		platform.mu.Unlock()
-		if count >= 2 && current != nil && current.Health == apikit.TeamIntentHealthReady {
-			break
+	// Wait for the initial sweep plus several periodic ones (informer events are finite, so extra observations prove the ticker).
+	timeout := time.After(5 * time.Second)
+	for seen := 0; seen < 6; seen++ {
+		select {
+		case <-platform.recorded:
+		case <-timeout:
+			t.Fatalf("timed out waiting for observation %d (expected initial + periodic observations)", seen+1)
 		}
-		time.Sleep(15 * time.Millisecond)
 	}
 	cancel()
 	if err := <-done; err != nil {
