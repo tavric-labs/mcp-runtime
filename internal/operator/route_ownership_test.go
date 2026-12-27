@@ -9,7 +9,10 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	mcpv1alpha1 "mcp-runtime/api/v1alpha1"
@@ -76,6 +79,73 @@ func TestCheckPublicRouteOwnershipRefusesLaterClaimant(t *testing.T) {
 	var ingress networkingv1.Ingress
 	if err := c.Get(context.Background(), types.NamespacedName{Name: "foo", Namespace: "team-b"}, &ingress); !apierrors.IsNotFound(err) {
 		t.Fatalf("the losing server's Ingress should be removed, got %v", err)
+	}
+}
+
+// A server on the adapter-certificate path is routed by a Traefik IngressRoute
+// (with its Middleware and ServersTransport) instead of a plain Ingress. Losing
+// a route conflict must remove those too, or the refused server keeps serving.
+func TestCheckPublicRouteOwnershipRemovesLosersAdapterCertificateRoute(t *testing.T) {
+	scheme := traefikScheme(t)
+	t0 := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	owner := routedServer("team-a", "foo", "foo", "", t0)
+	loser := routedServer("team-b", "foo", "foo", "", t0.Add(time.Hour))
+	type target struct {
+		gvk  schema.GroupVersionKind
+		name string
+		ns   string
+	}
+	routeObjects := func(server *mcpv1alpha1.MCPServer) []target {
+		return []target{
+			{ingressRouteGVK, server.Name, server.Namespace},
+			{middlewareGVK, mtlsMiddlewareName(server), server.Namespace},
+			{serversTransportGVK, mtlsServersTransportName(server), server.Namespace},
+		}
+	}
+	objs := []client.Object{&owner, &loser}
+	for _, tg := range append(routeObjects(&owner), routeObjects(&loser)...) {
+		objs = append(objs, crFixture(tg.gvk, tg.name, tg.ns))
+	}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
+	r := MCPServerReconciler{
+		GatewayProxyImage: "example.com/mcp-gateway:test", Client: c, Scheme: scheme, AdapterCertificatesEnabled: true, AdapterTrustDomain: "example.org", MTLSClusterIssuer: "mcp-runtime-ca"}
+
+	if err := r.checkPublicRouteOwnership(context.Background(), &owner); err != nil {
+		t.Fatalf("owner refused: %v", err)
+	}
+	err := r.checkPublicRouteOwnership(context.Background(), &loser)
+	if err == nil || !strings.Contains(err.Error(), "team-a/foo") {
+		t.Fatalf("err = %v, want a conflict naming the owner", err)
+	}
+	for _, tg := range routeObjects(&loser) {
+		obj := &unstructured.Unstructured{}
+		obj.SetGroupVersionKind(tg.gvk)
+		if err := c.Get(context.Background(), types.NamespacedName{Name: tg.name, Namespace: tg.ns}, obj); !apierrors.IsNotFound(err) {
+			t.Errorf("the losing server's %s %s/%s should be removed, got %v", tg.gvk.Kind, tg.ns, tg.name, err)
+		}
+	}
+	for _, tg := range routeObjects(&owner) {
+		getCR(t, c, tg.gvk, tg.name, tg.ns)
+	}
+}
+
+// Clusters without Traefik CRDs must still report the conflict, not a cleanup
+// error.
+func TestCheckPublicRouteOwnershipToleratesMissingTraefikCRDs(t *testing.T) {
+	scheme := bundledOAuthScheme(t)
+	if err := networkingv1.AddToScheme(scheme); err != nil {
+		t.Fatalf("scheme: %v", err)
+	}
+	t0 := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	owner := routedServer("team-a", "foo", "foo", "", t0)
+	loser := routedServer("team-b", "foo", "foo", "", t0.Add(time.Hour))
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(&owner, &loser).Build()
+	r := MCPServerReconciler{
+		GatewayProxyImage: "example.com/mcp-gateway:test", Client: c, Scheme: scheme}
+
+	err := r.checkPublicRouteOwnership(context.Background(), &loser)
+	if err == nil || !strings.Contains(err.Error(), "already served by MCPServer team-a/foo") {
+		t.Fatalf("err = %v, want the route conflict naming the owner", err)
 	}
 }
 

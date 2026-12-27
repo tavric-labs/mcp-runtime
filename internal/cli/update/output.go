@@ -188,4 +188,32 @@ func writeResultText(out io.Writer, res *Result) {
 			fmt.Fprintf(out, "  %s\n", c)
 		}
 	}
+	writeConfigMapRollbackErrors(out, res.ConfigMapRollbackErrors)
+}
+
+// writeConfigMapRollbackErrors lists the ConfigMaps a failed update changed and
+// the rollback could not restore, with the keys and commands to finish by hand.
+func writeConfigMapRollbackErrors(out io.Writer, failures []ConfigMapRollbackError) {
+	if len(failures) == 0 {
+		return
+	}
+	fmt.Fprintln(out, "\nConfigMap rollback failed; these ConfigMaps still hold values written by this update:")
+	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "CONFIGMAP\tSTATUS\tDETAIL")
+	for _, f := range failures {
+		fmt.Fprintf(tw, "%s\t%s\t%s\n", f.Key, f.Status, dash(f.Error))
+	}
+	_ = tw.Flush()
+	fmt.Fprintln(out, "\nManual ConfigMap recovery (then restart the workloads that read them):")
+	for _, f := range failures {
+		for _, c := range f.Recovery {
+			fmt.Fprintf(out, "  %s\n", c)
+		}
+		if len(f.RestoreKeys) > 0 {
+			fmt.Fprintf(out, "    restore the previous value of: %s\n", stringsJoin(f.RestoreKeys))
+		}
+		if len(f.RemoveKeys) > 0 {
+			fmt.Fprintf(out, "    remove (added by this update): %s\n", stringsJoin(f.RemoveKeys))
+		}
+	}
 }

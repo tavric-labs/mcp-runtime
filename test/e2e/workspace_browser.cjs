@@ -7,7 +7,7 @@ const tls = require('node:tls');
 const crypto = require('node:crypto');
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.WORKSPACE_PLAYWRIGHT_MODULE || 'playwright');
-const { serverListStartedByClick, menuServerListFailure } = require('./workspace_browser_menu.cjs');
+const { serverListStartedByClick, menuServerListFailure, signOutAndReadStatus } = require('./workspace_browser_menu.cjs');
 const { workspaceTeam, verifyWorkspaceMemberships, openWorkspaceScope, platformMetric, verifyPlatformTotals } = require('./workspace_browser_views.cjs');
 const { externalRequestAction } = require('./workspace_browser_network.cjs');
 
@@ -237,8 +237,7 @@ async function main() {
       check(evidence.mobileBounds.scrollWidth <= evidence.mobileBounds.width + 1, name + ': 390px viewport has no horizontal overflow');
       await page.getByTestId('account-trigger').filter({ visible: true }).click();
       authenticated = false;
-      await page.getByTestId('logout-button').click();
-      const status = await json('/auth/status');
+      const status = await signOutAndReadStatus(page, () => json('/auth/status'));
       check(status.authenticated === false, name + ': supported UI logout clears session');
       check(evidence.pageErrors.length === 0, name + ': no JavaScript page errors');
       check(evidence.blockedOrigins.length === 0, name + ': requests stay on disposable origin or credential-free public font assets');

@@ -17,4 +17,14 @@ function menuServerListFailure(role, requests, clickAt) {
   return role + ': account menu performs no server-list request (' + detail + ')';
 }
 
-module.exports = { SERVER_LIST_PATH, serverListStartedByClick, menuServerListFailure };
+// Logout is a POST the page sends on click. Reading the session status before
+// that response arrives races the server and can still see the old session, so
+// wait for the response first.
+async function signOutAndReadStatus(page, readStatus) {
+  const logout = page.waitForResponse((response) => new URL(response.url()).pathname === '/auth/logout' && response.request().method() === 'POST');
+  await page.getByTestId('logout-button').click();
+  await logout;
+  return readStatus();
+}
+
+module.exports = { SERVER_LIST_PATH, serverListStartedByClick, menuServerListFailure, signOutAndReadStatus };

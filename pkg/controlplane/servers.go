@@ -11,6 +11,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	apiruntime "k8s.io/apimachinery/pkg/runtime"
@@ -37,7 +38,9 @@ func (m *Manager) ListServers(ctx context.Context, namespace string) (ListServer
 }
 
 // ListServersWithOptions lists MCPServer resources in namespace using optional
-// Kubernetes list filters.
+// Kubernetes list filters. It falls back to legacy managed Deployments only
+// when the MCPServer resource is not served (NotFound or no kind match); any
+// other list error is returned.
 func (m *Manager) ListServersWithOptions(ctx context.Context, namespace string, opts ListServersOptions) (ListServersResult, error) {
 	clients, err := m.requireClients()
 	if err != nil {
@@ -77,6 +80,12 @@ func (m *Manager) ListServersWithOptions(ctx context.Context, namespace string, 
 			servers = append(servers, ServerInfoFromMCPServer(mcpServer, deploymentStatus[mcpServer.Name]))
 		}
 		return ListServersResult{Servers: servers}, nil
+	}
+	// Only a genuinely missing MCPServer resource may use the legacy fallback.
+	// Throttling, outages and denied reads must reach the caller, so quota and
+	// listing code never treats a failed read as an authoritative result.
+	if !apierrors.IsNotFound(crdErr) && !meta.IsNoMatchError(crdErr) {
+		return ListServersResult{CRDError: crdErr}, crdErr
 	}
 
 	deployments, err := clients.Clientset.AppsV1().Deployments(namespace).List(ctx, metav1.ListOptions{

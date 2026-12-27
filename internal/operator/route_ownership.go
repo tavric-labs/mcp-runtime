@@ -72,8 +72,9 @@ func publicRouteOwner(server *mcpv1alpha1.MCPServer, all []mcpv1alpha1.MCPServer
 }
 
 // checkPublicRouteOwnership refuses a server whose public route another,
-// older MCPServer already serves, and removes any Ingress it created before
-// the conflict existed so the route has a single backend.
+// older MCPServer already serves, and removes any Ingress or adapter-certificate
+// Traefik route it created before the conflict existed so the route has a
+// single backend.
 func (r *MCPServerReconciler) checkPublicRouteOwnership(ctx context.Context, server *mcpv1alpha1.MCPServer) error {
 	var servers mcpv1alpha1.MCPServerList
 	if err := r.List(ctx, &servers); err != nil {
@@ -89,6 +90,11 @@ func (r *MCPServerReconciler) checkPublicRouteOwnership(ctx context.Context, ser
 	}
 	ingress := &networkingv1.Ingress{ObjectMeta: metav1.ObjectMeta{Name: server.Name, Namespace: server.Namespace}}
 	if err := r.Delete(ctx, ingress); err != nil && !apierrors.IsNotFound(err) {
+		return err
+	}
+	// Adapter-certificate servers are routed by a Traefik IngressRoute instead
+	// of the Ingress; reconcileIngress never runs for a refused server.
+	if err := r.deleteMTLSIngress(ctx, server); err != nil {
 		return err
 	}
 	// The same holds for its central route and route table entry.

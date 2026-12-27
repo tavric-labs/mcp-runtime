@@ -270,12 +270,14 @@ func TestHelperCommandRetriesSkopeoWithoutRefetchingOneTimeTar(t *testing.T) {
 		TarFetchURL:    "http://10.42.0.78:8084/internal/registry-push/tar",
 		TarFetchToken:  "one-time-token",
 	}, "registry.registry.svc.cluster.local:5000/acme/tools:v0.1.0")
-	if len(cmd) != 3 || cmd[0] != "sh" || cmd[1] != "-c" {
+	if len(cmd) < 3 || cmd[0] != "sh" || cmd[1] != "-c" {
 		t.Fatalf("unexpected helperCommand: %v", cmd)
 	}
-	script := strings.ReplaceAll(cmd[2], defaultImageTarPath, tarOut)
+	for i := range cmd {
+		cmd[i] = strings.ReplaceAll(cmd[i], defaultImageTarPath, tarOut)
+	}
 
-	execCmd := exec.Command("sh", "-c", script)
+	execCmd := exec.Command(cmd[0], cmd[1:]...)
 	execCmd.Env = []string{"PATH=" + binDir + ":/usr/bin:/bin"}
 	out, err := execCmd.CombinedOutput()
 	if err != nil {
