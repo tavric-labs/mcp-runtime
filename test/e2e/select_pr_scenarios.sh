@@ -85,6 +85,23 @@ classify_path() {
       add_scenario "platform-update"
       return
       ;;
+    test/e2e/scenarios/central-gateway.sh|test/e2e/central_gateway_assertions.py)
+      # The scenario's own code runs the scenario; its offline *_test.py only
+      # needs the baseline, like any other test/e2e path.
+      add_scenario "central-gateway"
+      return
+      ;;
+    services/mcp-central-gateway/*|internal/operator/central_*.go|k8s/25-mcp-central-gateway.yaml)
+      # The central gateway carries every server's public route, including the
+      # pinned mTLS hop to the sidecar: run its own scenario plus the request
+      # paths an operator ingress or mTLS change already selects.
+      add_scenario "central-gateway"
+      add_scenario "governance"
+      add_scenario "trust"
+      add_scenario "oauth"
+      add_scenario "adapter-certificates"
+      return
+      ;;
     test/e2e/*|.github/workflows/ci.yaml|.github/workflows/pre-release-regression.yaml|go.mod|go.sum|Makefile*|Dockerfile*)
       # The baseline install builds the images and runs setup. The release
       # gate uses the separate Staging E2E suite through Release Staging.

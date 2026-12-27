@@ -14,6 +14,7 @@ python3 "${SCRIPT_DIR}/session_revocation_test.py"
 python3 "${SCRIPT_DIR}/release_evidence_test.py"
 python3 "${SCRIPT_DIR}/audience_isolation_test.py"
 (cd "${SCRIPT_DIR}" && python3 credential_broker_assertions_test.py)
+(cd "${SCRIPT_DIR}" && python3 central_gateway_assertions_test.py)
 bash "${SCRIPT_DIR}/namespace_placement_test.sh"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 QA_E2E_SCRIPT="${PROJECT_ROOT}/test/e2e/qa-e2e.sh"
@@ -47,6 +48,35 @@ for needle in ("credential source apply", "credential binding apply", "--expect 
 assert "kubectl apply" not in scenario and "kubectl patch" not in scenario and "curl -X PUT" not in scenario
 print("[pass] credential-broker scenario wired, CLI-only for product state")
 PY
+python3 - "${QA_E2E_SCRIPT}" "${SCRIPT_DIR}/scenarios/central-gateway.sh" <<'PY'
+from pathlib import Path
+import sys
+qa = Path(sys.argv[1]).read_text(encoding="utf-8")
+scenario = Path(sys.argv[2]).read_text(encoding="utf-8")
+assert 'source "${PROJECT_ROOT}/test/e2e/scenarios/central-gateway.sh"' in qa
+assert "run_e2e_central_gateway_scenario" in qa
+# It reuses the harness servers, so it runs before they are deleted.
+assert qa.index("run_e2e_central_gateway_scenario") < qa.index('echo "[cli] deleting deployed MCP servers"')
+for step in range(1, 8):
+    assert f"cg_step {step} " in scenario, f"central-gateway check {step} is missing"
+for needle in ("route_not_found", "shared-limit", "isolation", "forged", "traceparent", "stream", "MCP_CENTRAL_GATEWAY=false"):
+    assert needle in scenario, needle
+# Never the ambient context: outside log text, kubectl is always given the
+# harness kubeconfig (the cg_kubectl wrapper also names the Kind context).
+for line in scenario.splitlines():
+    code = line.split("#", 1)[0].replace("cg_kubectl", "")
+    if "kubectl" in code and "log_line" not in code and "echo" not in code:
+        assert 'KUBECONFIG="${KUBECONFIG_FILE}" kubectl' in code, line
+assert 'kubectl --context "kind-${CLUSTER_NAME}" "$@"' in scenario
+# Each change is logged as a mutation and put back by the EXIT trap.
+assert scenario.count('log_line info "[mutation]') == 3
+assert "trap 'cg_restore \"$?\"' EXIT" in scenario
+restore = scenario[scenario.index("cg_restore() {"):scenario.index("cg_restore_limit() {")]
+for needle in ("MCP_CENTRAL_GATEWAY=true", "cg_restore_limit", "CG_B_REPLICAS_ORIGINAL", "server --use-kube delete"):
+    assert needle in restore, needle
+print("[pass] central-gateway scenario wired, explicit Kind target, mutations restored")
+PY
+
 output="$(env -u E2E_CREDENTIAL_BROKER_URL PROJECT_ROOT="${PROJECT_ROOT}" bash -c 'source "$PROJECT_ROOT/test/e2e/scenarios/credential-broker.sh"; run_e2e_credential_broker_scenario' 2>&1)"
 printf '%s\n' "${output}" | grep -q "SKIPPED, NOT TESTED" || { echo "[fail] credential-broker must skip loudly without a broker origin" >&2; exit 1; }
 echo "[pass] credential-broker skips loudly without a verified HTTPS origin"
@@ -103,6 +133,7 @@ run_valid "api-platform" "api-platform" "api-platform"
 run_valid "ui-auth" "ui-auth" "ui-auth"
 run_valid "adapter-proxy" "adapter-proxy" "adapter-proxy"
 run_valid "credential-broker" "credential-broker" "credential-broker"
+run_valid "central-gateway" "central-gateway" "central-gateway"
 run_valid "adapter-certificates" "adapter-certificates" "adapter-certificates,oauth"
 run_valid "cli-platform" "cli-platform" "cli-platform"
 run_invalid "removed-mtls" "mtls" "unsupported E2E scenario: mtls"
@@ -260,6 +291,11 @@ selector_expect "broker-api-root" "smoke-auth,credential-broker,api-platform" "s
 selector_expect "broker-store" "smoke-auth,credential-broker,api-platform,cli-platform,multitenancy" "services/platform-api/internal/platformstore/credentials.go"
 selector_expect "broker-gateway" "smoke-auth,credential-broker,governance,trust,oauth,adapter-certificates" "services/mcp-gateway/credential_broker.go"
 selector_expect "broker-scenario" "smoke-auth,credential-broker" "test/e2e/scenarios/credential-broker.sh"
+selector_expect "central-gateway-service" "smoke-auth,central-gateway,governance,trust,oauth,adapter-certificates" "services/mcp-central-gateway/gateway.go"
+selector_expect "central-gateway-operator" "smoke-auth,central-gateway,governance,trust,oauth,adapter-certificates" "internal/operator/central_route.go" "internal/operator/central_routes_test.go"
+selector_expect "central-gateway-manifest" "smoke-auth,central-gateway,governance,trust,oauth,adapter-certificates" "k8s/25-mcp-central-gateway.yaml"
+selector_expect "central-gateway-scenario" "smoke-auth,central-gateway" "test/e2e/scenarios/central-gateway.sh" "test/e2e/central_gateway_assertions.py"
+selector_expect "central-gateway-offline-test" "smoke-auth" "test/e2e/central_gateway_assertions_test.py"
 selector_expect "staging-e2e-only" "smoke-auth" "test/e2e/staging-vm.sh" "test/e2e/lib/staging.sh" ".github/workflows/staging-e2e.yaml" ".github/workflows/release-staging.yaml"
 
 python3 - "${PROJECT_ROOT}/.github/workflows/staging-e2e.yaml" "${PROJECT_ROOT}/test/e2e/qa-e2e.sh" "${PROJECT_ROOT}/docs/contributor/staging-e2e.md" "${PROJECT_ROOT}/.github/workflows/ci.yaml" <<'PY'

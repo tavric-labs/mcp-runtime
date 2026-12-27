@@ -12,7 +12,7 @@ set -euo pipefail
 # Supported values: all, smoke-auth, governance, trust, oauth, observability,
 # multitenancy, api-platform, ui-auth, adapter-proxy, adapter-certificates,
 # cli-platform, platform-update, credential-broker (needs E2E_CREDENTIAL_BROKER_URL;
-# skips loudly without it).
+# skips loudly without it), central-gateway.
 # observability requires the full traffic suite: smoke-auth, governance, trust, oauth.
 #
 # Set E2E_DEEP_REQUEST_FLOWS=1 for pre-release runs that should exercise
@@ -421,11 +421,11 @@ validate_scenarios() {
   local scenario
   for scenario in "${E2E_SCENARIO_LIST[@]}"; do
     case "${scenario}" in
-      all|smoke-auth|governance|trust|oauth|observability|multitenancy|api-platform|ui-auth|adapter-proxy|adapter-certificates|cli-platform|platform-update|credential-broker)
+      all|smoke-auth|governance|trust|oauth|observability|multitenancy|api-platform|ui-auth|adapter-proxy|adapter-certificates|cli-platform|platform-update|credential-broker|central-gateway)
          ;;
       *)
          echo "unsupported E2E scenario: ${scenario}" >&2
-         echo "supported values: all, smoke-auth, governance, trust, oauth, observability, multitenancy, api-platform, ui-auth, adapter-proxy, adapter-certificates, cli-platform, platform-update, credential-broker" >&2
+         echo "supported values: all, smoke-auth, governance, trust, oauth, observability, multitenancy, api-platform, ui-auth, adapter-proxy, adapter-certificates, cli-platform, platform-update, credential-broker, central-gateway" >&2
         exit 1
         ;;
     esac
@@ -3233,6 +3233,7 @@ prune_kind_platform_images() {
   for repository in \
     mcp-runtime-operator \
     mcp-gateway \
+    mcp-central-gateway \
     mcp-ingest \
     mcp-platform-api \
     mcp-runtime-api \
@@ -3248,6 +3249,7 @@ restart_kind_platform_deployments() {
   kubectl rollout restart deployment/mcp-runtime-operator-controller-manager -n mcp-runtime
   kubectl rollout restart \
     deployment/mcp-platform-gateway \
+    deployment/mcp-central-gateway \
     deployment/mcp-platform-api \
     deployment/mcp-runtime-api \
     deployment/mcp-ui \
@@ -3443,7 +3445,7 @@ build_and_publish_image() {
     --image "${image}" --dockerfile "${dockerfile}" \
     --context "${context_dir}" --root "${PLATFORM_ROOT}" || return "$?"
   case "${image##*/}" in
-    mcp-runtime-operator:*|mcp-runtime-registry:*|mcp-gateway:*|mcp-ingest:*|mcp-processor:*|mcp-platform-api:*|mcp-runtime-api:*|mcp-analytics-api:*|mcp-ui:*|mcp-runtime-doctor-smoke:*)
+    mcp-runtime-operator:*|mcp-runtime-registry:*|mcp-gateway:*|mcp-central-gateway:*|mcp-ingest:*|mcp-processor:*|mcp-platform-api:*|mcp-runtime-api:*|mcp-analytics-api:*|mcp-ui:*|mcp-runtime-doctor-smoke:*)
       expected_arch="$(kubectl get nodes -o jsonpath='{.items[0].status.nodeInfo.architecture}')" || return "$?"
       if [[ "${image##*/}" == mcp-runtime-registry:* ]]; then
         architecture_args=(--binary-path /bin/registry)
@@ -3466,6 +3468,9 @@ image_build_label() {
       ;;
     docker.io/library/mcp-gateway:*)
       echo "build platform MCP gateway image (${image})"
+      ;;
+    docker.io/library/mcp-central-gateway:*)
+      echo "build central MCP gateway image (${image})"
       ;;
     docker.io/library/mcp-ingest:*)
       echo "build platform ingest image (${image})"
@@ -3568,6 +3573,7 @@ wait_core_platform_rollouts() {
   run_logged_stage "verify runtime-api rollout" rollout_status_with_logs mcp-platform deploy mcp-runtime-api 180s
   run_logged_stage "verify analytics-api rollout" rollout_status_with_logs mcp-observability deploy mcp-analytics-api 180s
   run_logged_stage "verify platform gateway rollout" rollout_status_with_logs mcp-platform deploy mcp-platform-gateway 180s
+  run_logged_stage "verify central gateway rollout" rollout_status_with_logs mcp-platform deploy mcp-central-gateway 180s
   run_logged_stage "verify ui rollout" rollout_status_with_logs mcp-platform deploy mcp-ui 180s
   run_logged_stage "verify postgres rollout" rollout_status_with_logs mcp-platform statefulset mcp-postgres 180s
   run_logged_stage "verify ingest rollout" rollout_status_with_logs mcp-observability deploy mcp-ingest 180s
@@ -3657,6 +3663,7 @@ platform_cache_ready() {
   kubectl rollout status deploy/mcp-runtime-api -n mcp-platform --timeout=5s >/dev/null 2>&1 || return 1
   kubectl rollout status deploy/mcp-analytics-api -n mcp-observability --timeout=5s >/dev/null 2>&1 || return 1
   kubectl rollout status deploy/mcp-platform-gateway -n mcp-platform --timeout=5s >/dev/null 2>&1 || return 1
+  kubectl rollout status deploy/mcp-central-gateway -n mcp-platform --timeout=5s >/dev/null 2>&1 || return 1
   kubectl rollout status deploy/mcp-ui -n mcp-platform --timeout=5s >/dev/null 2>&1 || return 1
   kubectl rollout status statefulset/mcp-postgres -n mcp-platform --timeout=5s >/dev/null 2>&1 || return 1
   kubectl rollout status deploy/mcp-ingest -n mcp-observability --timeout=5s >/dev/null 2>&1 || return 1
@@ -3854,6 +3861,7 @@ build_and_publish_images_parallel \
   "docker.io/library/mcp-runtime-operator:latest" "Dockerfile.operator" "." \
   "${TEST_MODE_REGISTRY_IMAGE}" "test/e2e/registry.Dockerfile" "." \
   "docker.io/library/mcp-gateway:latest" "${PLATFORM_ROOT}/services/mcp-gateway/Dockerfile" "${PLATFORM_ROOT}" \
+  "docker.io/library/mcp-central-gateway:latest" "${PLATFORM_ROOT}/services/mcp-central-gateway/Dockerfile" "${PLATFORM_ROOT}" \
   "docker.io/library/mcp-ingest:latest" "${PLATFORM_ROOT}/services/ingest/Dockerfile" "${PLATFORM_ROOT}" \
   "docker.io/library/mcp-platform-api:latest" "${PLATFORM_ROOT}/services/platform-api/Dockerfile" "${PLATFORM_ROOT}" \
   "docker.io/library/mcp-runtime-api:latest" "${PLATFORM_ROOT}/services/runtime-api/Dockerfile" "${PLATFORM_ROOT}" \
@@ -6800,6 +6808,13 @@ fi
 if scenario_selected "smoke-auth"; then
   source "${PROJECT_ROOT}/test/e2e/scenarios/port-transition.sh"
   run_e2e_port_transition_scenario
+fi
+
+# After every scenario that calls the primary and OAuth servers: this one
+# reuses both, scales the second to zero and flips the operator's routing mode.
+if scenario_selected "central-gateway"; then
+  source "${PROJECT_ROOT}/test/e2e/scenarios/central-gateway.sh"
+  run_e2e_central_gateway_scenario
 fi
 
 if scenario_selected "platform-update"; then
