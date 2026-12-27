@@ -59,3 +59,26 @@ func TestIdempotencyStoreRefusesOversizedReply(t *testing.T) {
 		t.Fatalf("oversized stored reply status = %v, want not replayable", s)
 	}
 }
+
+// Completed entries of one session are never evicted to make room for
+// another session's, even when the other session's entry is older.
+func TestIdempotencyStoreScopeEntryCapEvictsOnlyOwnSession(t *testing.T) {
+	st := newIdempotencyStore(idempotencyLimits{TTL: time.Minute, MaxEntries: 16, MaxInflight: 16, MaxReply: 16, MaxScopeEntries: 1}, func() time.Time { return time.Unix(1000, 0) })
+	a := idemScope{Principal: "p", Session: "p/a"}
+	b := idemScope{Principal: "p", Session: "p/b"}
+	eb, _ := st.begin(b, "kb", "h")
+	st.complete(eb, idempotentReply{Status: 200})
+	ea, _ := st.begin(a, "ka", "h")
+	st.complete(ea, idempotentReply{Status: 200})
+	ea2, s := st.begin(a, "ka2", "h")
+	if s != idemStarted {
+		t.Fatal(s)
+	}
+	st.release(ea2)
+	if _, s := st.begin(b, "kb", "h"); s != idemReplay {
+		t.Fatalf("session b lost its entry to session a's pressure: %v", s)
+	}
+	if _, s := st.begin(a, "ka", "h"); s != idemStarted {
+		t.Fatalf("session a's oldest entry should have been evicted: %v", s)
+	}
+}

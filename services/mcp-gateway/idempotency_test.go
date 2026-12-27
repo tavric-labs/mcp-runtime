@@ -383,3 +383,24 @@ func TestIdempotencyRevokedOrExpiredSessionDeniedBeforeReplay(t *testing.T) {
 		})
 	}
 }
+
+// Two Idempotency-Key values are ambiguous; they must be refused, not merged
+// or resolved to the first value.
+func TestIdempotencyRejectsRepeatedKeyHeader(t *testing.T) {
+	h := newIdemHarness(t, okJSON)
+	token := h.issuer.sign(t, jwt.MapClaims{
+		"iss": h.issuer.url, "aud": "http://proxy.example.com/mcp", "sub": "human-1", "azp": "client-1",
+		"sid": "session-1", "exp": time.Now().Add(time.Hour).Unix(), "nbf": time.Now().Add(-time.Minute).Unix(),
+	})
+	req := httptest.NewRequest(http.MethodPost, "http://proxy.example.com/mcp", strings.NewReader(toolBody))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Add("Idempotency-Key", idemRawKey)
+	req.Header.Add("Idempotency-Key", "another-key")
+	rec := httptest.NewRecorder()
+	h.s.handleGateway(rec, req)
+	wantStatus(t, rec, 400, "idempotency_key_invalid")
+	if h.hits.Load() != 0 {
+		t.Fatal("ambiguous idempotency request reached upstream")
+	}
+}
