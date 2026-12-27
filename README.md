@@ -4,14 +4,13 @@
   <img src="website/static/brand/mcp-runtime-banner.png" alt="MCP Runtime: deploy, govern, and broker MCP servers using a Kubernetes-native control plane" />
 </p>
 
-[![Unit + Integration Tests](https://img.shields.io/github/check-runs/mcp-runtime/mcp-runtime/main?nameFilter=Unit%20%2B%20Integration%20Tests&label=Unit%20%2B%20Integration%20Tests)](https://github.com/tavric-labs/mcp-runtime/actions/workflows/ci.yaml?query=branch%3Amain+job%3AUnit%20%2B%20Integration%20Tests)
-[![Live platform version](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmcp-runtime%2Fmcp-runtime%2Fmain%2F.github%2Fstatus%2Flive-platform.json)](https://github.com/tavric-labs/mcp-runtime/deployments/production)
-[![QA E2E](https://img.shields.io/github/actions/workflow/status/mcp-runtime/mcp-runtime/ci.yaml?event=pull_request&label=QA%20E2E&job=QA%20E2E)](https://github.com/tavric-labs/mcp-runtime/actions/workflows/ci.yaml?query=event%3Apull_request+job%3AQA%20E2E)
-[![Staging E2E](https://img.shields.io/github/actions/workflow/status/mcp-runtime/mcp-runtime/staging-e2e.yaml?branch=main&label=Staging%20E2E)](https://github.com/tavric-labs/mcp-runtime/actions/workflows/staging-e2e.yaml)
-[![Gosec Scan](https://img.shields.io/github/actions/workflow/status/mcp-runtime/mcp-runtime/security-gosec.yaml?branch=main&label=Gosec%20Scan)](https://github.com/tavric-labs/mcp-runtime/actions/workflows/security-gosec.yaml)
-[![Gitleaks Scan](https://img.shields.io/github/actions/workflow/status/mcp-runtime/mcp-runtime/security-gitleaks.yaml?branch=main&label=Gitleaks%20Scan)](https://github.com/tavric-labs/mcp-runtime/actions/workflows/security-gitleaks.yaml)
-[![Trivy FS Scan](https://img.shields.io/github/actions/workflow/status/mcp-runtime/mcp-runtime/security-trivy.yaml?branch=main&label=Trivy%20FS%20Scan&job=Trivy%20FS%20Scan)](https://github.com/tavric-labs/mcp-runtime/actions/workflows/security-trivy.yaml?query=branch%3Amain+job%3ATrivy%20FS%20Scan)
-[![Trivy Image Scan](https://img.shields.io/github/actions/workflow/status/mcp-runtime/mcp-runtime/security-trivy.yaml?branch=main&label=Trivy%20Image%20Scan&job=Trivy%20operator%20Image)](https://github.com/tavric-labs/mcp-runtime/actions/workflows/security-trivy.yaml?query=branch%3Amain+event%3Apush)
+[![CI](https://github.com/tavric-labs/mcp-runtime/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/tavric-labs/mcp-runtime/actions/workflows/ci.yaml?query=branch%3Amain)
+[![Live platform version](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Ftavric-labs%2Fmcp-runtime%2Fmain%2F.github%2Fstatus%2Flive-platform.json)](https://github.com/tavric-labs/mcp-runtime/deployments/production)
+[![Pre-release Regression](https://github.com/tavric-labs/mcp-runtime/actions/workflows/pre-release-regression.yaml/badge.svg?branch=main)](https://github.com/tavric-labs/mcp-runtime/actions/workflows/pre-release-regression.yaml?query=branch%3Amain)
+[![Release Staging](https://github.com/tavric-labs/mcp-runtime/actions/workflows/release-staging.yaml/badge.svg?branch=main)](https://github.com/tavric-labs/mcp-runtime/actions/workflows/release-staging.yaml?query=branch%3Amain)
+[![Security - Gosec](https://github.com/tavric-labs/mcp-runtime/actions/workflows/security-gosec.yaml/badge.svg?branch=main)](https://github.com/tavric-labs/mcp-runtime/actions/workflows/security-gosec.yaml?query=branch%3Amain)
+[![Security - Gitleaks](https://github.com/tavric-labs/mcp-runtime/actions/workflows/security-gitleaks.yaml/badge.svg?branch=main)](https://github.com/tavric-labs/mcp-runtime/actions/workflows/security-gitleaks.yaml?query=branch%3Amain)
+[![Security - Trivy](https://github.com/tavric-labs/mcp-runtime/actions/workflows/security-trivy.yaml/badge.svg?branch=main)](https://github.com/tavric-labs/mcp-runtime/actions/workflows/security-trivy.yaml?query=branch%3Amain)
 [![Coverage](https://codecov.io/gh/mcp-runtime/mcp-runtime/branch/main/graph/badge.svg)](https://codecov.io/gh/mcp-runtime/mcp-runtime/branch/main)
 
 MCP Runtime is an open-source Kubernetes control plane for [Model Context Protocol](https://modelcontextprotocol.io/) servers. It runs your MCP servers in your own cluster, decides on every call which agent may use which tool, and records each decision.
