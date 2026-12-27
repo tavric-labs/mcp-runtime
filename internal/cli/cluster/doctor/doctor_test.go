@@ -3116,3 +3116,70 @@ func TestCheckPlatformTelemetryPipelineVerdicts(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckMCPAuthSecretsVerdicts(t *testing.T) {
+	deployment := kubectlReply{match: "get deployment mcp-auth-server -n mcp-platform -o jsonpath={.metadata.name}", out: "mcp-auth-server"}
+	signingName := func(name string) kubectlReply { return kubectlReply{match: "signing-key", out: name} }
+	ingressTLS := func(name string) kubectlReply { return kubectlReply{match: "get ingress", out: name} }
+	secretKey := func(name, keyPath, value string) kubectlReply {
+		return kubectlReply{match: "get secret " + name + " -n mcp-platform -o jsonpath={.data." + keyPath + "}", out: value}
+	}
+	allKeys := func(signing, tls string) []kubectlReply {
+		return []kubectlReply{
+			secretKey(signing, `private-key\.pem`, b64("pem")),
+			secretKey(tls, `tls\.crt`, b64("crt")),
+			secretKey(tls, `tls\.key`, b64("key")),
+		}
+	}
+	join := func(groups ...[]kubectlReply) []kubectlReply {
+		var out []kubectlReply
+		for _, g := range groups {
+			out = append(out, g...)
+		}
+		return out
+	}
+	cases := []struct {
+		name      string
+		replies   []kubectlReply
+		wantOK    bool
+		detailHas string
+		remedyHas string
+	}{
+		{"mcp-auth not installed", []kubectlReply{{match: "get deployment", err: errors.New("NotFound")}}, true, "not installed; skipping", ""},
+		{"test mode has no secrets to check", []kubectlReply{signingName(""), ingressTLS(""), deployment}, true, "test-mode mcp-auth uses ephemeral signing", ""},
+		{"custom secrets with all keys", join([]kubectlReply{signingName("my-signing"), ingressTLS("my-tls"), deployment}, allKeys("my-signing", "my-tls")), true, "signing key and TLS Secret contain the required keys", ""},
+		{"signing key without ingress falls back to default TLS secret", join([]kubectlReply{signingName("my-signing"), ingressTLS(""), deployment}, allKeys("my-signing", "mcp-auth-server-tls")), true, "contain the required keys", ""},
+		{"default TLS secret is verified when ingress does not name one", []kubectlReply{signingName("my-signing"), ingressTLS(""), deployment, secretKey("my-signing", `private-key\.pem`, b64("pem")), {match: "get secret mcp-auth-server-tls", err: errors.New("NotFound")}}, false, "Secret mcp-auth-server-tls is missing non-empty key tls.crt", "managed mcp-auth TLS Certificate"},
+		{"empty signing key value", []kubectlReply{signingName("my-signing"), ingressTLS("my-tls"), deployment, secretKey("my-signing", `private-key\.pem`, "")}, false, "Secret my-signing is missing non-empty key private-key.pem", "signing-key Secret"},
+		{"TLS key missing", []kubectlReply{signingName("my-signing"), ingressTLS("my-tls"), deployment, secretKey("my-signing", `private-key\.pem`, b64("pem")), secretKey("my-tls", `tls\.crt`, b64("crt")), {match: "get secret my-tls", err: errors.New("NotFound")}}, false, "Secret my-tls is missing non-empty key tls.key", "managed mcp-auth TLS Certificate"},
+		{"ingress TLS only checks the TLS keys", []kubectlReply{signingName(""), ingressTLS("my-tls"), deployment, secretKey("my-tls", `tls\.crt`, b64("crt")), secretKey("my-tls", `tls\.key`, b64("key"))}, true, "contain the required keys", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertVerdict(t, checkMCPAuthSecrets(scriptedKubectl(tc.replies...)), "mcp-auth secrets", tc.wantOK, tc.detailHas, tc.remedyHas)
+		})
+	}
+}
+
+func TestCheckDoctorTLSClusterIssuerVerdicts(t *testing.T) {
+	cases := []struct {
+		name      string
+		issuer    string
+		reply     kubectlReply
+		wantOK    bool
+		detailHas string
+		remedyHas string
+	}{
+		{"unset skips lookup", "", kubectlReply{match: "get clusterissuer"}, true, "MCP_TLS_CLUSTER_ISSUER not set", ""},
+		{"issuer exists", "letsencrypt", kubectlReply{match: "get clusterissuer letsencrypt", out: "letsencrypt\n"}, true, "ClusterIssuer letsencrypt found", ""},
+		{"lookup error", "letsencrypt", kubectlReply{match: "get clusterissuer", err: errors.New(`clusterissuers "letsencrypt" not found`)}, false, `clusterissuers "letsencrypt" not found`, "fix MCP_TLS_CLUSTER_ISSUER"},
+		{"empty answer", "letsencrypt", kubectlReply{match: "get clusterissuer", out: ""}, false, `ClusterIssuer "letsencrypt" not found`, "install the ClusterIssuer first"},
+		{"different name answered", "letsencrypt", kubectlReply{match: "get clusterissuer", out: "other"}, false, `ClusterIssuer "letsencrypt" not found`, "install the ClusterIssuer first"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(doctorEnvTLSClusterIssuer, tc.issuer)
+			assertVerdict(t, checkDoctorTLSClusterIssuer(scriptedKubectl(tc.reply)), "TLS ClusterIssuer", tc.wantOK, tc.detailHas, tc.remedyHas)
+		})
+	}
+}
