@@ -3061,3 +3061,58 @@ func TestCheckPlatformPostgresCredentialDriftVerdicts(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckPendingPodsByNamespaceVerdicts(t *testing.T) {
+	cases := []struct {
+		name      string
+		reply     kubectlReply
+		wantOK    bool
+		detailHas []string
+		remedyHas string
+	}{
+		{"kubectl error", kubectlReply{match: "get pods", err: errors.New("forbidden")}, false, []string{"kubectl error: forbidden"}, "RBAC for listing pods"},
+		{"no pending pods", kubectlReply{match: "get pods", out: "\n  \n"}, true, []string{"no Pending pods across namespaces"}, ""},
+		{"single namespace", kubectlReply{match: "get pods", out: "team-a api-1\nteam-a api-2\n"}, false, []string{"2 pending pods detected (team-a=2)"}, "status.phase=Pending"},
+		{"counts per namespace", kubectlReply{match: "get pods", out: "team-a api-1\nteam-b web-1\nteam-a api-2\n"}, false, []string{"3 pending pods detected", "team-a=2", "team-b=1"}, "status.phase=Pending"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := checkPendingPodsByNamespace(scriptedKubectl(tc.reply))
+			assertVerdict(t, got, "pending pods", tc.wantOK, tc.detailHas[0], tc.remedyHas)
+			for _, want := range tc.detailHas[1:] {
+				if !strings.Contains(got.Detail, want) {
+					t.Errorf("Detail = %q, want it to contain %q", got.Detail, want)
+				}
+			}
+		})
+	}
+}
+
+func TestCheckPlatformTelemetryPipelineVerdicts(t *testing.T) {
+	ns := kubectlReply{match: "get namespace", out: "mcp-observability"}
+	deploy := func(pair string) kubectlReply { return kubectlReply{match: "get deploy", out: pair} }
+	svc := kubectlReply{match: "get service otel-collector", out: "otel-collector"}
+	eps := kubectlReply{match: "get endpoints", out: "10.0.0.7"}
+	cfg := kubectlReply{match: "get configmap otel-collector-config", out: "receivers: {}"}
+	cases := []struct {
+		name      string
+		replies   []kubectlReply
+		wantOK    bool
+		detailHas string
+		remedyHas string
+	}{
+		{"namespace absent skips", []kubectlReply{{match: "get namespace", err: errors.New("NotFound")}}, true, "skipping telemetry check", ""},
+		{"collector deployment missing", []kubectlReply{ns, {match: "get deploy", err: errors.New("NotFound")}}, false, "NotFound", "otel-collector deployment and its ConfigMap"},
+		{"collector not ready", []kubectlReply{ns, deploy("0/1")}, false, "otel-collector 0/1 replicas ready", "logs deploy/otel-collector"},
+		{"service missing", []kubectlReply{ns, deploy("1/1"), {match: "get service", err: errors.New("NotFound")}}, false, "otel-collector Service is unavailable", "restore Service/otel-collector"},
+		{"no endpoints", []kubectlReply{ns, deploy("1/1"), svc, {match: "get endpoints", out: " "}}, false, "has no ready endpoints", "Service selector"},
+		{"endpoints lookup error", []kubectlReply{ns, deploy("1/1"), svc, {match: "get endpoints", err: errors.New("forbidden")}}, false, "has no ready endpoints", "Service selector"},
+		{"configmap missing", []kubectlReply{ns, deploy("1/1"), svc, eps, {match: "get configmap", err: errors.New("NotFound")}}, false, "otel-collector ConfigMap is unavailable", "restore ConfigMap/otel-collector-config"},
+		{"healthy pipeline", []kubectlReply{ns, deploy("2/2"), svc, eps, cfg}, true, "otel-collector 2/2 ready with a Service endpoint", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertVerdict(t, checkPlatformTelemetryPipeline(scriptedKubectl(tc.replies...)), "platform telemetry pipeline", tc.wantOK, tc.detailHas, tc.remedyHas)
+		})
+	}
+}
