@@ -185,7 +185,7 @@ one system:
 
 #### What MCP Runtime has that the closest projects do not
 
-Three things set MCP Runtime apart from the projects nearest to it:
+Four things set MCP Runtime apart from the projects nearest to it:
 
 - **Access that ends on its own.** A grant or session carries an expiry on the
   authorization itself, and can be revoked at any moment. A session never
@@ -194,6 +194,12 @@ Three things set MCP Runtime apart from the projects nearest to it:
   side effect (read, write or destructive) and the trust it needs. A caller's
   trust ceiling decides which of those it may run, in addition to per-tool
   allow and deny rules.
+- **Policy as fine as you need it.** One grant can be as broad as a whole
+  server or as narrow as a single tool, resource, prompt or skill for one
+  agent, with its own trust requirement, and can run in monitor mode before
+  it enforces. Rules on a tool's parameters are the next step: the policy
+  model is built to go down to what a call may pass, which is where agent
+  access control is heading.
 - **Sharing that leaves the owner in charge.** The team that owns a server
   grants another team access to named tools, with a required expiry. No
   administrator has to hand the server over.
