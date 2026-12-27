@@ -181,6 +181,8 @@ Another project may fit better if your main need is broad SaaS integrations, mod
 
 MCP Runtime is built solo, in the open. If you run or are evaluating an internal MCP platform, open a [GitHub issue](https://github.com/tavric-labs/mcp-runtime/issues) with your use case, cluster shape or integration feedback: it shapes what gets built next.
 
+Evaluating it for your company? Email [admin@tavric-labs.net](mailto:admin@tavric-labs.net) with what you need.
+
 ## Development
 
 ```bash
