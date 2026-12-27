@@ -4,14 +4,12 @@ import (
 	"context"
 	"database/sql"
 
-	"mcp-platform-api/internal/platformstore"
 	"mcp-platform-api/internal/workloadintent"
 	"mcp-runtime/pkg/apikit"
-	"mcp-runtime/pkg/passport"
 )
 
 type stubWorkloadIntentStore struct {
-	stubPlatformStore
+	fakeStore
 	disabled       bool
 	server         apikit.ServerIntent
 	deployment     apikit.DeploymentIntent
@@ -21,67 +19,6 @@ type stubWorkloadIntentStore struct {
 	observationErr error
 	beginPubErr    error
 	leaseEpoch     int64
-}
-
-type stubPlatformStore struct{}
-
-func (stubPlatformStore) PrincipalForUserID(context.Context, string) (passport.Principal, error) {
-	return passport.Principal{}, nil
-}
-func (stubPlatformStore) AuthenticateUserAPIKey(context.Context, string) (passport.Principal, bool, error) {
-	return passport.Principal{}, false, nil
-}
-func (stubPlatformStore) ResolveUserIDs(context.Context, []string) (map[string]string, error) {
-	return nil, nil
-}
-func (stubPlatformStore) ResolveTeamIDs(context.Context, []string) (map[string]string, error) {
-	return nil, nil
-}
-func (stubPlatformStore) WriteAudit(context.Context, platformstore.AuditEvent) {}
-func (stubPlatformStore) CreateTeam(context.Context, string, string, string) (platformstore.Team, error) {
-	return platformstore.Team{}, nil
-}
-func (stubPlatformStore) ListTeams(context.Context) ([]platformstore.Team, error) { return nil, nil }
-func (stubPlatformStore) GetTeamBySlug(context.Context, string) (platformstore.Team, bool, error) {
-	return platformstore.Team{}, false, nil
-}
-func (stubPlatformStore) CreateAgent(context.Context, string, string, string) (platformstore.Agent, error) {
-	return platformstore.Agent{}, nil
-}
-func (stubPlatformStore) ListAgents(context.Context, platformstore.AgentListFilter) (platformstore.AgentPage, error) {
-	return platformstore.AgentPage{}, nil
-}
-func (stubPlatformStore) GetAgent(context.Context, string) (platformstore.Agent, bool, error) {
-	return platformstore.Agent{}, false, nil
-}
-func (stubPlatformStore) RenameAgent(context.Context, string, string) (platformstore.Agent, error) {
-	return platformstore.Agent{}, nil
-}
-func (stubPlatformStore) SetAgentStatus(context.Context, string, string, string) (platformstore.Agent, error) {
-	return platformstore.Agent{}, nil
-}
-func (stubPlatformStore) DeleteTeamBySlug(context.Context, string) error { return nil }
-func (stubPlatformStore) ListNamespaces(context.Context) ([]map[string]any, error) {
-	return nil, nil
-}
-func (stubPlatformStore) GetNamespace(context.Context, string) (map[string]any, bool, error) {
-	return nil, false, nil
-}
-func (stubPlatformStore) ListTeamMemberships(context.Context, string) ([]platformstore.TeamMembership, error) {
-	return nil, nil
-}
-func (stubPlatformStore) UpsertTeamMembership(context.Context, string, string, string) (platformstore.TeamMembership, error) {
-	return platformstore.TeamMembership{}, nil
-}
-func (stubPlatformStore) DeleteTeamMembership(context.Context, string, string) error { return nil }
-func (stubPlatformStore) CreateTeamUser(context.Context, string, string, string, string) (platformstore.User, platformstore.TeamMembership, error) {
-	return platformstore.User{}, platformstore.TeamMembership{}, nil
-}
-func (stubPlatformStore) CreatePasswordUser(context.Context, string, string, string) (platformstore.User, error) {
-	return platformstore.User{}, nil
-}
-func (stubPlatformStore) OperationsSnapshot(context.Context, platformstore.OperationsFilter) (platformstore.OperationsSnapshot, error) {
-	return platformstore.OperationsSnapshot{}, nil
 }
 
 func (s *stubWorkloadIntentStore) ClaimWorkloadObserverLease(_ context.Context, clusterKey, observerID string) (apikit.WorkloadObserverLeaseResponse, error) {
