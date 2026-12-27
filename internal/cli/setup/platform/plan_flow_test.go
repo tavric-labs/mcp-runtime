@@ -20,90 +20,121 @@ import (
 	setupplan "mcp-runtime/internal/cli/setup/plan"
 )
 
-func TestBuildSetupPlan_DefaultHTTP(t *testing.T) {
-	plan := setupplan.Build(setupplan.Input{
-		Kubeconfig:             "/tmp/kubeconfig",
-		Context:                "my-context",
-		RegistryType:           "docker",
-		RegistryStorageSize:    "20Gi",
-		StorageMode:            "dynamic",
-		IngressMode:            "traefik",
-		IngressManifest:        "config/ingress/overlays/http",
-		IngressManifestChanged: false,
-		ForceIngressInstall:    false,
-		TLSEnabled:             false,
-	})
-
-	if plan.Ingress.Manifest != "config/ingress/overlays/http" {
-		t.Fatalf("expected http ingress manifest, got %q", plan.Ingress.Manifest)
+func TestBuildSetupPlan(t *testing.T) {
+	tests := []struct {
+		name string
+		in   setupplan.Input
+		want func(t *testing.T, plan setupplan.Plan)
+	}{
+		{
+			name: "default HTTP keeps kubeconfig, context and the plain registry manifest",
+			in: setupplan.Input{
+				Kubeconfig: "/tmp/kubeconfig", Context: "my-context", RegistryType: "docker",
+				RegistryStorageSize: "20Gi", StorageMode: "dynamic", IngressMode: "traefik",
+				IngressManifest: "config/ingress/overlays/http",
+			},
+			want: func(t *testing.T, plan setupplan.Plan) {
+				expectEqual(t, "ingress manifest", plan.Ingress.Manifest, "config/ingress/overlays/http")
+				expectEqual(t, "kubeconfig", plan.Kubeconfig, "/tmp/kubeconfig")
+				expectEqual(t, "context", plan.Context, "my-context")
+				expectEqual(t, "registry manifest", plan.RegistryManifest, "config/registry")
+				expectEqual(t, "registry mode", plan.RegistryMode, setupplan.RegistryModeAuto)
+			},
+		},
+		{
+			name: "TLS switches to the prod ingress and TLS registry overlays",
+			in: setupplan.Input{
+				RegistryType: "docker", RegistryStorageSize: "20Gi", StorageMode: "dynamic",
+				IngressMode: "traefik", IngressManifest: "config/ingress/overlays/http", TLSEnabled: true,
+			},
+			want: func(t *testing.T, plan setupplan.Plan) {
+				expectEqual(t, "ingress manifest", plan.Ingress.Manifest, "config/ingress/overlays/prod")
+				expectEqual(t, "registry manifest", plan.RegistryManifest, "config/registry/overlays/tls")
+			},
+		},
+		{
+			name: "bundled HTTPS registry uses the internal TLS overlay",
+			in:   setupplan.Input{RegistryMode: setupplan.RegistryModeBundledHTTPS, TLSEnabled: true},
+			want: func(t *testing.T, plan setupplan.Plan) {
+				expectEqual(t, "registry mode", plan.RegistryMode, setupplan.RegistryModeBundledHTTPS)
+				expectEqual(t, "registry manifest", plan.RegistryManifest, "config/registry/overlays/internal-tls")
+			},
+		},
+		{
+			name: "hostpath bundled HTTPS registry uses the hostpath internal TLS overlay",
+			in: setupplan.Input{
+				RegistryMode: setupplan.RegistryModeBundledHTTPS, StorageMode: setupplan.StorageModeHostpath, TLSEnabled: true,
+			},
+			want: func(t *testing.T, plan setupplan.Plan) {
+				expectEqual(t, "registry manifest", plan.RegistryManifest, "config/registry/overlays/hostpath-internal-tls")
+			},
+		},
+		{
+			name: "TLS cluster issuer is preserved",
+			in:   setupplan.Input{TLSEnabled: true, TLSClusterIssuer: "company-ca"},
+			want: func(t *testing.T, plan setupplan.Plan) {
+				expectEqual(t, "TLS cluster issuer", plan.TLSClusterIssuer, "company-ca")
+			},
+		},
+		{
+			name: "custom ingress manifest wins over the TLS default",
+			in: setupplan.Input{
+				RegistryType: "docker", RegistryStorageSize: "20Gi", StorageMode: "dynamic", IngressMode: "traefik",
+				IngressManifest: "custom/manifest", IngressManifestChanged: true, ForceIngressInstall: true, TLSEnabled: true,
+			},
+			want: func(t *testing.T, plan setupplan.Plan) {
+				expectEqual(t, "ingress manifest", plan.Ingress.Manifest, "custom/manifest")
+				expectEqual(t, "registry manifest", plan.RegistryManifest, "config/registry/overlays/tls")
+			},
+		},
+		{
+			name: "test mode, parallel builds, strict prod and operator args are preserved",
+			in: setupplan.Input{
+				RegistryType: "docker", RegistryStorageSize: "20Gi", StorageMode: "dynamic", IngressMode: "traefik",
+				IngressManifest: "config/ingress/overlays/http", TestMode: true, ParallelBuilds: true, StrictProd: true,
+				OperatorArgs: []string{"--metrics-bind-address=:9090", "--leader-elect=false"},
+			},
+			want: func(t *testing.T, plan setupplan.Plan) {
+				expectEqual(t, "test mode", plan.TestMode, true)
+				expectEqual(t, "parallel builds", plan.ParallelBuilds, true)
+				expectEqual(t, "strict prod", plan.StrictProd, true)
+				if want := []string{"--metrics-bind-address=:9090", "--leader-elect=false"}; !reflect.DeepEqual(plan.OperatorArgs, want) {
+					t.Errorf("operator args = %v, want %v", plan.OperatorArgs, want)
+				}
+			},
+		},
+		{
+			name: "hostpath storage selects the hostpath registry overlay",
+			in: setupplan.Input{
+				RegistryType: "docker", RegistryStorageSize: "20Gi", StorageMode: setupplan.StorageModeHostpath,
+				IngressMode: "traefik", IngressManifest: "config/ingress/overlays/http",
+			},
+			want: func(t *testing.T, plan setupplan.Plan) {
+				expectEqual(t, "registry manifest", plan.RegistryManifest, "config/registry/overlays/hostpath")
+			},
+		},
+		{
+			name: "hostpath storage with TLS selects the hostpath TLS registry overlay",
+			in: setupplan.Input{
+				RegistryType: "docker", RegistryStorageSize: "20Gi", StorageMode: setupplan.StorageModeHostpath,
+				IngressMode: "traefik", IngressManifest: "config/ingress/overlays/http", TLSEnabled: true,
+			},
+			want: func(t *testing.T, plan setupplan.Plan) {
+				expectEqual(t, "registry manifest", plan.RegistryManifest, "config/registry/overlays/hostpath-tls")
+			},
+		},
 	}
-	if plan.Kubeconfig != "/tmp/kubeconfig" {
-		t.Fatalf("expected kubeconfig to be preserved, got %q", plan.Kubeconfig)
-	}
-	if plan.Context != "my-context" {
-		t.Fatalf("expected context to be preserved, got %q", plan.Context)
-	}
-	if plan.RegistryManifest != "config/registry" {
-		t.Fatalf("expected default registry manifest, got %q", plan.RegistryManifest)
-	}
-	if plan.RegistryMode != setupplan.RegistryModeAuto {
-		t.Fatalf("expected default registry mode auto, got %q", plan.RegistryMode)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.want(t, setupplan.Build(tc.in))
+		})
 	}
 }
 
-func TestBuildSetupPlan_DefaultTLS(t *testing.T) {
-	plan := setupplan.Build(setupplan.Input{
-		RegistryType:           "docker",
-		RegistryStorageSize:    "20Gi",
-		StorageMode:            "dynamic",
-		IngressMode:            "traefik",
-		IngressManifest:        "config/ingress/overlays/http",
-		IngressManifestChanged: false,
-		ForceIngressInstall:    false,
-		TLSEnabled:             true,
-	})
-
-	if plan.Ingress.Manifest != "config/ingress/overlays/prod" {
-		t.Fatalf("expected tls ingress manifest, got %q", plan.Ingress.Manifest)
-	}
-	if plan.RegistryManifest != "config/registry/overlays/tls" {
-		t.Fatalf("expected tls registry manifest, got %q", plan.RegistryManifest)
-	}
-}
-
-func TestBuildSetupPlan_BundledHTTPSRegistryManifest(t *testing.T) {
-	plan := setupplan.Build(setupplan.Input{
-		RegistryMode: setupplan.RegistryModeBundledHTTPS,
-		TLSEnabled:   true,
-	})
-
-	if plan.RegistryMode != setupplan.RegistryModeBundledHTTPS {
-		t.Fatalf("expected bundled HTTPS registry mode, got %q", plan.RegistryMode)
-	}
-	if plan.RegistryManifest != "config/registry/overlays/internal-tls" {
-		t.Fatalf("expected internal tls registry manifest, got %q", plan.RegistryManifest)
-	}
-}
-
-func TestBuildSetupPlan_HostpathBundledHTTPSRegistryManifest(t *testing.T) {
-	plan := setupplan.Build(setupplan.Input{
-		RegistryMode: setupplan.RegistryModeBundledHTTPS,
-		StorageMode:  setupplan.StorageModeHostpath,
-		TLSEnabled:   true,
-	})
-
-	if plan.RegistryManifest != "config/registry/overlays/hostpath-internal-tls" {
-		t.Fatalf("expected hostpath internal tls registry manifest, got %q", plan.RegistryManifest)
-	}
-}
-
-func TestBuildSetupPlan_TLSClusterIssuer(t *testing.T) {
-	plan := setupplan.Build(setupplan.Input{
-		TLSEnabled:       true,
-		TLSClusterIssuer: "company-ca",
-	})
-	if plan.TLSClusterIssuer != "company-ca" {
-		t.Fatalf("expected TLSClusterIssuer preserved, got %q", plan.TLSClusterIssuer)
+func expectEqual[T comparable](t *testing.T, what string, got, want T) {
+	t.Helper()
+	if got != want {
+		t.Errorf("%s = %v, want %v", what, got, want)
 	}
 }
 
@@ -124,96 +155,6 @@ func TestBuildSetupPlan_PlatformModeCatalogNamespaces(t *testing.T) {
 	plan := setupplan.Build(setupplan.Input{PlatformMode: setupplan.PlatformModePublic})
 	if plan.PlatformMode != setupplan.PlatformModePublic {
 		t.Fatalf("platform mode = %q, want %q", plan.PlatformMode, setupplan.PlatformModePublic)
-	}
-}
-
-func TestBuildSetupPlan_CustomIngressManifest(t *testing.T) {
-	plan := setupplan.Build(setupplan.Input{
-		RegistryType:           "docker",
-		RegistryStorageSize:    "20Gi",
-		StorageMode:            "dynamic",
-		IngressMode:            "traefik",
-		IngressManifest:        "custom/manifest",
-		IngressManifestChanged: true,
-		ForceIngressInstall:    true,
-		TLSEnabled:             true,
-	})
-
-	if plan.Ingress.Manifest != "custom/manifest" {
-		t.Fatalf("expected custom ingress manifest, got %q", plan.Ingress.Manifest)
-	}
-	if plan.RegistryManifest != "config/registry/overlays/tls" {
-		t.Fatalf("expected tls registry manifest, got %q", plan.RegistryManifest)
-	}
-}
-
-func TestBuildSetupPlan_PreservesTestModeAndOperatorArgs(t *testing.T) {
-	operatorArgs := []string{"--metrics-bind-address=:9090", "--leader-elect=false"}
-	plan := setupplan.Build(setupplan.Input{
-		RegistryType:           "docker",
-		RegistryStorageSize:    "20Gi",
-		StorageMode:            "dynamic",
-		IngressMode:            "traefik",
-		IngressManifest:        "config/ingress/overlays/http",
-		IngressManifestChanged: false,
-		ForceIngressInstall:    false,
-		TLSEnabled:             false,
-		TestMode:               true,
-		ParallelBuilds:         true,
-		StrictProd:             true,
-		OperatorArgs:           operatorArgs,
-	})
-
-	if !plan.TestMode {
-		t.Fatal("expected test mode to be preserved")
-	}
-	if !plan.ParallelBuilds {
-		t.Fatal("expected parallel builds to be preserved")
-	}
-	if !plan.StrictProd {
-		t.Fatal("expected strict prod to be preserved")
-	}
-	if len(plan.OperatorArgs) != len(operatorArgs) {
-		t.Fatalf("expected %d operator args, got %d", len(operatorArgs), len(plan.OperatorArgs))
-	}
-	for i := range operatorArgs {
-		if plan.OperatorArgs[i] != operatorArgs[i] {
-			t.Fatalf("expected operator arg %d to be %q, got %q", i, operatorArgs[i], plan.OperatorArgs[i])
-		}
-	}
-}
-
-func TestBuildSetupPlan_HostpathRegistryManifest(t *testing.T) {
-	plan := setupplan.Build(setupplan.Input{
-		RegistryType:           "docker",
-		RegistryStorageSize:    "20Gi",
-		StorageMode:            setupplan.StorageModeHostpath,
-		IngressMode:            "traefik",
-		IngressManifest:        "config/ingress/overlays/http",
-		IngressManifestChanged: false,
-		ForceIngressInstall:    false,
-		TLSEnabled:             false,
-	})
-
-	if plan.RegistryManifest != "config/registry/overlays/hostpath" {
-		t.Fatalf("expected hostpath registry manifest, got %q", plan.RegistryManifest)
-	}
-}
-
-func TestBuildSetupPlan_HostpathRegistryManifest_TLS(t *testing.T) {
-	plan := setupplan.Build(setupplan.Input{
-		RegistryType:           "docker",
-		RegistryStorageSize:    "20Gi",
-		StorageMode:            setupplan.StorageModeHostpath,
-		IngressMode:            "traefik",
-		IngressManifest:        "config/ingress/overlays/http",
-		IngressManifestChanged: false,
-		ForceIngressInstall:    false,
-		TLSEnabled:             true,
-	})
-
-	if plan.RegistryManifest != "config/registry/overlays/hostpath-tls" {
-		t.Fatalf("expected hostpath tls registry manifest, got %q", plan.RegistryManifest)
 	}
 }
 
