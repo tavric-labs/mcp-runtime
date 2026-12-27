@@ -122,9 +122,10 @@ binaries (`multitenancy`) when the VM cannot download module ZIPs or pull
 `gcr.io/distroless`. A platform cache miss that builds an image inside Docker
 still requires module source access from that container; warm image caches
 remain useful and all image-hash and acceptance checks still apply.
-Pre-release Regression waits for its required Kind matrix to build and publish
-those content-hash images before starting staging, including after a Go
-toolchain change.
+Release Staging waits for the Pre-release Regression run on the same commit to
+pass its static, unit and service checks and for its required Kind matrix to
+build and publish those content-hash images before any cell uses the VM,
+including after a Go toolchain change.
 Pull-request QA E2E does not
 use GHCR: it keeps one local `:latest` image per component on the VM and
 compares the next checkout to that image's content-hash label. Set
@@ -399,13 +400,15 @@ On-VM run directories live in
 
 ## Running it
 
-The **Pre-release Regression** workflow calls **Staging E2E (Disposable VM)**
+The **Release Staging** workflow calls **Staging E2E (Disposable VM)**
 with the multi-tenancy flow enabled and the existing staging TLS snapshot.
-Full Kind matrices run on independent GitHub runners alongside staging.
+It is the release gate's second run; **Pre-release Regression** runs the full
+Kind matrices and every other check on independent GitHub runners as a
+separate run, so a failed job there can be re-run without waiting for staging.
 Merges to `main` do not run it. The job holds the `staging-e2e-disposable-vm`
 lock, so only one Staging run uses the VM at a time. Pull requests do not
 receive the disposable-VM secrets; QA E2E runs on GitHub runners instead.
-Pre-release Regression runs staging in `org` and `public`, each with
+Release Staging runs staging in `org` and `public`, each with
 bundled MCP Auth explicitly `enabled` and `disabled`. It serializes all four
 cells on the VM and names their run directories and artifacts separately.
 `platform-mode` and `mcp-auth-mode` override preserved VM values for that run;

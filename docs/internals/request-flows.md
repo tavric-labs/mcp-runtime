@@ -406,7 +406,7 @@ Primary request paths:
 | Direct ingest event | `POST /events` | ingest, auth, Kafka, processor, ClickHouse | event envelope and API key auth | `observability` |
 | View Grafana/Prometheus | `/grafana/*`, `/prometheus/*` | ingress, UI admin-check, Grafana/Prometheus | cookie/API-key admin forward auth | `ui-auth`, `observability` |
 | Admin audit/operations | `/api/v1/admin/*` | API, Postgres, K8s, audit store | admin role checks, audit payloads | `api-platform` |
-| Pre-release regression | manual workflow | static checks, tests, security scans, Staging E2E on disposable k3s | production setup, TLS, registry, tenant deployment and governed calls | `staging-e2e.yaml` with multi-tenancy enabled |
+| Pre-release regression | two manual workflows (Pre-release Regression, Release Staging) | static checks, tests, security scans, Staging E2E on disposable k3s | production setup, TLS, registry, tenant deployment and governed calls | `staging-e2e.yaml` with multi-tenancy enabled |
 
 ## Coverage Guidance
 
@@ -415,8 +415,9 @@ plane. If a change touches shared contracts, generated manifests, API auth,
 policy evaluation, or namespace scoping, prefer the broader scenario or let CI
 fall back to `all`.
 
-For pre-release, run Pre-release Regression: Staging E2E is its only cluster
-suite. Staging currently uses org platform mode and exercises the production
+For pre-release, run Pre-release Regression and Release Staging (see
+[Release Gate](../contributor/release-gate.md)): Staging E2E is the latter's
+cluster suite. Staging currently uses org platform mode and exercises the production
 install and tenant journey. Use focused PR Kind scenarios for changed request
 paths. Run additional full Kind sweeps with `E2E_SCENARIOS=all` and
 `E2E_DEEP_REQUEST_FLOWS=1` when org/public modes or cache reuse need explicit

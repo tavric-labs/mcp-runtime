@@ -282,7 +282,7 @@ jobs:
     runs-on: ubuntu-24.04
     # Runs on a fresh GitHub runner so PRs can run QA E2E in parallel. Each run
     # gets its own Kind cluster and registry names. Documentation-only PRs skip it.
-    # Staging E2E (the disposable VM) runs from Pre-release Regression instead.
+    # Staging E2E (the disposable VM) runs from Release Staging instead.
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && needs['changed-paths'].outputs.code == 'true')
     # Start after lint and path detection so QA E2E overlaps unit/integration tests.
     needs: [lint, changed-paths]

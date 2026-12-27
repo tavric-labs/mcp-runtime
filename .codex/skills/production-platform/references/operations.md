@@ -306,13 +306,18 @@ Windows, using the reusable release build workflow. Require those jobs as well
 as staging to pass before publishing; Linux staging does not cover Windows
 compilation.
 
+The release gate is two manual runs on the same commit, started together with
+`python3 hack/release/dispatch_gate.py --repository OWNER/REPO --ref main`.
 Pre-release Regression runs full Kind org/public × replica matrices and
-serialized staging org/public × explicit bundled OAuth enabled/disabled cells.
-It also requires protocol/transport, browser, Postgres-backed service, plugin,
-native registry, Cilium and macOS preview checks. Follow
+requires protocol/transport, browser, Postgres-backed service, plugin, native
+registry, Cilium and macOS preview checks. Release Staging runs the serialized
+staging org/public × explicit bundled OAuth enabled/disabled cells on the
+disposable VM after the regression run's Kind images exist. A failed job is
+re-run in its own run (`gh run rerun <run-id> --failed`) without waiting for
+the other. Follow
 [Release Gate](../../../../docs/contributor/release-gate.md) for completion and
-publication; `release.yaml` verifies all required jobs for the exact source
-commit before creating a tag. CI retains path-selected QA E2E on PRs and skips
+publication; `release.yaml` verifies both runs and all required jobs for the
+exact source commit before creating a tag. CI retains path-selected QA E2E on PRs and skips
 that Kind job on main pushes. Neither workflow deploys the live preview.
 
 Workflow `Staging E2E (Disposable VM)` runs `test/e2e/staging-vm.sh` on the
