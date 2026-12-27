@@ -385,6 +385,7 @@ from merged code. Writers are split by trust:
 | Pre-release Regression Full Kind QA | pushes only when `github.ref` is main; a dispatch from a branch pulls but never writes | trusted, unscoped | `E2E_GHCR_PUSH` follows the ref, `E2E_GHCR_PUSH_REF_GUARD=1` |
 | Pull-request QA E2E | PR refs | scratch, keyed by `E2E_IMAGE_CACHE_SCOPE=pr-<number>`; reads the trusted registry through `E2E_IMAGE_CACHE_READ_REGISTRIES` | `E2E_GHCR_PUSH=0` for fork and untrusted events |
 | Staging E2E, release | any | read-only (`packages: read`); never sets a scope or the scratch registry | none |
+| Scoped Observability E2E (pull requests and Pre-release Regression) | any | read-only (`packages: read` and a GHCR login); builds locally on a miss or a failed pull | `E2E_GHCR_PUSH=0`, `E2E_GHCR_PUSH_REF_GUARD=1` |
 
 `E2E_GHCR_PUSH_REF_GUARD=1` makes the cache tool refuse to push unless the
 checkout ref is `refs/heads/main`, so a misconfigured `E2E_GHCR_PUSH` cannot
@@ -417,6 +418,40 @@ and builds to two workers because builds are heavier on runner CPU, memory, and
 Docker. CI also sets `MCP_POLICY_WAIT_TRIES=45` so stuck gateway-policy waits
 fail sooner than the local default of 90, and `MCP_HTTP_TIMEOUT=15` so Traefik
 504/502 retries on the ingress path recover faster than the local 30s default.
+
+#### Image pull fail-fast
+
+`mcp-runtime setup` waits out its whole rollout deadline when a pod sits in
+`ImagePullBackOff`, so one image the Kind node cannot pull used to cost about
+twenty minutes before the run failed anyway. QA E2E therefore runs the
+`setup test mode` stage under `test/e2e/lib/image-pull-watchdog.sh`. It reads
+pod status (and the pods' `Failed` events) and stops setup with exit 1 once the
+same pod, container and image has shown the same unrecoverable registry error
+on consecutive polls:
+
+| Registry error | Examples |
+|----------------|----------|
+| rate limit | `429 Too Many Requests`, `toomanyrequests` |
+| access refused | `401 Unauthorized`, `403 Forbidden`, `pull access denied` |
+| missing image | `manifest unknown`, `not found` |
+
+Network errors, timeouts and 5xx responses are never counted, a pull that
+recovers resets the count, and a failed read of the API server counts as
+nothing. The failure names the pod, the image and the registry message:
+
+```text
+[image-pull][fail] mcp-platform/mcp-postgres-0 (container postgres) cannot pull image postgres:16-alpine: 429 Too Many Requests (registry rate limit)
+```
+
+| Env | Meaning |
+|-----|---------|
+| `E2E_IMAGE_PULL_FAIL_FAST=0` | Disable the guard and wait for setup's own deadline (default `1`) |
+| `E2E_IMAGE_PULL_POLL_SECONDS` | Seconds between polls (default `10`) |
+| `E2E_IMAGE_PULL_FAIL_POLLS` | Consecutive failing polls before stopping (default `9`, about 90 seconds) |
+
+The guard lives in the harness only; `mcp-runtime setup` itself is unchanged.
+A third-party image that trips it belongs in `mirror_upstream_images_parallel`.
+`bash test/e2e/image_pull_watchdog_test.sh` is the offline contract.
 
 QA E2E deploys a single primary MCP server (`policy-mcp-server`) for most PR
 paths. That primary omits `spec.auth` so adapter-certificate and grant/deny
