@@ -116,30 +116,72 @@ func applyConfigMaps(ctx context.Context, cs kubernetes.Interface, plan *Plan, p
 	return results, snapshots, nil
 }
 
-// restoreConfigMaps puts back the keys a failed update changed.
-func restoreConfigMaps(ctx context.Context, cs kubernetes.Interface, snapshots []configSnapshot, progress func(string)) {
+// restoreConfigMaps puts back the keys a failed update changed and reports
+// every ConfigMap it could not restore.
+func restoreConfigMaps(ctx context.Context, cs kubernetes.Interface, snapshots []configSnapshot, progress func(string)) []ConfigMapRollbackError {
+	var failures []ConfigMapRollbackError
 	for i := len(snapshots) - 1; i >= 0; i-- {
 		snap := snapshots[i]
-		api := cs.CoreV1().ConfigMaps(snap.cm.Namespace)
-		if snap.created {
-			progress(fmt.Sprintf("Removing ConfigMap %s created by this update", snap.cm.Key()))
-			_ = api.Delete(ctx, snap.cm.Name, metav1.DeleteOptions{})
+		err := restoreConfigMap(ctx, cs, snap, progress)
+		if err == nil {
 			continue
 		}
-		live, err := api.Get(ctx, snap.cm.Name, metav1.GetOptions{})
-		if err != nil {
-			continue
-		}
-		for key, prev := range snap.previous {
-			if prev == nil {
-				delete(live.Data, key)
-			} else {
-				live.Data[key] = *prev
-			}
-		}
-		progress(fmt.Sprintf("Restoring ConfigMap %s", snap.cm.Key()))
-		_, _ = api.Update(ctx, live, metav1.UpdateOptions{FieldManager: objectFieldManager})
+		failure := configMapRollbackError(snap, err)
+		progress(fmt.Sprintf("Restoring ConfigMap %s failed: %s", failure.Key, failure.Error))
+		failures = append(failures, failure)
 	}
+	return failures
+}
+
+func restoreConfigMap(ctx context.Context, cs kubernetes.Interface, snap configSnapshot, progress func(string)) error {
+	api := cs.CoreV1().ConfigMaps(snap.cm.Namespace)
+	if snap.created {
+		progress(fmt.Sprintf("Removing ConfigMap %s created by this update", snap.cm.Key()))
+		if err := api.Delete(ctx, snap.cm.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("delete: %w", err)
+		}
+		return nil
+	}
+	live, err := api.Get(ctx, snap.cm.Name, metav1.GetOptions{})
+	if err != nil {
+		return fmt.Errorf("read: %w", err)
+	}
+	if live.Data == nil {
+		live.Data = map[string]string{}
+	}
+	for key, prev := range snap.previous {
+		if prev == nil {
+			delete(live.Data, key)
+		} else {
+			live.Data[key] = *prev
+		}
+	}
+	progress(fmt.Sprintf("Restoring ConfigMap %s", snap.cm.Key()))
+	if _, err := api.Update(ctx, live, metav1.UpdateOptions{FieldManager: objectFieldManager}); err != nil {
+		return fmt.Errorf("update: %w", err)
+	}
+	return nil
+}
+
+// configMapRollbackError describes a failed restore and how to finish it by
+// hand. Previous values are not echoed; only the affected keys are named.
+func configMapRollbackError(snap configSnapshot, err error) ConfigMapRollbackError {
+	out := ConfigMapRollbackError{Key: snap.cm.Key(), Status: StatusRollbackFailed, Error: err.Error()}
+	if snap.created {
+		out.Recovery = []string{fmt.Sprintf("kubectl -n %s delete configmap %s", snap.cm.Namespace, snap.cm.Name)}
+		return out
+	}
+	for key, prev := range snap.previous {
+		if prev == nil {
+			out.RemoveKeys = append(out.RemoveKeys, key)
+		} else {
+			out.RestoreKeys = append(out.RestoreKeys, key)
+		}
+	}
+	sort.Strings(out.RemoveKeys)
+	sort.Strings(out.RestoreKeys)
+	out.Recovery = []string{fmt.Sprintf("kubectl -n %s edit configmap %s", snap.cm.Namespace, snap.cm.Name)}
+	return out
 }
 
 func copyData(in map[string]string) map[string]string {

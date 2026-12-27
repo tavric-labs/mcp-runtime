@@ -28,7 +28,7 @@ type gatewaySessionSync struct {
 	client      httpDoer
 	epoch       string
 	generation  uint64 // fences responses started before an invalidation
-	sequence    int64
+	sequence    int64  // also fences get-on-miss responses against applied deltas
 	sessions    map[string]sessionstate.Session
 	lastSync    time.Time
 	staleWindow time.Duration
@@ -213,7 +213,7 @@ func (c *gatewaySessionSync) Lookup(ctx context.Context, ref SessionRef, now tim
 	c.mu.RLock()
 	fresh := c.freshLocked(now)
 	row, found := c.sessions[ref.key()]
-	generation := c.generation
+	generation, sequence := c.generation, c.sequence
 	c.mu.RUnlock()
 	if !fresh {
 		return nil, errSessionUnavailable
@@ -230,12 +230,29 @@ func (c *gatewaySessionSync) Lookup(ctx context.Context, ref SessionRef, now tim
 		}
 		c.mu.RLock()
 		invalidated := c.generation != generation
+		moved := c.sequence != sequence
+		synced, delivered := c.sessions[ref.key()]
 		c.mu.RUnlock()
 		if invalidated {
 			return nil, errSessionUnavailable
 		}
-		if !c.owns(row) {
+		// The fetched row carries no cursor, so it cannot be ordered against
+		// deltas the change feed applied while the GET was in flight. It must
+		// not outvote them: a revocation the feed has already applied stays
+		// applied.
+		switch {
+		case delivered:
+			// The feed now owns this key. Keep a revocation seen by either copy.
+			fetchedRevoked := c.owns(row) && row.Binding.Revoked
+			row = synced
+			row.Binding.Revoked = row.Binding.Revoked || fetchedRevoked
+		case !c.owns(row):
 			return nil, errSessionNotFound
+		case moved:
+			// The cursor advanced without leaving a row for this key (for
+			// example a delete tombstone): the fetched copy may predate it.
+			// Deny so the caller retries against the caught-up view.
+			return nil, errSessionUnavailable
 		}
 	}
 	binding := row.Binding

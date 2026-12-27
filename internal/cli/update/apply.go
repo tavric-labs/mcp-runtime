@@ -55,6 +55,19 @@ type CRDResult struct {
 	Error  string `json:"error,omitempty"`
 }
 
+// ConfigMapRollbackError reports one ConfigMap that a failed update changed
+// and the rollback could not put back.
+type ConfigMapRollbackError struct {
+	Key    string `json:"key"`
+	Status string `json:"status"`
+	Error  string `json:"error"`
+	// RestoreKeys had a previous value; RemoveKeys were added by this update.
+	RestoreKeys []string `json:"restoreKeys,omitempty"`
+	RemoveKeys  []string `json:"removeKeys,omitempty"`
+	// Recovery lists manual commands to restore the ConfigMap.
+	Recovery []string `json:"recovery,omitempty"`
+}
+
 // Result is the outcome of applying a plan.
 type Result struct {
 	CRDs              []CRDResult      `json:"crds,omitempty"`
@@ -62,7 +75,10 @@ type Result struct {
 	ConfigMaps        []ObjectResult   `json:"configMaps,omitempty"`
 	CatalogNamespaces []ObjectResult   `json:"catalogNamespaces,omitempty"`
 	Workloads         []WorkloadResult `json:"workloads"`
-	Failed            bool             `json:"failed"`
+	// ConfigMapRollbackErrors lists ConfigMaps still holding values written by
+	// a failed update because restoring them failed.
+	ConfigMapRollbackErrors []ConfigMapRollbackError `json:"configMapRollbackErrors,omitempty"`
+	Failed                  bool                     `json:"failed"`
 }
 
 type imageChange struct {
@@ -160,7 +176,7 @@ func Apply(ctx context.Context, cs kubernetes.Interface, plan *Plan, opts ApplyO
 		if err != nil {
 			res.Failed = true
 			if opts.RollbackOnFailure {
-				restoreConfigMaps(ctx, cs, configSnapshots, progress)
+				res.ConfigMapRollbackErrors = restoreConfigMaps(ctx, cs, configSnapshots, progress)
 			}
 			return res
 		}
@@ -196,6 +212,11 @@ func Apply(ctx context.Context, cs kubernetes.Interface, plan *Plan, opts ApplyO
 		progress(fmt.Sprintf("Rolled out %s/%s", w.Namespace, w.Deployment))
 	}
 
+	// Restore ConfigMaps first: a rolled-back pod reads them when it starts, so
+	// the previous keys must be in place before any workload is restarted.
+	if res.Failed && opts.RollbackOnFailure && len(configSnapshots) > 0 {
+		res.ConfigMapRollbackErrors = restoreConfigMaps(ctx, cs, configSnapshots, progress)
+	}
 	if res.Failed && opts.RollbackOnFailure {
 		for i := len(touched) - 1; i >= 0; i-- {
 			w := touched[i]
@@ -212,9 +233,6 @@ func Apply(ctx context.Context, cs kubernetes.Interface, plan *Plan, opts ApplyO
 			}
 			w.Status = StatusRolledBack
 		}
-	}
-	if res.Failed && opts.RollbackOnFailure && len(configSnapshots) > 0 {
-		restoreConfigMaps(ctx, cs, configSnapshots, progress)
 	}
 	for _, w := range workloads {
 		res.Workloads = append(res.Workloads, *w)

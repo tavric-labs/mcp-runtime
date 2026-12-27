@@ -7,6 +7,71 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ## [Unreleased]
 
+### Security
+
+- Registry push: the image reference in a push request can no longer be
+  interpreted by the shell in the in-cluster push helper pod. A member of any
+  team could previously craft a target that ran commands in that pod, which
+  mounts the platform registry publisher credential when the registry uses
+  token authentication. The helper now runs a fixed script and receives the
+  target, transfer URL and token as plain arguments, and the push API rejects
+  any target that is not a well-formed image reference
+  (`registry[:port]/repository[:tag][@digest]`, lowercase repository path) with
+  400 before the image is uploaded. Deploy with an ordinary `mcp-runtime
+  update`. ([#1015](https://github.com/tavric-labs/mcp-runtime/issues/1015))
+
+### Fixed
+
+- Registry push: when the platform cannot confirm the push helper namespace
+  (Kubernetes API outage, timeout, RBAC drift or a missing namespace), the push
+  API now answers 503 `registry helper namespace unavailable` and logs the
+  cause. It used to answer 400 with the raw Kubernetes error text, which made a
+  transient platform failure look like a permanent client mistake.
+  ([#1018](https://github.com/tavric-labs/mcp-runtime/issues/1018))
+- Gateway sessions: a session revoked or removed moments after enrollment can
+  no longer authorize a tool call that was already waiting on the gateway's
+  one-off session lookup. The gateway now prefers what its change feed applied
+  during that lookup and keeps a revocation seen by either source; if the feed
+  advanced without a row for the session, the call is denied as temporarily
+  unavailable and succeeds on retry.
+  ([#1028](https://github.com/tavric-labs/mcp-runtime/issues/1028))
+- A server refused its public route because an older server already serves it
+  no longer keeps answering on that route when it uses adapter certificates.
+  The operator now removes the refused server's Traefik route, not only its
+  plain Ingress
+  ([#1027](https://github.com/tavric-labs/mcp-runtime/issues/1027)).
+- The operator no longer rewrites a server's Deployment on every reconcile. A
+  `kubectl rollout restart` is no longer undone by a second rollout, and a
+  paused Deployment or a changed `revisionHistoryLimit`,
+  `progressDeadlineSeconds` or `minReadySeconds` is kept. The pod template's
+  annotations are now left to other tools; everything else in the pod template
+  is still reset to what the MCPServer asks for
+  ([#1027](https://github.com/tavric-labs/mcp-runtime/issues/1027)).
+- A failed `mcp-runtime update` now restores the previous ConfigMap keys
+  before it rolls workloads back, so the restarted pods read the previous
+  configuration instead of the values the failed update wrote
+  ([#1019](https://github.com/tavric-labs/mcp-runtime/issues/1019)).
+- `mcp-runtime update` now reports a ConfigMap it could not restore after a
+  failed rollout instead of discarding the error. The result lists it as
+  `rollback-failed` with the keys to restore or remove and a `kubectl`
+  recovery command, and `--json` output gains `configMapRollbackErrors` in that
+  case. A live ConfigMap without data no longer crashes the rollback
+  ([#1019](https://github.com/tavric-labs/mcp-runtime/issues/1019)).
+- The per-user active-server limit can no longer be bypassed while the
+  Kubernetes API throttles, denies or fails `MCPServer` reads. Server listing
+  used to answer such a failure from Deployments, which counted as zero servers
+  and let the publish through; it now falls back to Deployments only when the
+  `MCPServer` resource is not installed. During such a failure a publish that
+  needs the limit check is refused and server lists return an error instead of
+  Deployment-only data
+  ([#1020](https://github.com/tavric-labs/mcp-runtime/issues/1020)).
+- Applying a bundled StatefulSet whose immutable fields changed no longer
+  fails with `already exists` and leaves the data service deleted. The
+  recreate now waits (up to 5 minutes) for the old StatefulSet and its pods to
+  finish terminating before creating the replacement, and reports a timeout
+  that names the object if it never goes away
+  ([#1020](https://github.com/tavric-labs/mcp-runtime/issues/1020)).
+
 ## [0.25.0] - 2026-12-27
 
 This release is breaking: API request and response bodies are now snake_case,
