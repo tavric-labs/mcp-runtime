@@ -273,3 +273,48 @@ func TestPrintToolRowsTableDashesBlankFields(t *testing.T) {
 		t.Fatalf("got %q want %q", out, want)
 	}
 }
+
+func TestToolTableShowsOnlyHintsThatNeedReview(t *testing.T) {
+	rows := []platformapi.RuntimeToolRow{
+		{ToolName: "purge", SideEffect: "read", Hints: &platformapi.RuntimeToolHints{SuggestedSideEffect: "destructive", Review: "raise"}},
+		{ToolName: "lookup", SideEffect: "destructive", Hints: &platformapi.RuntimeToolHints{SuggestedSideEffect: "read", Review: "downgrade_blocked"}},
+		{ToolName: "update", SideEffect: "write", Hints: &platformapi.RuntimeToolHints{SuggestedSideEffect: "write", Review: "match"}},
+		{ToolName: "plain", SideEffect: "read"},
+	}
+	out := capture(t, &os.Stdout, func() {
+		if err := printToolRows(rows, "table", false); err != nil {
+			t.Fatal(err)
+		}
+	})
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 5 || !strings.HasSuffix(strings.TrimSpace(lines[0]), "HINT") {
+		t.Fatalf("table = %q", out)
+	}
+	for i, want := range []string{"destructive (raise)", "read (downgrade_blocked)", "-", "-"} {
+		if !strings.HasSuffix(strings.TrimSpace(lines[i+1]), want) {
+			t.Errorf("row %d = %q, want HINT %q", i, lines[i+1], want)
+		}
+	}
+	// The managed side effect column is untouched by the hint.
+	if !strings.Contains(lines[1], "read") || !strings.Contains(lines[2], "destructive") {
+		t.Errorf("managed side effects changed: %q", out)
+	}
+}
+
+func TestHintReviewFilterIsSentToTheAPI(t *testing.T) {
+	if got := (catalogFilters{HintReview: "raise"}).queryMap()["hint_review"]; got != "raise" {
+		t.Fatalf("hint_review query = %q", got)
+	}
+}
+
+func TestToolTableHasNoHintColumnWhenNothingNeedsReview(t *testing.T) {
+	rows := []platformapi.RuntimeToolRow{{ToolName: "update", SideEffect: "write", Hints: &platformapi.RuntimeToolHints{SuggestedSideEffect: "write", Review: "match"}}}
+	out := capture(t, &os.Stdout, func() {
+		if err := printToolRows(rows, "table", false); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if strings.Contains(out, "HINT") {
+		t.Fatalf("table = %q, want no HINT column", out)
+	}
+}

@@ -429,9 +429,18 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelope"
   /api/v1/runtime/tools:
     get:
+      parameters:
+        - in: query
+          name: hint_review
+          description: Keep only tools whose live MCP annotations compare this way with the managed side effect.
+          schema: { type: string, enum: [none, match, suggest, raise, downgrade_blocked] }
       responses:
         "200":
-          description: tool inventory
+          description: >-
+            Tool inventory. A row has a "hints" object when the live server
+            advertised MCP tool annotations: annotations, suggested_side_effect,
+            idempotent, open_world and review. It is advisory and never changes
+            side_effect.
           content:
             application/json:
               schema:

@@ -11,6 +11,7 @@ Examples:
 Flags:
       --drift string         Drift filter: declared, ungoverned, missing
   -h, --help                 help for tool
+      --hint-review string   Server annotation filter: suggest, raise, downgrade_blocked, match
       --namespace string     Namespace filter
   -o, --output string        Output format: table, json, yaml (default "table")
   -q, --query string         Search text

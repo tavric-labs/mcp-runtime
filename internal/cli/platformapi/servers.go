@@ -13,6 +13,7 @@ import (
 
 	mcpv1alpha1 "mcp-runtime/api/v1alpha1"
 	"mcp-runtime/pkg/controlplane"
+	"mcp-runtime/pkg/policy"
 )
 
 // ServerCondition is the API view of a server status condition.
@@ -75,6 +76,9 @@ type LiveTool struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description,omitempty"`
 	InputSchema json.RawMessage `json:"inputSchema,omitempty"`
+	// Annotations are the behaviour hints the server advertised, nil when it
+	// sent none. They are the server's claims and are never enforced.
+	Annotations *policy.ToolAnnotations `json:"annotations,omitempty"`
 }
 
 type LivePrompt struct {
@@ -122,6 +126,20 @@ type RuntimeToolRow struct {
 	RiskLevel     string            `json:"risk_level,omitempty"`
 	Labels        map[string]string `json:"labels,omitempty"`
 	ConnectConfig map[string]any    `json:"connect_config,omitempty"`
+	// Hints is what the live server's annotations suggest for this tool. It
+	// is for review and never changes the managed fields above.
+	Hints *RuntimeToolHints `json:"hints,omitempty"`
+}
+
+// RuntimeToolHints compares a live tool's advertised annotations with its
+// managed side effect. Review is none, match, suggest, raise or
+// downgrade_blocked.
+type RuntimeToolHints struct {
+	Annotations         *policy.ToolAnnotations `json:"annotations"`
+	SuggestedSideEffect string                  `json:"suggested_side_effect,omitempty"`
+	Idempotent          *bool                   `json:"idempotent,omitempty"`
+	OpenWorld           *bool                   `json:"open_world,omitempty"`
+	Review              string                  `json:"review"`
 }
 
 type runtimeToolsResponse struct {

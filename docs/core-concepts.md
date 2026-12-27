@@ -284,6 +284,50 @@ A grant with `allowedSideEffects: [read]` blocks any tool whose metadata declare
 `sideEffect: write` or `sideEffect: destructive`, even if that tool is in the
 allow list. Trust and side effect are checked independently; both must pass.
 
+### Server tool annotations are hints
+
+An MCP server can advertise `readOnlyHint`, `destructiveHint`, `idempotentHint`
+and `openWorldHint` for each tool in `tools/list`. The platform reads them and
+maps the first two to a suggested side effect:
+
+| Server annotation | Suggested `sideEffect` |
+|---|---|
+| `readOnlyHint: true` | `read` |
+| `readOnlyHint: false`, `destructiveHint: false` | `write` |
+| `readOnlyHint: false`, `destructiveHint: true` | `destructive` |
+
+When a server sends only one of the two, the other takes its MCP default
+(`readOnlyHint: false`, `destructiveHint: true`), which is the stricter reading.
+A server that sends neither gets no suggestion.
+
+Annotations are claims made by the server, not guarantees, so they are never
+enforced and never change a grant:
+
+- The gateway enforces only the `sideEffect` declared in the server metadata.
+  A tool the owner has not declared stays ungoverned and denied, whatever it
+  advertises.
+- A suggestion never lowers a declared side effect. A server that advertises
+  `read` for a tool declared `destructive` is reported as `downgrade_blocked`
+  and the declared value stays.
+- `idempotentHint` and `openWorldHint` are shown as separate metadata. They are
+  not part of the side effect, and nothing retries a call or restricts a
+  destination because of them.
+
+To review and approve a suggestion:
+
+1. Find tools that need review with `mcp-runtime catalog tools --hint-review
+   raise` (or `suggest`, `downgrade_blocked`), or run `mcp-runtime server
+   validate --from-server <url>` against a local instance. `raise` means the
+   server advertises a more severe side effect than the metadata declares.
+2. If the annotation is right, set that tool's `sideEffect` in
+   `.mcp/servers.yaml`.
+3. Run `server validate`, then `server deploy`. Grants that do not allow the
+   new side effect are denied from then on.
+
+`server init --from-server` seeds a newly discovered tool as `read` unless the
+server annotates it as writing or destructive, and tells you which values came
+from annotations so you can check them before deploying.
+
 !!! warning "Empty is not a wildcard"
     An omitted or empty `allowedSideEffects` authorizes **nothing**. A tool the
     server never declared is denied too (`tool_side_effect_unknown`): with no

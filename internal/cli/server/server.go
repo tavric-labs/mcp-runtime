@@ -66,6 +66,10 @@ apply, create, export, patch and egress work only with --use-kube.`,
 steps read. List its tools with --tool or --tool-spec, or use --from-server to
 read them from a running MCP server. Runs on your machine; no login needed.
 
+--from-server seeds each tool as read unless the server's own annotations say it
+writes or is destructive. Annotations are claims, not guarantees: review the side
+effects in servers.yaml before you deploy.
+
 Next step: server validate, then server build image <name>.`,
 		Example: `  mcp-runtime server init payments --tool list_invoices
   mcp-runtime server init payments --tool-spec refund_payment:high:destructive`,
@@ -73,27 +77,25 @@ Next step: server validate, then server build image <name>.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if initFromServer != "" {
 				core.Info(fmt.Sprintf("Discovering tools from %s ...", initFromServer))
-				discovered, err := DiscoverToolsFromServer(initFromServer)
+				discovered, err := DiscoverTools(initFromServer)
 				if err != nil {
 					return fmt.Errorf("--from-server %s: %w", initFromServer, err)
 				}
 				if len(discovered) == 0 {
 					core.Warn("No tools returned by the server; metadata will have an empty tool list")
 				} else {
-					core.Info(fmt.Sprintf("Discovered %d tool(s): %s", len(discovered), strings.Join(discovered, ", ")))
-					// Merge: discovered tools first, then any manually specified --tool
-					// flags that are not already in the discovered set.
-					manualSet := make(map[string]struct{}, len(initTools))
-					for _, t := range discovered {
-						manualSet[t] = struct{}{}
+					names := make([]string, 0, len(discovered))
+					for _, tool := range discovered {
+						names = append(names, tool.Name)
 					}
-					merged := append([]string{}, discovered...)
-					for _, t := range initTools {
-						if _, exists := manualSet[strings.TrimSpace(t)]; !exists {
-							merged = append(merged, t)
-						}
+					core.Info(fmt.Sprintf("Discovered %d tool(s): %s", len(discovered), strings.Join(names, ", ")))
+					// Discovered tools come first, then any --tool flags that
+					// were not discovered.
+					var hinted []string
+					initTools, initToolSpecs, hinted = seedDiscoveredTools(discovered, initTools, initToolSpecs)
+					if len(hinted) > 0 {
+						core.Info(fmt.Sprintf("Side effects taken from the server's own annotations: %s. These are the server's claims, not guarantees; review them in servers.yaml before you deploy.", strings.Join(hinted, ", ")))
 					}
-					initTools = merged
 				}
 			}
 			var egress *blueprint.EgressConfig
@@ -115,7 +117,7 @@ Next step: server validate, then server build image <name>.`,
 	initCmd.Flags().StringArrayVar(&initToolSpecs, "tool-spec", nil, "Tool metadata as name:low|medium|high:read|write|destructive; repeat for mixed trust or side effects")
 	initCmd.Flags().StringVar(&initToolRisk, "tool-risk", "", "Informational risk level for seeded tools: low, medium, or high")
 	initCmd.Flags().BoolVar(&initForce, "force", false, "Replace an existing metadata entry with the same server name")
-	initCmd.Flags().StringVar(&initFromServer, "from-server", "", "Discover tools by calling tools/list on a running MCP server at this URL (e.g. http://localhost:8088); discovered names are merged with --tool flags")
+	initCmd.Flags().StringVar(&initFromServer, "from-server", "", "Discover tools by calling tools/list on a running MCP server at this URL (e.g. http://localhost:8088); discovered names are merged with --tool flags, and a tool the server annotates as writing or destructive is seeded with that side effect")
 	initCmd.Flags().StringArrayVar(&initEgressHosts, "egress-host", nil, "External DNS name the server must reach (for example www.googleapis.com); repeat for multiple. An administrator must approve it with 'server egress approve --use-kube'")
 	initCmd.Flags().Int32SliceVar(&initEgressPorts, "egress-port", nil, "TCP port for --egress-host (default 443); repeat for multiple")
 

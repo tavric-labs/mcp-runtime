@@ -2,6 +2,13 @@ List the tools offered by the MCP servers you can see, with the trust level each
 requires and its side effect. Drift is declared (expected), missing (declared
 but not reported live) or ungoverned (served but never declared).
 
+A HINT column appears when a running server advertises, in its MCP tool
+annotations, a side effect that differs from the managed value: suggest (no
+managed value yet), raise (the server advertises a more severe side effect) or
+downgrade_blocked (less severe; the managed value is kept). Annotations are the
+server's claims. They never change what is enforced: to accept one, set the
+tool's sideEffect in servers.yaml and deploy again.
+
 Requires mcp-runtime auth login. Description, endpoint and connect config appear
 with -o json. In the console: Servers.
 
@@ -16,6 +23,7 @@ Examples:
 Flags:
       --drift string         Drift filter: declared, ungoverned, missing
   -h, --help                 help for tools
+      --hint-review string   Server annotation filter: suggest, raise, downgrade_blocked, match
       --namespace string     Namespace filter
   -o, --output string        Output format: table, json, yaml (default "table")
   -q, --query string         Search text

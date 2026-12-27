@@ -493,6 +493,14 @@ GET  /api/v1/runtime/components           # Admin-only platform component health
 GET  /api/v1/runtime/policy?namespace=&server=   # Get rendered policy for an administered server
 ```
 
+A tool row carries `hints` when the live server advertised MCP tool annotations:
+the annotations as supplied, `suggested_side_effect`, `idempotent`, `open_world`
+and `review` (`none`, `match`, `suggest`, `raise`, `downgrade_blocked`). Filter
+with `hint_review=`. `hints` is advisory and never changes `side_effect`. The
+`live_inventory.tools[*].annotations` field of a server entry holds the same
+annotations.
+
+
 Agent list accepts `status=active|inactive`, a name substring in `q`, an opaque
 `cursor`, and `limit` from 1 to 200 (default 50). New records receive immutable
 IDs in the `agt_<26-character lowercase ULID>` format. Names are trimmed,

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"mcp-runtime/pkg/controlplane"
+	"mcp-runtime/pkg/policy"
 )
 
 const (
@@ -45,6 +46,10 @@ type liveInventoryTool struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description,omitempty"`
 	InputSchema json.RawMessage `json:"inputSchema,omitempty"`
+	// Annotations are the behaviour hints the server advertised for the tool,
+	// exactly as supplied: nil when it sent none, and a nil field for a hint it
+	// left out. They are the server's claims and are never enforced.
+	Annotations *policy.ToolAnnotations `json:"annotations,omitempty"`
 }
 
 type liveInventoryPrompt struct {
@@ -575,6 +580,11 @@ func decodeLiveTools(raw json.RawMessage) []liveInventoryTool {
 	_ = json.Unmarshal(raw, &result)
 	if len(result.Tools) == 0 {
 		return []liveInventoryTool{}
+	}
+	for i := range result.Tools {
+		if !result.Tools[i].Annotations.Declared() {
+			result.Tools[i].Annotations = nil
+		}
 	}
 	return result.Tools
 }

@@ -519,7 +519,7 @@ func validateToolsAgainstServer(rawURL string, cfg *blueprint.RegistryFile) []va
 	srv := cfg.Servers[0]
 
 	core.Info(fmt.Sprintf("Verifying tool names for server %q against running server: %s", srv.Name, rawURL))
-	discovered, err := DiscoverToolsFromServer(rawURL)
+	discoveredTools, err := DiscoverTools(rawURL)
 	if err != nil {
 		return []validateIssue{{
 			fatal:   false,
@@ -528,14 +528,17 @@ func validateToolsAgainstServer(rawURL string, cfg *blueprint.RegistryFile) []va
 		}}
 	}
 
-	serverSet := map[string]struct{}{}
-	for _, name := range discovered {
-		serverSet[name] = struct{}{}
+	discovered := make([]string, 0, len(discoveredTools))
+	live := map[string]DiscoveredTool{}
+	for _, tool := range discoveredTools {
+		discovered = append(discovered, tool.Name)
+		live[tool.Name] = tool
 	}
 
 	var issues []validateIssue
 	for _, tool := range srv.Tools {
-		if _, ok := serverSet[tool.Name]; !ok {
+		liveTool, ok := live[tool.Name]
+		if !ok {
 			issues = append(issues, validateIssue{
 				fatal: true,
 				message: fmt.Sprintf(
@@ -544,6 +547,10 @@ func validateToolsAgainstServer(rawURL string, cfg *blueprint.RegistryFile) []va
 				),
 				hint: fmt.Sprintf("Server implements: %s", strings.Join(discovered, ", ")),
 			})
+			continue
+		}
+		if issue, ok := sideEffectHintIssue(srv.Name, tool, liveTool); ok {
+			issues = append(issues, issue)
 		}
 	}
 
@@ -554,14 +561,41 @@ func validateToolsAgainstServer(rawURL string, cfg *blueprint.RegistryFile) []va
 	}
 	for _, name := range discovered {
 		if _, ok := metaSet[name]; !ok {
+			sideEffect := policy.SuggestFromAnnotations(live[name].Annotations).SideEffect
+			if sideEffect == "" {
+				sideEffect = policy.SideEffectRead
+			}
 			issues = append(issues, validateIssue{
 				fatal:   false,
 				message: fmt.Sprintf("server %q: tool %q is exposed by the running server but not in metadata — it will be ungoverned (denied by default policy)", srv.Name, name),
-				hint:    fmt.Sprintf("Add to servers.yaml: --tool %s  or  --tool-spec %s:low:read", name, name),
+				hint:    fmt.Sprintf("Add to servers.yaml: --tool %s  or  --tool-spec %s:low:%s", name, name, sideEffect),
 			})
 		}
 	}
 	return issues
+}
+
+// sideEffectHintIssue reports a declared tool whose side effect disagrees with
+// what the running server advertises in its annotations. Both directions are
+// warnings for the owner to review. Only a stricter value is ever suggested;
+// the declared value stays in force either way.
+func sideEffectHintIssue(serverName string, tool blueprint.ToolConfig, live DiscoveredTool) (validateIssue, bool) {
+	suggested := policy.SuggestFromAnnotations(live.Annotations).SideEffect
+	switch policy.ReviewSideEffectHint(string(tool.SideEffect), suggested) {
+	case policy.HintReviewRaise:
+		return validateIssue{
+			message: fmt.Sprintf("server %q tool %q: the running server annotates this tool as %s, but metadata declares sideEffect %q",
+				serverName, tool.Name, suggested, tool.SideEffect),
+			hint: fmt.Sprintf("If the annotation is right, set sideEffect: %s for this tool in servers.yaml. Grants that do not allow %s will then be denied.", suggested, suggested),
+		}, true
+	case policy.HintReviewDowngradeBlocked:
+		return validateIssue{
+			message: fmt.Sprintf("server %q tool %q: the running server annotates this tool as %s, which is less severe than the declared sideEffect %q; the declared value is kept",
+				serverName, tool.Name, suggested, tool.SideEffect),
+			hint: "Annotations are the server's claims, not guarantees. A classification is never lowered from an annotation.",
+		}, true
+	}
+	return validateIssue{}, false
 }
 
 func loadMetadataForValidate(dir, file string) (*blueprint.RegistryFile, string, error) {
