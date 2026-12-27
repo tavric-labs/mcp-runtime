@@ -19,6 +19,9 @@ Deploying it:
 - **Platform:** an ordinary `mcp-runtime update` to this release is enough.
   There are no CRD, release wiring or database schema changes, so no fresh
   setup or data recovery is needed.
+  One exception: an install set up with `setup --strict-prod` and scoped
+  Grafana must rerun `setup` with this release to get the Grafana sign-in fix
+  listed under Fixed; `update` does not re-render that manifest.
 - **CLI and console:** move them together with the platform, and do not mix
   versions. This platform rejects a grant or session apply from an earlier CLI
   with a message naming the unknown field. The other direction is unsafe: an
