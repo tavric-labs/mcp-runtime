@@ -229,7 +229,7 @@ func stripGoModComment(line string) string {
 
 // goModModulePath returns the module path declared by the go.mod at rel.
 func goModModulePath(root, rel string) (string, bool) {
-	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel))) // #nosec G304 -- repository-relative build input joined to the checkout root.
 	if err != nil {
 		return "", false
 	}
@@ -246,7 +246,7 @@ func goModModulePath(root, rel string) (string, bool) {
 // names modulePath as a whole field (require or replace, single-line or block).
 // It over-approximates on purpose: any doubt means "mentioned".
 func goModMentionsModule(root, rel, modulePath string) (bool, bool) {
-	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel))) // #nosec G304 -- repository-relative build input joined to the checkout root.
 	if err != nil {
 		return false, false
 	}

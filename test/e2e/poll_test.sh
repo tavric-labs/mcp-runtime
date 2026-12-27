@@ -106,8 +106,9 @@ POLL_BACKOFF=1 poll_until 40 1 -- false 2>/dev/null
   && [ "${SLEEPS[3]}" = "8.000" ] && [ "${SLEEPS[4]}" = "8.000" ] || fail "backoff sequence: ${SLEEPS[*]}"
 reset
 POLL_BACKOFF=1 POLL_MAX_INTERVAL_S=3 poll_until 40 1 -- false 2>/dev/null
-[ "${SLEEPS[0]}" = "1.000" ] && [ "${SLEEPS[1]}" = "2.000" ] && [ "${SLEEPS[2]}" = "3.000" ] && [ "${SLEEPS[3]}" = "3.000" ] \
-  || fail "backoff with custom cap: ${SLEEPS[*]}"
+if ! { [ "${SLEEPS[0]}" = "1.000" ] && [ "${SLEEPS[1]}" = "2.000" ] && [ "${SLEEPS[2]}" = "3.000" ] && [ "${SLEEPS[3]}" = "3.000" ]; }; then
+  fail "backoff with custom cap: ${SLEEPS[*]}"
+fi
 reset
 poll_until 10 1 -- false 2>/dev/null
 for s in "${SLEEPS[@]}"; do [ "${s}" = "1.000" ] || [ "${s}" = "0.500" ] || fail "unset POLL_BACKOFF must keep a fixed interval, got ${SLEEPS[*]}"; done
@@ -115,7 +116,7 @@ for s in "${SLEEPS[@]}"; do [ "${s}" = "1.000" ] || [ "${s}" = "0.500" ] || fail
 # POLL_MIN_ATTEMPTS: probes continue past the deadline until the minimum is reached
 reset; SEQ=""
 POLL_MIN_ATTEMPTS=4 poll_until 1 1 -- seq_cmd 2>/dev/null; rc=$?
-[ "${rc}" -eq 1 ] && [ "${CALLS}" -eq 4 ] || fail "POLL_MIN_ATTEMPTS=4: rc=${rc} calls=${CALLS}"
+if ! { [ "${rc}" -eq 1 ] && [ "${CALLS}" -eq 4 ]; }; then fail "POLL_MIN_ATTEMPTS=4: rc=${rc} calls=${CALLS}"; fi
 reset; SEQ="0001"
 POLL_MIN_ATTEMPTS=4 poll_until 1 1 -- seq_cmd 2>/dev/null || fail "late success within min attempts not honored"
 
@@ -168,6 +169,6 @@ POLL_MIN_ATTEMPTS=2 poll_until 1 .2 .3 -- hang 2>/dev/null; rc=$?
 reset
 t0=$SECONDS
 poll_until .5 .1 -- false 2>/dev/null; rc=$?
-[ "${rc}" -eq 1 ] && [ $((SECONDS - t0)) -le 2 ] || fail "real-clock .5s deadline: rc=${rc}"
+if ! { [ "${rc}" -eq 1 ] && [ $((SECONDS - t0)) -le 2 ]; }; then fail "real-clock .5s deadline: rc=${rc}"; fi
 
 echo "poll_test.sh: ok"
