@@ -53,7 +53,7 @@ func TestKubectlClientAcceptsSafeArgs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewKubectlClient: %v", err)
 	}
-	out, err := client.Output([]string{"get", "pods", "-n", "mcp-servers", "-f", "config/crd/bases/x.yaml", "-f", "-"})
+	out, err := client.Output([]string{"get", "pods", "-n", "team-a-servers", "-f", "config/crd/bases/x.yaml", "-f", "-"})
 	if err != nil {
 		t.Fatalf("Output: %v", err)
 	}

@@ -230,8 +230,6 @@ func TestUpdateStatusSkipsDeletedServer(t *testing.T) {
 	}
 }
 
-func int32Ptr(v int32) *int32 { return &v }
-
 func readyDeployment(name string, replicas int32) *appsv1.Deployment {
 	return &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "team", Generation: 1},

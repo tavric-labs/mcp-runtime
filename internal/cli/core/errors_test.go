@@ -156,13 +156,13 @@ func TestWrapWithBaseCategories(t *testing.T) {
 
 func TestWrapWithBaseAndContextAttachesContext(t *testing.T) {
 	cause := errors.New("root cause")
-	err := WrapWithBaseAndContext(ErrListServersFailed, cause, "ctx", map[string]any{"namespace": "mcp-servers"})
+	err := WrapWithBaseAndContext(ErrListServersFailed, cause, "ctx", map[string]any{"namespace": "team-a-servers"})
 	var xe *errx.Error
 	if !errors.As(err, &xe) {
 		t.Fatalf("error %T is not an *errx.Error", err)
 	}
-	if got := xe.Context()["namespace"]; got != "mcp-servers" {
-		t.Fatalf("context namespace = %v, want mcp-servers", got)
+	if got := xe.Context()["namespace"]; got != "team-a-servers" {
+		t.Fatalf("context namespace = %v, want team-a-servers", got)
 	}
 
 	bare := WrapWithBaseAndContext(ErrListServersFailed, cause, "ctx", nil)

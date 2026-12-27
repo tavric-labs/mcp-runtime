@@ -1,7 +1,6 @@
 package doctor
 
 import (
-	"bytes"
 	"strings"
 	"testing"
 
@@ -9,15 +8,6 @@ import (
 )
 
 // capturePrinter redirects the shared printer for one test.
-func capturePrinter(t *testing.T) *bytes.Buffer {
-	t.Helper()
-	var buf bytes.Buffer
-	orig := core.DefaultPrinter.Writer
-	core.DefaultPrinter.Writer = &buf
-	t.Cleanup(func() { core.DefaultPrinter.Writer = orig })
-	return &buf
-}
-
 const readyNodesJSON = `{"items":[{"metadata":{"name":"n1"},"status":{"conditions":[{"type":"Ready","status":"True"}]}}]}`
 
 func TestRunAndPrintStopsAndExplainsWhenTheAPIIsUnreachable(t *testing.T) {
