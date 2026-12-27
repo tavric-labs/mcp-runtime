@@ -109,8 +109,8 @@ function stubIdentityApi(options: {
   };
 }
 
-function FormHarness({ onSubmit = vi.fn() }: { onSubmit?: (draft: GrantDraft) => void }) {
-  const [draft, setDraft] = useState(EMPTY_DRAFT);
+function FormHarness({ onSubmit = vi.fn(), initial = EMPTY_DRAFT }: { onSubmit?: (draft: GrantDraft) => void; initial?: GrantDraft }) {
+  const [draft, setDraft] = useState(initial);
   return (
     <AppProviders>
       <GrantForm
@@ -393,5 +393,26 @@ describe("access subject pickers", () => {
     await user.selectOptions(await screen.findByTestId("grant-team-select"), "acme");
     await user.click(await screen.findByRole("button", { name: "Enter a custom human ID" }));
     expect(screen.getByText(/Enter the user ID exactly as it appears/)).toBeInTheDocument();
+  });
+
+  // A grant draft that already carries a subject (an existing record) must
+  // come back out of the form with exactly the same subject.
+  it.each([
+    ["member-only", { humanID: "user-alice", agentID: "", teamID: "team-acme" }],
+    ["team-only", { humanID: "", agentID: "", teamID: "team-acme" }],
+    ["agent-only", { humanID: "", agentID: "agt_01arz3ndektsv4rrffq69g5fav", teamID: "team-acme" }],
+    ["member and agent", { humanID: "user-alice", agentID: "agt_01arz3ndektsv4rrffq69g5fav", teamID: "team-acme" }],
+  ])("round-trips an existing %s subject unchanged", async (_label, subject) => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    stubIdentityApi();
+    render(<FormHarness onSubmit={onSubmit} initial={{ ...EMPTY_DRAFT, ...subject }} />);
+
+    await screen.findByTestId("grant-team-select");
+    await waitFor(() => expect(screen.getByTestId("grant-team-select")).toHaveValue("acme"));
+    await user.click(screen.getByTestId("grant-create-submit"));
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0][0]).toMatchObject(subject);
   });
 });
