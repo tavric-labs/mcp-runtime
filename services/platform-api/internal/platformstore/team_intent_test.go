@@ -5,15 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"net/url"
-	"os"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"go.opentelemetry.io/otel/propagation"
+	"mcp-platform-api/internal/pgtest"
 	"mcp-platform-api/internal/teamintent"
 	"mcp-runtime/pkg/apikit"
 	"mcp-runtime/pkg/httpx"
@@ -445,37 +442,11 @@ func openTeamIntentTestStore(t *testing.T, enabled string) *Store {
 	return s
 }
 
+// teamIntentTestDatabase uses a whole database because team intent and its job
+// queue own fixed schema names that cannot share a database across tests.
 func teamIntentTestDatabase(t *testing.T) string {
 	t.Helper()
-	dsn := os.Getenv("MCP_PLATFORM_TEAM_INTENT_TEST_POSTGRES_DSN")
-	if dsn == "" {
-		t.Skip("set MCP_PLATFORM_TEAM_INTENT_TEST_POSTGRES_DSN to disposable local PostgreSQL with CREATE DATABASE privilege")
-	}
-	u, err := url.Parse(dsn)
-	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || (u.Hostname() != "127.0.0.1" && u.Hostname() != "localhost") {
-		t.Fatal("integration database must use a localhost PostgreSQL URL")
-	}
-	if query := u.Query(); query.Has("host") || query.Has("hostaddr") || query.Has("dbname") || query.Has("service") {
-		t.Fatal("integration database URL must use the hostname and database in its authority and path")
-	}
-	admin, err := sql.Open("postgres", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = admin.Close() })
-	database := "team_intent_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	if _, err = admin.ExecContext(t.Context(), `CREATE DATABASE `+pq.QuoteIdentifier(database)); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if _, err := admin.ExecContext(ctx, `DROP DATABASE `+pq.QuoteIdentifier(database)); err != nil {
-			t.Error(err)
-		}
-	})
-	u.Path = "/" + database
-	return u.String()
+	return pgtest.DatabaseDSN(t)
 }
 
 func createTeamIntentFixture(t *testing.T, s *Store, ctx context.Context, slug string) Team {

@@ -1,0 +1,4 @@
+{
+  "description": "Moved-down E2E checks. The lead appends one entry per check a lower-layer test replaces, after that test is green in CI and before any live check is removed. Validated offline by movedown_ledger_test.go.",
+  "entries": []
+}

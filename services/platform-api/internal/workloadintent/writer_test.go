@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +13,7 @@ import (
 	_ "github.com/lib/pq"
 	"github.com/riverqueue/river"
 
+	"mcp-platform-api/internal/pgtest"
 	"mcp-runtime/pkg/apikit"
 )
 
@@ -316,10 +316,8 @@ func TestServerRetirementCheckpointRejectsStaleFence(t *testing.T) {
 }
 
 func TestWorkloadIntentPostgresIntegration(t *testing.T) {
-	dsn := strings.TrimSpace(os.Getenv("MCP_PLATFORM_WORKLOAD_INTENT_TEST_POSTGRES_DSN"))
-	if dsn == "" {
-		t.Skip("MCP_PLATFORM_WORKLOAD_INTENT_TEST_POSTGRES_DSN not set")
-	}
+	// A private database: river and the intent journal own fixed schema names.
+	dsn := pgtest.DatabaseDSN(t)
 	ctx := context.Background()
 	db, err := sql.Open("postgres", dsn)
 	if err != nil {
