@@ -25,7 +25,7 @@ export function ApiKeyTable({ keys, revokingId, onRequestRevoke }: ApiKeyTablePr
         },
         {
           id: "prefix",
-          header: "Prefix",
+          header: "Key starts with",
           cell: (item) => <code className="cell-code">{item.prefix}…</code>,
         },
         {
@@ -64,6 +64,7 @@ export function ApiKeyTable({ keys, revokingId, onRequestRevoke }: ApiKeyTablePr
                 icon="trash"
                 busy={revokingId === item.id}
                 data-testid="revoke-key"
+                aria-label={revokingId === item.id ? undefined : `Revoke ${item.name || item.prefix}`}
                 onClick={() => onRequestRevoke(item)}
               >
                 {revokingId === item.id ? "Revoking…" : "Revoke"}
@@ -79,7 +80,7 @@ export function ApiKeyTable({ keys, revokingId, onRequestRevoke }: ApiKeyTablePr
       columns={columns}
       rows={keys}
       rowKey={(item) => item.id}
-      caption="Your API keys, with prefix, status, creation time, and a revoke action."
+      caption="Your API keys, with the first characters of each key, status, creation time, and a revoke action."
       regionLabel="API keys"
       testId="api-keys-table"
       rowTestId="api-key-row"
