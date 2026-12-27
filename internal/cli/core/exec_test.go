@@ -230,3 +230,24 @@ func TestMockExecutorHasCommand(t *testing.T) {
 		t.Error("expected HasCommand('docker') to be false")
 	}
 }
+
+// A command refused by a validator was never executed, so the test double must
+// not record it. Tests across the repo rely on Commands meaning "what ran".
+func TestMockExecutorDoesNotRecordRejectedCommands(t *testing.T) {
+	mock := &MockExecutor{}
+
+	cmd, err := mock.Command("rm", []string{"-rf", "/"}, AllowlistBins("kubectl"))
+	if err == nil || cmd != nil {
+		t.Fatalf("Command = %v, %v; want nil command and a validation error", cmd, err)
+	}
+	if len(mock.Commands) != 0 || mock.HasCommand("rm") {
+		t.Fatalf("rejected command was recorded: %v", mock.Commands)
+	}
+
+	if _, err := mock.Command("kubectl", []string{"get", "pods"}, AllowlistBins("kubectl")); err != nil {
+		t.Fatalf("allowed command: %v", err)
+	}
+	if len(mock.Commands) != 1 || mock.LastCommand().Name != "kubectl" {
+		t.Fatalf("accepted command was not recorded: %v", mock.Commands)
+	}
+}
