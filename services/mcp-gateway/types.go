@@ -10,6 +10,7 @@ import (
 	mcpauth "github.com/Agent-Hellboy/mcp-auth/auth-client/go/mcpauth"
 
 	"mcp-runtime/pkg/events"
+	"mcp-runtime/pkg/eventsink"
 	"mcp-runtime/pkg/identity"
 	policypkg "mcp-runtime/pkg/policy"
 )
@@ -37,11 +38,6 @@ type oauthCredentials struct {
 	Token    string
 }
 
-type analyticsEvent struct {
-	Envelope     events.Envelope
-	TraceContext map[string]string
-}
-
 type gatewayServer struct {
 	proxy http.Handler
 	// uploadProxy serves declared public paths; nil disables them.
@@ -52,7 +48,6 @@ type gatewayServer struct {
 	analyticsToken         *tokenFileSource
 	source                 string
 	eventType              string
-	analyticsQueue         chan analyticsEvent
 	stripPrefix            string
 	externalBaseURL        *url.URL
 	httpClient             *http.Client
@@ -68,21 +63,21 @@ type gatewayServer struct {
 	defaultPolicyMode      string
 	defaultPolicyDecision  string
 	defaultPolicyVersion   string
-	analyticsMu            sync.Mutex
-	analyticsOnce          sync.Once
-	analyticsWG            sync.WaitGroup
-	analyticsClosed        bool
-	analyticsDropped       atomic.Uint64
-	oauthMu                sync.Mutex
-	oauthProviders         map[string]*oauthProvider
-	policyState            atomic.Pointer[policySnapshot]
-	sessionSync            *gatewaySessionSync
-	credentialBroker       *credentialBroker
-	upstreamURL            *url.URL
-	idem                   idempotencyStore
-	idemOnce               sync.Once
-	sessions               SessionReader
-	oauth                  OAuthAuthenticator
+	// events is the process-local bus; audit is its ingest subscriber.
+	events           *events.Bus
+	eventsOnce       sync.Once
+	audit            *eventsink.Ingest
+	auditOnce        sync.Once
+	oauthMu          sync.Mutex
+	oauthProviders   map[string]*oauthProvider
+	policyState      atomic.Pointer[policySnapshot]
+	sessionSync      *gatewaySessionSync
+	credentialBroker *credentialBroker
+	upstreamURL      *url.URL
+	idem             idempotencyStore
+	idemOnce         sync.Once
+	sessions         SessionReader
+	oauth            OAuthAuthenticator
 	// now overrides the clock for authorization and session validity checks.
 	// Configure before serving requests; nil uses the system clock.
 	now func() time.Time

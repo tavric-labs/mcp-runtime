@@ -15,7 +15,14 @@ import (
 // soleModuleExceptions lists pkg/ packages that one module may use alone. An
 // entry needs a written reason; the default is to move single-consumer code to
 // that consumer's internal/ tree.
-var soleModuleExceptions = map[string]string{}
+var soleModuleExceptions = map[string]string{
+	// The audit delivery subscriber of the shared event framework (#858). It is
+	// the one ingest client every publishing service is meant to register on
+	// its bus; the sidecar gateway is the first publisher. Another service
+	// cannot publish yet, because ingest binds each row to the sidecar's
+	// workload identity, so this entry stays until a second publisher lands.
+	"eventsink": "shared audit delivery subscriber; services/mcp-gateway is the first publisher (#858)",
+}
 
 // TestPkgHoldsOnlyCodeSharedAcrossModules enforces the rule that pkg/ is for
 // code more than one Go module needs. The root module and every services/*

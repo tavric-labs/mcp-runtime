@@ -241,7 +241,8 @@ Shared gateway dependencies follow their owning domains:
 | `pkg/spiffecert` | X.509-SVID identity of a certificate and exact-ID pin matching, kept apart so `pkg/identity` imports only go-spiffe `spiffeid` |
 | `pkg/policy` | Policy documents, evaluation, enums/defaults and rendered policy ConfigMap naming |
 | `pkg/topology` | Component placement, platform ports, namespaces and workload token audiences; the platform mode, publish scopes and catalog namespaces; public route validation and the default MCP route |
-| `pkg/events` | Platform event envelopes and the typed `MCPRequest` audit payload |
+| `pkg/events` | Platform event envelopes and the typed `MCPRequest` audit payload, plus the process-local `Bus` a service publishes them on |
+| `pkg/eventsink` | `Ingest`, the bus subscriber that delivers published events to ingest `POST /events` through a bounded queue, off the publisher's path |
 | `pkg/sessionstate` | The platform-owned governance-session synchronization wire contract |
 
 Code can be split across files within one
