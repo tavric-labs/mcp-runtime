@@ -2,6 +2,7 @@ package operator
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	mcpv1alpha1 "mcp-runtime/api/v1alpha1"
 )
@@ -363,5 +365,65 @@ func TestSetConditionFlipsStatusAndRefreshesTransitionTime(t *testing.T) {
 	untouched := conditionByType(t, conditions, ServiceReady)
 	if !untouched.LastTransitionTime.Equal(&seeded) || untouched.Reason != "Ready" {
 		t.Errorf("unrelated condition changed: %+v", untouched)
+	}
+}
+
+// Readiness is fail-closed: an API error is returned to the caller together
+// with "not ready", never swallowed as ready.
+func TestReadinessChecksSurfaceAPIErrors(t *testing.T) {
+	scheme := statusTestScheme(t)
+	failingReconciler := func(failOn func(client.Object) bool) *MCPServerReconciler {
+		c := fake.NewClientBuilder().WithScheme(scheme).WithInterceptorFuncs(interceptor.Funcs{
+			Get: func(ctx context.Context, cl client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+				if failOn(obj) {
+					return errors.New("api unavailable")
+				}
+				return cl.Get(ctx, key, obj, opts...)
+			},
+		}).Build()
+		return &MCPServerReconciler{Client: c, Scheme: scheme}
+	}
+	canaryServer := newStatusTestServer()
+	canaryServer.Spec.Rollout = &mcpv1alpha1.RolloutConfig{Strategy: mcpv1alpha1.RolloutStrategyCanary}
+	gatewayServer := newStatusTestServer()
+	gatewayServer.Spec.Gateway = &mcpv1alpha1.GatewayConfig{Enabled: mcpv1alpha1.BoolPtr(true), Port: 8091}
+
+	tests := []struct {
+		name  string
+		check func(*MCPServerReconciler) (bool, error)
+		fail  func(client.Object) bool
+	}{
+		{
+			name: "canary deployment lookup",
+			check: func(r *MCPServerReconciler) (bool, error) {
+				return r.checkCanaryDeploymentReady(context.Background(), canaryServer)
+			},
+			fail: func(o client.Object) bool { _, ok := o.(*appsv1.Deployment); return ok },
+		},
+		{
+			name: "stable deployment lookup",
+			check: func(r *MCPServerReconciler) (bool, error) {
+				return r.checkDeploymentReady(context.Background(), newStatusTestServer())
+			},
+			fail: func(o client.Object) bool { _, ok := o.(*appsv1.Deployment); return ok },
+		},
+		{
+			name: "policy configmap lookup",
+			check: func(r *MCPServerReconciler) (bool, error) {
+				return r.checkPolicyConfigMapReady(context.Background(), gatewayServer)
+			},
+			fail: func(o client.Object) bool { _, ok := o.(*corev1.ConfigMap); return ok },
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ready, err := tc.check(failingReconciler(tc.fail))
+			if err == nil {
+				t.Fatal("error = nil; want the API error to be returned")
+			}
+			if ready {
+				t.Fatal("ready = true; want false when the API call failed")
+			}
+		})
 	}
 }
