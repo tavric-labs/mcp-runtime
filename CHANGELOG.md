@@ -7,6 +7,21 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ## [Unreleased]
 
+### Added
+
+- Central MCP gateway, phase 1 of
+  [#1006](https://github.com/tavric-labs/mcp-runtime/issues/1006): a new
+  service, `services/mcp-central-gateway`, that can sit between Traefik and
+  the per-server gateway sidecars. It routes by server identity, applies an
+  in-flight and rate limit per tenant across that tenant's servers, isolates an
+  unhealthy server with its own circuit breaker, never retries a request and
+  shares the trace context with the sidecar. It is not deployed by `setup` or
+  `update` yet, so existing installs and the direct Traefik-to-sidecar route
+  are unchanged by this release. Later phases route every server through it;
+  there will be no per-server choice. The
+  [design](docs/internals/central-gateway-design.md) records the decisions and
+  the remaining phases.
+
 ## [0.25.0] - 2026-12-27
 
 This release is breaking: API request and response bodies are now snake_case,
