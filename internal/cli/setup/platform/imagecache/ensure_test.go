@@ -608,3 +608,142 @@ func TestIsRegistryNotFoundAuthIsMiss(t *testing.T) {
 		t.Error("network error must not be a miss")
 	}
 }
+
+func TestEnsureReadOrderTrustedFirstScratchLast(t *testing.T) {
+	root := registryRoot(t)
+	h, _ := ContentHashForPlatform(root, "e2e-registry", "linux/amd64")
+	other := "ghcr.io/upstream/mcp-runtime"
+	trusted := CacheRef(trustedReg, "e2e-registry", h, "linux/amd64")
+	otherRef := CacheRef(other, "e2e-registry", h, "linux/amd64")
+	scratch := trustedReg + "/pr-cache/pr-7/e2e-registry:" + h + "-amd64"
+	f := newFakeRegistry()
+	o := f.opts(trustedReg)
+	o.ReadRegistries = []string{trustedReg, other}
+	o.Scope = "pr-7"
+	var b bool
+	ensure(t, root, o, &b)
+	if want := []string{trusted, otherRef, scratch}; !reflect.DeepEqual(f.probed, want) {
+		t.Fatalf("probe order %v, want %v", f.probed, want)
+	}
+	if !reflect.DeepEqual(f.pushed, []string{scratch}) {
+		t.Fatalf("pushed=%v, want scratch only", f.pushed)
+	}
+}
+
+func TestEnsureProbeAuthErrorIsMissNotFatal(t *testing.T) {
+	root := registryRoot(t)
+	f := newFakeRegistry()
+	o := f.opts(trustedReg)
+	// A 401/403 from docker manifest inspect is classified as a miss.
+	o.ManifestExists = func(context.Context, string) (bool, error) {
+		if isRegistryNotFound("denied: 403 forbidden") {
+			return false, nil
+		}
+		return false, errors.New("unexpected")
+	}
+	var b bool
+	if res := ensure(t, root, o, &b); res.Action != ActionBuild || !b {
+		t.Fatalf("res=%+v built=%v", res, b)
+	}
+}
+
+// TestEnsurePolicyFromEnv drives the real env policy (guard + scope) through
+// EnsureLocalImage with fake docker hooks.
+func TestEnsurePolicyFromEnv(t *testing.T) {
+	root := registryRoot(t)
+	h, _ := ContentHashForPlatform(root, "e2e-registry", "linux/amd64")
+	trusted := CacheRef(trustedReg, "e2e-registry", h, "linux/amd64")
+	scratch := trustedReg + "/pr-cache/pr-7/e2e-registry:" + h + "-amd64"
+
+	run := func(t *testing.T, ghRef, scope string) *fakeRegistry {
+		t.Helper()
+		t.Setenv(envImageCacheRegistry, trustedReg)
+		t.Setenv(envGHCRPush, "1")
+		t.Setenv(envPushRefGuard, "1")
+		t.Setenv(envGithubRef, ghRef)
+		t.Setenv(envImageCacheScope, scope)
+		t.Setenv(envReadRegistries, "")
+		t.Setenv("MCP_IMAGE_PLATFORM", "linux/amd64")
+		f := newFakeRegistry()
+		o := f.opts(trustedReg)
+		env := OptionsFromEnv()
+		o.Push, o.Scope, o.PushAllowed, o.Registry = env.Push, env.Scope, env.PushAllowed, env.Registry
+		var b bool
+		ensure(t, root, o, &b)
+		return f
+	}
+
+	t.Run("main without scope pushes trusted", func(t *testing.T) {
+		if f := run(t, "refs/heads/main", ""); !reflect.DeepEqual(f.pushed, []string{trusted}) {
+			t.Fatalf("pushed=%v", f.pushed)
+		}
+	})
+	for _, ref := range []string{"refs/pull/1/merge", "refs/heads/feature", ""} {
+		t.Run("untrusted ref "+ref+" never pushes", func(t *testing.T) {
+			if f := run(t, ref, ""); len(f.pushed) != 0 {
+				t.Fatalf("pushed=%v", f.pushed)
+			}
+			if f := run(t, ref, "pr-7"); len(f.pushed) != 0 {
+				t.Fatalf("scoped pushed=%v", f.pushed)
+			}
+		})
+	}
+	t.Run("PR scope never writes trusted ref even on main", func(t *testing.T) {
+		f := run(t, "refs/heads/main", "pr-7")
+		for _, p := range f.pushed {
+			if p == trusted {
+				t.Fatalf("scoped run wrote trusted ref %s", p)
+			}
+		}
+		if !reflect.DeepEqual(f.pushed, []string{scratch}) {
+			t.Fatalf("pushed=%v want scratch only", f.pushed)
+		}
+	})
+}
+
+func TestEnsureFailSafeNeverUsesCacheOnUncertainty(t *testing.T) {
+	root := registryRoot(t)
+	h, _ := ContentHashForPlatform(root, "e2e-registry", "linux/amd64")
+	trusted := CacheRef(trustedReg, "e2e-registry", h, "linux/amd64")
+
+	t.Run("inspect error on scoped hit builds", func(t *testing.T) {
+		f := newFakeRegistry()
+		f.remote[trusted] = h
+		o := f.opts(trustedReg)
+		o.Scope = "pr-7"
+		o.InspectLabel = func(context.Context, string, string) (string, bool, error) { return "", false, errors.New("x") }
+		var b bool
+		res := ensure(t, root, o, &b)
+		if res.Action != ActionBuild || !b {
+			t.Fatalf("res=%+v built=%v", res, b)
+		}
+	})
+	t.Run("unreadable hash input errors before any registry call", func(t *testing.T) {
+		empty := t.TempDir() // no Dockerfile: hash inputs missing
+		f := newFakeRegistry()
+		f.remote[trusted] = h
+		var b bool
+		_, err := EnsureLocalImage(context.Background(), empty, "e2e-registry", localImg, f.opts(trustedReg), func() error { b = true; return nil })
+		if err == nil {
+			t.Fatal("missing hash inputs must not succeed")
+		}
+		if b {
+			t.Fatal("build ran although the hash inputs were missing")
+		}
+		if len(f.probed) != 0 || len(f.pulled) != 0 || len(f.pushed) != 0 || len(f.local) != 0 {
+			t.Fatalf("cache used despite missing inputs: probed=%v pulled=%v", f.probed, f.pulled)
+		}
+	})
+	t.Run("hit has no side effects beyond reuse", func(t *testing.T) {
+		f := newFakeRegistry()
+		f.remote[trusted] = h
+		var b bool
+		res := ensure(t, root, f.opts(trustedReg), &b)
+		if res.Action != ActionReuse || res.Hash != h || res.LocalImage != localImg || res.CacheRef != trusted {
+			t.Fatalf("res=%+v", res)
+		}
+		if b || len(f.pushed) != 0 || len(f.stamped) != 0 || f.local[localImg] != h {
+			t.Fatalf("built=%v pushed=%v stamped=%v local=%v", b, f.pushed, f.stamped, f.local)
+		}
+	})
+}

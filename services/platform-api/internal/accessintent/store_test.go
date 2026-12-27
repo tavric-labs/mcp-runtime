@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"os"
 	"testing"
 	"time"
 
@@ -13,6 +12,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
+	"mcp-platform-api/internal/pgtest"
 	"mcp-runtime/pkg/apikit"
 	"mcp-runtime/pkg/policy"
 	"mcp-runtime/pkg/sessionstate"
@@ -291,10 +291,8 @@ func TestRecordAgentDeactivationTxEnqueuesOnAccessControlQueue(t *testing.T) {
 }
 
 func TestAccessIntentPostgresIntegration(t *testing.T) {
-	dsn := os.Getenv("MCP_PLATFORM_ACCESS_INTENT_TEST_POSTGRES_DSN")
-	if dsn == "" {
-		t.Skip("set MCP_PLATFORM_ACCESS_INTENT_TEST_POSTGRES_DSN to run PostgreSQL access intent integration tests")
-	}
+	// A private database: river and the intent journal own fixed schema names.
+	dsn := pgtest.DatabaseDSN(t)
 	db, err := sql.Open("postgres", dsn)
 	if err != nil {
 		t.Fatalf("open postgres: %v", err)

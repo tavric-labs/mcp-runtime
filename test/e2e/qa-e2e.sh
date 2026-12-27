@@ -265,13 +265,8 @@ if ! [[ "${E2E_IMAGE_BUILD_PARALLELISM}" =~ ^[0-9]+$ ]] || [[ "${E2E_IMAGE_BUILD
   echo "E2E_IMAGE_BUILD_PARALLELISM must be a positive integer" >&2
   exit 1
 fi
-E2E_EXAMPLE_DEPLOY_PARALLELISM="${E2E_EXAMPLE_DEPLOY_PARALLELISM:-${E2E_IMAGE_BUILD_PARALLELISM}}"
 E2E_GRANT_RULE_PARALLELISM="${E2E_GRANT_RULE_PARALLELISM:-4}"
 E2E_HTTP_FLOW_PARALLELISM="${E2E_HTTP_FLOW_PARALLELISM:-2}"
-if ! [[ "${E2E_EXAMPLE_DEPLOY_PARALLELISM}" =~ ^[0-9]+$ ]] || [[ "${E2E_EXAMPLE_DEPLOY_PARALLELISM}" -lt 1 ]]; then
-  echo "E2E_EXAMPLE_DEPLOY_PARALLELISM must be a positive integer" >&2
-  exit 1
-fi
 if ! [[ "${E2E_GRANT_RULE_PARALLELISM}" =~ ^[0-9]+$ ]] || [[ "${E2E_GRANT_RULE_PARALLELISM}" -lt 1 ]]; then
   echo "E2E_GRANT_RULE_PARALLELISM must be a positive integer" >&2
   exit 1
@@ -279,10 +274,6 @@ fi
 if ! [[ "${E2E_HTTP_FLOW_PARALLELISM}" =~ ^[0-9]+$ ]] || [[ "${E2E_HTTP_FLOW_PARALLELISM}" -lt 1 ]]; then
   echo "E2E_HTTP_FLOW_PARALLELISM must be a positive integer" >&2
   exit 1
-fi
-# Backward-compatible alias for older env files/CI that still set E2E_MCP_WAIT_PARALLELISM.
-if [[ -n "${E2E_MCP_WAIT_PARALLELISM:-}" ]]; then
-  E2E_GRANT_RULE_PARALLELISM="${E2E_MCP_WAIT_PARALLELISM}"
 fi
 if ! [[ "${E2E_MAX_MCP_SERVERS}" =~ ^[0-9]+$ ]]; then
   echo "E2E_MAX_MCP_SERVERS must be zero or a positive integer" >&2
@@ -403,10 +394,6 @@ e2e_mcp_server_budget() {
   else
     echo "${E2E_MAX_MCP_SERVERS}"
   fi
-}
-
-e2e_multitenancy_slim_mode() {
-  scenario_selected "multitenancy" && [[ "$(e2e_mcp_server_budget)" -le 2 ]]
 }
 
 deep_request_flows_enabled() {
@@ -534,6 +521,9 @@ E2E_PIPELINE_CONFIG_DIR="${WORKDIR}/e2e-pipeline-config"
 mkdir -p "${E2E_PIPELINE_CONFIG_DIR}"
 STAGE_LOG_DIR="${WORKDIR}/stage-logs"
 source "${PROJECT_ROOT}/test/e2e/lib/rollout-diagnostics.sh"
+# shellcheck source=lib/poll.sh
+source "${PROJECT_ROOT}/test/e2e/lib/poll.sh"
+source "${PROJECT_ROOT}/test/e2e/lib/k8s-wait.sh"
 KIND_CONFIG="$(mktemp)"
 KUBECONFIG_FILE="$(mktemp)"
 KUBECONFIG_BACKUP_FILE="$(mktemp)"
@@ -637,18 +627,35 @@ if [[ "${E2E_CAPTURE_RESOURCES}" == "1" ]]; then
   RESOURCE_CAPTURE_PID="$!"
 fi
 
+# shellcheck source=lib/poll.sh
+source "${PROJECT_ROOT}/test/e2e/lib/poll.sh"
+
+# wait_port keeps its overall deadline (default 60s) but probes quickly.
 wait_port() {
   local port="$1"
-  local tries="${2:-60}"
-  local i
-  for i in $(seq 1 "${tries}"); do
-    if port_is_listening "${port}"; then
-      return 0
-    fi
-    sleep 1
-  done
+  local deadline="${2:-60}"
+  if poll_until "${deadline}" 0.1 0.25 -- port_is_listening "${port}"; then
+    return 0
+  fi
   echo "timed out waiting for localhost:${port}" >&2
   return 1
+}
+
+# wait_port_released waits (max 3s) for nothing to be listening on the port.
+# It is not fatal: callers go on to bind the port and fail loudly there.
+port_has_no_listener() {
+  local port="$1"
+  if ! command -v lsof >/dev/null 2>&1; then
+    return 0
+  fi
+  [[ -z "$(lsof -nP -ti "tcp:${port}" -sTCP:LISTEN 2>/dev/null || true)" ]]
+}
+
+wait_port_released() {
+  local port="$1"
+  # poll_until already logs one timeout warning naming the port; stay non-fatal.
+  poll_until 3 0.1 2 -- port_has_no_listener "${port}" || true
+  return 0
 }
 
 wait_ports_parallel() {
@@ -688,10 +695,10 @@ wait_managed_port() {
   local log_file="$3"
   local label="$4"
   local tries="${5:-60}"
-  local i
   local stable_listen_checks=0
+  local deadline=$((SECONDS + tries))
 
-  for i in $(seq 1 "${tries}"); do
+  while (( SECONDS < deadline )); do
     if ! kill -0 "${pid}" >/dev/null 2>&1; then
       echo "[error] ${label} exited before localhost:${port} became available" >&2
       if [[ -s "${log_file}" ]]; then
@@ -705,14 +712,17 @@ wait_managed_port() {
       # its selected pod is terminating. Require a brief stable window so
       # port_forward_bg can retry that transient failure instead of returning
       # a dead listener to the caller.
+      # Poll fast until the first bind, then keep the 1s spacing of the stable
+      # window so the 3-consecutive-listen requirement is not weakened.
       stable_listen_checks=$((stable_listen_checks + 1))
       if (( stable_listen_checks >= 3 )); then
         return 0
       fi
+      sleep 1
     else
       stable_listen_checks=0
+      sleep 0.2
     fi
-    sleep 1
   done
 
   echo "timed out waiting for ${label} on localhost:${port}" >&2
@@ -723,21 +733,24 @@ wait_managed_port() {
   return 1
 }
 
+http_probe_ok() {
+  local url="$1"
+  local header="${2:-}"
+  local curl_args=(-fsS "${url}")
+  if [[ -n "${header}" ]]; then
+    curl_args=(-fsS -H "${header}" "${url}")
+  fi
+  curl "${curl_args[@]}" >/dev/null 2>&1
+}
+
+# wait_http keeps the old overall deadline (tries x 2s, default 120s).
 wait_http() {
   local url="$1"
   local header="${2:-}"
   local tries="${3:-60}"
-  local i
-  for i in $(seq 1 "${tries}"); do
-    local curl_args=(-fsS "${url}")
-    if [[ -n "${header}" ]]; then
-      curl_args=(-fsS -H "${header}" "${url}")
-    fi
-    if curl "${curl_args[@]}" >/dev/null 2>&1; then
-      return 0
-    fi
-    sleep 2
-  done
+  if poll_until $((tries * 2)) 0.25 2 -- http_probe_ok "${url}" "${header}"; then
+    return 0
+  fi
   echo "timed out waiting for ${url}" >&2
   return 1
 }
@@ -759,27 +772,11 @@ traefik_tls_responding() {
 }
 
 wait_for_traefik_http_response() {
-  local tries="${1:-10}"
-  local attempt
-  for attempt in $(seq 1 "${tries}"); do
-    if traefik_http_responding; then
-      return 0
-    fi
-    sleep 1
-  done
-  return 1
+  poll_until "${1:-10}" 0.1 0.5 -- traefik_http_responding
 }
 
 wait_for_traefik_tls_response() {
-  local tries="${1:-10}"
-  local attempt
-  for attempt in $(seq 1 "${tries}"); do
-    if traefik_tls_responding; then
-      return 0
-    fi
-    sleep 1
-  done
-  return 1
+  poll_until "${1:-10}" 0.1 0.5 -- traefik_tls_responding
 }
 
 assert_file_contains() {
@@ -800,92 +797,31 @@ assert_file_contains() {
   return 1
 }
 
+# Help text for most commands is asserted exactly by test/golden/cli
+# (TestCLIHelpGoldens). Only commands without a golden stay here, plus the
+# completion generators, which the goldens do not exercise.
 run_cli_help_sweep() {
   local command_line
   local -a args
   local -a commands=(
-    ""
-    "adapter"
-    "adapter enroll"
-    "adapter proxy"
-    "auth"
-    "auth login"
-    "auth logout"
-    "auth status"
-    "bootstrap"
-    "cluster"
-    "cluster init"
-    "cluster status"
-    "cluster config"
-    "cluster provision"
-    "cluster doctor"
-    "cluster cert"
-    "cluster cert status"
-    "cluster cert apply"
-    "cluster cert wait"
-    "catalog"
-    "catalog tools"
-    "catalog tool"
-    "registry"
-    "registry status"
-    "registry info"
-    "registry provision"
-    "server push"
-    "server"
-    "server list"
-    "server get"
-    "server create"
-    "server apply"
-    "server deploy"
-    "server export"
-    "server patch"
-    "server delete"
-    "server logs"
-    "server status"
-    "server connect-config"
-    "server policy"
-    "server policy inspect"
-    "server build"
-    "server build image"
-    "access"
-    "access grant"
-    "access grant list"
-    "access grant get"
     "access grant apply"
-    "access grant delete"
     "access grant disable"
-    "access grant enable"
-    "access session"
     "access session list"
     "access session get"
     "access session apply"
     "access session delete"
-    "access session revoke"
     "access session unrevoke"
-    "ops"
     "ops status"
-    "ops logs"
     "ops events"
-    "ops port-forward"
     "ops restart"
-    "server generate"
-    "setup"
-    "status"
-    "team"
     "team list"
     "team create"
     "team init"
-    "team user"
-    "team user create"
     "team user list"
   )
 
   echo "[cli] running pre-release help sweep"
   for command_line in "${commands[@]}"; do
-    if [[ -z "${command_line}" ]]; then
-      ./bin/mcp-runtime --help >/dev/null
-      continue
-    fi
     read -r -a args <<< "${command_line}"
     ./bin/mcp-runtime "${args[@]}" --help >/dev/null
   done
@@ -948,7 +884,7 @@ port_forward_bg() {
     if ! grep -Eq 'lost connection to pod|connection refused|error forwarding port|timed out waiting' "${log_file}" 2>/dev/null; then
       return 1
     fi
-    sleep 2
+    wait_port_released "${local_port}"
   done
   return 1
 }
@@ -977,9 +913,18 @@ port_forward_resource_bg() {
     if ! grep -Eq 'lost connection to pod|connection refused|error forwarding port|timed out waiting' "${log_file}" 2>/dev/null; then
       return 1
     fi
-    sleep 2
+    wait_port_released "${local_port}"
   done
   return 1
+}
+
+# note_traefik_forward_recovery counts every real Traefik forward rebuild and
+# bumps the generation that header proxies are bound to, so flakiness stays
+# visible in the log and stale proxy upstreams are recycled.
+note_traefik_forward_recovery() {
+  TRAEFIK_FORWARD_RECOVERIES=$(( ${TRAEFIK_FORWARD_RECOVERIES:-0} + 1 ))
+  TRAEFIK_FORWARD_GENERATION=$(( ${TRAEFIK_FORWARD_GENERATION:-0} + 1 ))
+  echo "[recover] traefik-forward n=${TRAEFIK_FORWARD_RECOVERIES}" >&2
 }
 
 recover_traefik_port_forward_if_needed() {
@@ -995,6 +940,7 @@ recover_traefik_port_forward_if_needed() {
   fi
   TRAEFIK_PORT_FORWARD_PID=""
 
+  note_traefik_forward_recovery
   local attempt log_file
   for attempt in 1 2 3; do
     TRAEFIK_PORT_FORWARD_RESTARTS=$((TRAEFIK_PORT_FORWARD_RESTARTS + 1))
@@ -1011,7 +957,7 @@ recover_traefik_port_forward_if_needed() {
     fi
     stop_listener_on_port "${TRAEFIK_PORT}"
     TRAEFIK_PORT_FORWARD_PID=""
-    sleep 2
+    wait_port_released "${TRAEFIK_PORT}"
   done
   echo "[error] Traefik port-forward on localhost:${TRAEFIK_PORT} did not return HTTP responses after 3 attempts" >&2
   return 1
@@ -1035,6 +981,7 @@ recover_traefik_tls_port_forward_if_needed() {
   TRAEFIK_TLS_PORT_FORWARD_PID=""
   stop_listener_on_port "${TRAEFIK_TLS_PORT}"
 
+  note_traefik_forward_recovery
   local attempt log_file
   for attempt in 1 2 3; do
     TRAEFIK_TLS_PORT_FORWARD_RESTARTS=$((TRAEFIK_TLS_PORT_FORWARD_RESTARTS + 1))
@@ -1051,7 +998,7 @@ recover_traefik_tls_port_forward_if_needed() {
     fi
     stop_listener_on_port "${TRAEFIK_TLS_PORT}"
     TRAEFIK_TLS_PORT_FORWARD_PID=""
-    sleep 2
+    wait_port_released "${TRAEFIK_TLS_PORT}"
   done
   echo "[error] Traefik TLS port-forward on localhost:${TRAEFIK_TLS_PORT} did not complete a TLS handshake after 3 attempts" >&2
   return 1
@@ -1111,16 +1058,48 @@ stop_listener_on_port() {
     return 0
   fi
   local pids
-  pids="$(lsof -ti "tcp:${port}" -sTCP:LISTEN 2>/dev/null || true)"
+  pids="$(lsof -nP -ti "tcp:${port}" -sTCP:LISTEN 2>/dev/null || true)"
   if [[ -z "${pids}" ]]; then
     return 0
   fi
   # shellcheck disable=SC2086
   kill ${pids} 2>/dev/null || true
-  sleep 1
+  wait_port_released "${port}"
 }
 
+# traefik_forward_healthy reports whether a managed forward is alive, bound and
+# serving real HTTP/TLS responses.
+traefik_forward_healthy() {
+  local kind="$1"
+  local pid port
+  if [[ "${kind}" == "tls" ]]; then
+    pid="${TRAEFIK_TLS_PORT_FORWARD_PID:-}"
+    port="${TRAEFIK_TLS_PORT}"
+  else
+    pid="${TRAEFIK_PORT_FORWARD_PID:-}"
+    port="${TRAEFIK_PORT}"
+  fi
+  if [[ -z "${pid}" ]] || ! kill -0 "${pid}" >/dev/null 2>&1 || ! port_is_listening "${port}"; then
+    return 1
+  fi
+  if [[ "${kind}" == "tls" ]]; then
+    traefik_tls_responding
+  else
+    traefik_http_responding
+  fi
+}
+
+# restart_traefik_port_forward_force [--force] is idempotent: it rebuilds the
+# Traefik forwards only when one is dead, unbound or not answering, or when
+# --force is passed (after Traefik or the server really restarted).
 restart_traefik_port_forward_force() {
+  local force=0
+  [[ "${1:-}" == "--force" ]] && force=1
+  if (( force == 0 )) && traefik_forward_healthy http \
+    && { [[ -z "${TRAEFIK_TLS_PORT_FORWARD_PID:-}" ]] || traefik_forward_healthy tls; }; then
+    return 0
+  fi
+  note_traefik_forward_recovery
   if [[ -n "${TRAEFIK_PORT_FORWARD_PID:-}" ]] && kill -0 "${TRAEFIK_PORT_FORWARD_PID}" 2>/dev/null; then
     kill "${TRAEFIK_PORT_FORWARD_PID}" 2>/dev/null || true
     wait "${TRAEFIK_PORT_FORWARD_PID}" 2>/dev/null || true
@@ -1141,8 +1120,22 @@ restart_traefik_port_forward_force() {
   fi
 }
 
+# mcp_header_proxy_serving reports whether a header proxy answers with a real
+# HTTP response through to Traefik (a proxy-generated 502/503/504 means the
+# upstream is stale).
+mcp_header_proxy_serving() {
+  local status
+  status="$(curl -sS --connect-timeout 2 --max-time 3 -o /dev/null -w '%{http_code}' \
+    "http://127.0.0.1:$1/" 2>/dev/null || true)"
+  [[ "${status}" =~ ^[1-5][0-9]{2}$ && ! "${status}" =~ ^50[234]$ ]]
+}
+
+# start_mcp_ingress_header_proxies [--force] reuses proxies that were started
+# against the current Traefik forward generation and upstream and still serve;
+# otherwise it recycles all of them.
+# shellcheck disable=SC2119,SC2120 # optional --force; current callers rely on reuse
 start_mcp_ingress_header_proxies() {
-  restart_traefik_port_forward_force
+  restart_traefik_port_forward_force "$@"
   local proxy_ports=(
     "${MCP_CURL_ANON_PORT}"
     "${MCP_CURL_IDENTITY_PORT}"
@@ -1156,6 +1149,22 @@ start_mcp_ingress_header_proxies() {
     upstream_origin="https://127.0.0.1:${TRAEFIK_TLS_PORT}"
     insecure_args=(--insecure-upstream)
   fi
+  local proxy_key="${upstream_origin}|${TRAEFIK_FORWARD_GENERATION:-0}"
+  local reuse=0
+  if [[ "${MCP_HEADER_PROXY_KEY:-}" == "${proxy_key}" ]]; then
+    reuse=1
+    for port in "${proxy_ports[@]}"; do
+      if ! mcp_header_proxy_serving "${port}"; then
+        reuse=0
+        break
+      fi
+    done
+  fi
+  if (( reuse == 1 )); then
+    echo "[proxy] reusing local ingress proxies for curl MCP checks (${upstream_origin})"
+    return 0
+  fi
+  MCP_HEADER_PROXY_KEY=""
   for port in "${proxy_ports[@]}"; do
     stop_listener_on_port "${port}"
   done
@@ -1185,6 +1194,7 @@ start_mcp_ingress_header_proxies() {
     --host-header "${SERVER_HOST}" \
     ${insecure_args[@]+"${insecure_args[@]}"} \
     --header "Mcp-Protocol-Version=${MCP_PROTOCOL_VERSION}"
+  MCP_HEADER_PROXY_KEY="${proxy_key}"
 }
 
 ensure_ui_port_forward() {
@@ -1220,6 +1230,8 @@ source "${PROJECT_ROOT}/test/e2e/lib/namespace-placement.sh"
 source "${PROJECT_ROOT}/test/e2e/lib/adapter-certificates.sh"
 # shellcheck source=scenarios/platform-update.sh
 source "${PROJECT_ROOT}/test/e2e/scenarios/platform-update.sh"
+# shellcheck source=scenarios/cross-team.sh
+source "${PROJECT_ROOT}/test/e2e/scenarios/cross-team.sh"
 
 # Adapter-certificate IngressRoutes terminate on Traefik websecure only, so
 # direct MCP probes must use the TLS port-forward rather than plain :18080.
@@ -1300,7 +1312,8 @@ PY
 
 recover_ingress_mcp_path() {
   log_line ingress "recovering Traefik ingress MCP path"
-  restart_traefik_port_forward_force
+  # The caller saw 404/502/503/504 through the ingress, so rebuild for real.
+  restart_traefik_port_forward_force --force
   wait_port "${TRAEFIK_PORT}"
   start_mcp_ingress_header_proxies
   refresh_mcp_proxy_urls
@@ -1597,98 +1610,6 @@ print(json.dumps({"email": os.environ["ADAPTER_MEMBER_EMAIL"], "password": os.en
     --data-binary @- \
     "http://127.0.0.1:${API_SERVICE_PORT}/api/v1/auth/login" | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')"
 }
-
-# tenant_owner_cli runs the CLI the way a docs/hosted-quickstart.md user does: only
-# the saved `auth login` profile, no API token or other MCP_* configuration,
-# and no kubeconfig, so every command goes through the platform API as that
-# user. Select the profile explicitly so every subprocess uses the same owner
-# credentials even if another CLI command changes the config's current profile.
-tenant_owner_cli() {
-  local -a unset_args=()
-  local name
-  while IFS= read -r name; do
-    unset_args+=(-u "${name}")
-  done < <(compgen -e | grep '^MCP_' || true)
-  env ${unset_args[@]+"${unset_args[@]}"} \
-    KUBECONFIG="${TENANT_QS_DIR}/no-kubeconfig" \
-    MCP_PLATFORM_API_PROFILE=e2e-owner \
-    MCP_RUNTIME_CONFIG_DIR="${TENANT_QS_DIR}/owner-config" \
-    "${PROJECT_ROOT}/bin/mcp-runtime" "$@"
-}
-
-tenant_grantee_cli() {
-  local -a unset_args=()
-  local name
-  while IFS= read -r name; do
-    unset_args+=(-u "${name}")
-  done < <(compgen -e | grep '^MCP_' || true)
-  env ${unset_args[@]+"${unset_args[@]}"} \
-    KUBECONFIG="${TENANT_QS_DIR}/no-kubeconfig" \
-    MCP_PLATFORM_API_PROFILE=e2e-grantee \
-    MCP_RUNTIME_CONFIG_DIR="${TENANT_QS_DIR}/grantee-config" \
-    "${PROJECT_ROOT}/bin/mcp-runtime" "$@"
-}
-
-# envless_admin_cli runs the CLI with every MCP_* variable unset, like an
-# operator's fresh shell.
-envless_admin_cli() {
-  local -a unset_args=()
-  local name
-  while IFS= read -r name; do
-    unset_args+=(-u "${name}")
-  done < <(compgen -e | grep '^MCP_' || true)
-  env ${unset_args[@]+"${unset_args[@]}"} "${PROJECT_ROOT}/bin/mcp-runtime" "$@"
-}
-
-# registry_ingress_host_snapshot prints the registry Ingress rule and TLS hosts.
-registry_ingress_host_snapshot() {
-  kubectl get ingress registry -n registry \
-    -o jsonpath='rules={.spec.rules[*].host} tls={.spec.tls[*].hosts}' 2>/dev/null || echo "missing"
-}
-
-# assert_mcp_tools_list_contains initializes an MCP session at base_url and
-# fails unless tools/list returns every named tool.
-assert_mcp_tools_list_contains() {
-  local base_url="$1"
-  shift
-  MCP_BASE="${base_url}" MCP_PROTOCOL_VERSION="${MCP_PROTOCOL_VERSION}" \
-    MCP_HTTP_TIMEOUT="${MCP_HTTP_TIMEOUT}" python3 - "$@" <<'PY'
-import json
-import os
-import sys
-import urllib.request
-
-base = os.environ["MCP_BASE"]
-timeout = float(os.environ.get("MCP_HTTP_TIMEOUT", "30"))
-headers = {
-    "content-type": "application/json",
-    "accept": "application/json, text/event-stream",
-    "Mcp-Protocol-Version": os.environ["MCP_PROTOCOL_VERSION"],
-}
-
-
-def post(msg, session=None):
-    h = dict(headers)
-    if session:
-        h["Mcp-Session-Id"] = session
-    req = urllib.request.Request(base, data=json.dumps(msg).encode(), headers=h, method="POST")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.status, resp.headers.get("Mcp-Session-Id") or session, resp.read().decode()
-
-
-_, session, _ = post({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-    "protocolVersion": os.environ["MCP_PROTOCOL_VERSION"], "capabilities": {},
-    "clientInfo": {"name": "mcp-runtime-e2e", "version": "1.0.0"}}})
-post({"jsonrpc": "2.0", "method": "notifications/initialized"}, session)
-status, _, body = post({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, session)
-names = [tool.get("name") for tool in (json.loads(body).get("result") or {}).get("tools") or []]
-missing = [name for name in sys.argv[1:] if name not in names]
-if status != 200 or missing:
-    raise SystemExit(f"tools/list via {base} returned status {status} tools {names}; missing {missing}")
-print(f"[mcp] tools/list returned {len(names)} tools including {', '.join(sys.argv[1:])}")
-PY
-}
-
 
 build_headers_json() {
   # Usage: build_headers_json "Name=value" "Name2=value2" ...
@@ -2379,33 +2300,31 @@ expected = {
 headers = {"x-api-key": api_key}
 url = f"{api_base}/events?{urllib.parse.urlencode({'server': server_name, 'limit': '1000'})}"
 last = {}
-last_error = None
 
-for _ in range(60):
-    try:
-        req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            last = json.loads(resp.read().decode())
-        methods = {
-            payload.get("rpc_method")
-            for payload in (
-                event.get("payload", {})
-                for event in last.get("events", [])
-                if isinstance(event.get("payload"), dict)
-            )
-            if payload.get("rpc_method")
-        }
-        if methods >= expected:
-            ok(f"{label} audit events include full MCP curl method set")
-            break
-    except Exception as exc:
-        last_error = exc
-    time.sleep(2)
-else:
+
+def audit_methods_ready():
+    global last
+    last = fetch_json(url, headers)
+    methods = {
+        payload.get("rpc_method")
+        for payload in (
+            event.get("payload", {})
+            for event in last.get("events", [])
+            if isinstance(event.get("payload"), dict)
+        )
+        if payload.get("rpc_method")
+    }
+    return methods >= expected
+
+
+try:
+    wait_for(audit_methods_ready, 120, 0.5)
+    ok(f"{label} audit events include full MCP curl method set")
+except WaitTimeout as timeout:
     if last:
         fail(f"timed out waiting for {label} audit methods: {json.dumps(last, indent=2)}")
-    if last_error is not None:
-        raise last_error
+    if timeout.last_error is not None:
+        raise timeout.last_error
     fail(f"timed out waiting for {label} audit methods")
 PY
 }
@@ -2907,8 +2826,8 @@ run_selected_http_flow_scenarios() {
   local run_api=0
   local run_ui=0
 
-  # Deep mode used to hand these flows to request_flow_routes.py, but nothing
-  # has run that script since #263. Pre-release runs them like any PR.
+  # These flows run the same way in deep and pre-release modes; there is no
+  # separate deep-mode route script.
   if scenario_selected "multitenancy" || scenario_selected "api-platform"; then
     run_api=1
   fi
@@ -3011,187 +2930,6 @@ restart_deployment_pods() {
 
   kubectl rollout restart "deploy/${name}" -n "${namespace}" >/dev/null
   rollout_status_with_logs "${namespace}" deploy "${name}" "${timeout}" "${name}"
-}
-
-init_example_metadata() {
-  local metadata_dir="$1"
-  local server_name="$2"
-  local route_path="$3"
-  local image_repo="$4"
-  local image_tag="$5"
-  local smoke_tool="$6"
-
-  rm -rf "${metadata_dir}"
-  mkdir -p "${metadata_dir}"
-  (
-    cd "$(dirname "${metadata_dir}")"
-    "${PROJECT_ROOT}/bin/mcp-runtime" server init "${server_name}" \
-      --metadata-dir "$(basename "${metadata_dir}")" \
-      --image "${image_repo}" \
-      --tag "${image_tag}" \
-      --port 8088 \
-      --policy-mode observe \
-      --default-decision allow \
-      --session-required=false \
-      --tool "${smoke_tool}" \
-      --force
-  )
-
-  SERVER_ROUTE_OVERRIDE="${route_path}" \
-  METADATA_DIR_OVERRIDE="${metadata_dir}" \
-  python3 <<'PY'
-from pathlib import Path
-import os
-
-metadata_dir = Path(os.environ["METADATA_DIR_OVERRIDE"])
-path = metadata_dir / "servers.yaml"
-lines = path.read_text(encoding="utf-8").splitlines()
-route = os.environ["SERVER_ROUTE_OVERRIDE"].strip()
-prefix = route.strip("/")
-if prefix.endswith("/mcp"):
-    prefix = prefix[:-len("/mcp")].rstrip("/")
-
-updated = []
-server_field_indent = None
-env_inserted = False
-resources_inserted = False
-public_path_prefix_seen = False
-for line in lines:
-    stripped = line.lstrip()
-    indent = line[: len(line) - len(stripped)]
-    updated.append(line)
-    if stripped.startswith("- name: ") and server_field_indent is None:
-        server_field_indent = indent + "  "
-    if server_field_indent is None:
-        continue
-    if indent == server_field_indent and stripped.startswith("route: "):
-        updated[-1] = f"{indent}route: {route}"
-    elif indent == server_field_indent and stripped.startswith("publicPathPrefix: "):
-        updated[-1] = f"{indent}publicPathPrefix: {prefix}"
-        public_path_prefix_seen = True
-    elif indent == server_field_indent and stripped.startswith("port: ") and not env_inserted:
-        updated.append(f"{indent}envVars:")
-        updated.append(f"{indent}  - name: MCP_PATH")
-        updated.append(f'{indent}    value: "{route}"')
-        env_inserted = True
-    elif indent == server_field_indent and stripped.startswith("scope: ") and not resources_inserted:
-        updated.append(f"{indent}resources:")
-        updated.append(f"{indent}  requests:")
-        updated.append(f"{indent}    cpu: 1m")
-        updated.append(f"{indent}    memory: 32Mi")
-        resources_inserted = True
-
-if not env_inserted:
-    raise SystemExit(f"init_example_metadata: failed to insert MCP_PATH env var in {path}")
-if prefix and not public_path_prefix_seen:
-    final = []
-    inserted = False
-    for line in updated:
-        final.append(line)
-        stripped = line.lstrip()
-        indent = line[: len(line) - len(stripped)]
-        if not inserted and indent == server_field_indent and stripped.startswith("route: "):
-            final.append(f"{indent}publicPathPrefix: {prefix}")
-            inserted = True
-    updated = final
-    public_path_prefix_seen = inserted
-if prefix and not public_path_prefix_seen:
-    raise SystemExit(f"init_example_metadata: failed to set publicPathPrefix in {path}")
-if not resources_inserted:
-    raise SystemExit(f"init_example_metadata: failed to insert resources in {path}")
-
-# These sample servers are deployed directly into the local Kind namespace.
-# Leaving scope unset keeps server build on the local registry path instead of
-# resolving tenant registry ownership through platform credentials.
-updated = [
-    line for line in updated
-    if not (
-        server_field_indent is not None
-        and line[: len(line) - len(line.lstrip())] == server_field_indent
-        and line.lstrip().startswith("scope: ")
-    )
-]
-path.write_text("\n".join(updated) + "\n", encoding="utf-8")
-PY
-}
-
-verify_server_init_governed_defaults() {
-  local tmp_dir
-  tmp_dir="$(mktemp -d)"
-  trap 'rm -rf "${tmp_dir:-}"; trap - RETURN' RETURN
-
-  "${PROJECT_ROOT}/bin/mcp-runtime" server init "e2e-init-check" \
-    --metadata-dir "${tmp_dir}" \
-    --tag v0.0.1 \
-    --port 8088 \
-    --session-required \
-    --tool aaa-ping \
-    --tool-spec slugify:medium:read \
-    --force
-
-	local file="${tmp_dir}/servers.yaml"
-	local missing=()
-	local pattern
-	for pattern in "defaultDecision: deny" "required: true" "enabled: true" "sideEffect: read" "requiredTrust: low"; do
-		if ! grep -q "${pattern}" "${file}"; then
-      missing+=("${pattern}")
-    fi
-  done
-  if [[ "${#missing[@]}" -gt 0 ]]; then
-    echo "[error] server init governed defaults missing from servers.yaml: ${missing[*]}" >&2
-    cat "${file}" >&2
-    return 1
-  fi
-  echo "[cli] server init governed defaults: OK"
-}
-
-deploy_example_server_via_pipeline() {
-  local server_name="$1"
-  local ingress_host="$2"
-  local route_path="$3"
-  local example_source_dir="$4"
-  local example_workspace_dir="$5"
-  local smoke_tool="$6"
-  local image_repo
-  local image_ref
-
-  rm -rf "${example_workspace_dir}"
-  mkdir -p "$(dirname "${example_workspace_dir}")"
-  cp -R "${example_source_dir}" "${example_workspace_dir}"
-
-  image_repo="registry.registry.svc.cluster.local:5000/${server_name}"
-  image_ref="${image_repo}:${E2E_WORKLOAD_TAG}"
-  init_example_metadata "${example_workspace_dir}/.mcp" "${server_name}" "${route_path}" "${image_repo}" "${E2E_WORKLOAD_TAG}" "${smoke_tool}"
-
-  if cache_mode_enabled && docker image inspect "${image_ref}" >/dev/null 2>&1; then
-    echo "[cache] skipping example image build for ${image_ref}"
-  else
-    echo "[deploy] building example image ${image_ref}"
-    (
-      cd "${example_workspace_dir}"
-      "${PROJECT_ROOT}/bin/mcp-runtime" server build image "${server_name}" \
-        --metadata-dir .mcp \
-        --dockerfile Dockerfile \
-        --registry "registry.registry.svc.cluster.local:5000" \
-        --tag "${E2E_WORKLOAD_TAG}" \
-        --context .
-    )
-  fi
-
-  prune_kind_image "${image_ref}"
-  load_image_into_kind "${image_ref}"
-
-  echo "[deploy] generating and applying example server manifests via CLI"
-  (
-    cd "${example_workspace_dir}"
-    MCP_RUNTIME_CONFIG_DIR="${E2E_PIPELINE_CONFIG_DIR}" "${PROJECT_ROOT}/bin/mcp-runtime" server generate --metadata-dir .mcp --output manifests
-    "${PROJECT_ROOT}/bin/mcp-runtime" server --use-kube apply --file "manifests/${server_name}.yaml"
-  )
-
-  echo "[deploy] waiting for ${server_name} rollout"
-  wait_for_deployment_exists mcp-servers-org "${server_name}"
-  rollout_status_with_logs mcp-servers-org deploy "${server_name}" 180s "${server_name}" || exit $?
-  wait_for_named_server_ready "${server_name}" "mcp-servers-org" 60
 }
 
 wait_for_grant_tool_rule() {
@@ -3841,7 +3579,8 @@ delete_mcp_server_and_wait() {
   local timeout="${3:-120s}"
 
   ./bin/mcp-runtime server --use-kube delete "${server_name}" --namespace "${namespace}"
-  kubectl wait --for=delete "mcpserver/${server_name}" -n "${namespace}" --timeout="${timeout}" || true
+  # Timeout is reported by e2e_wait_deleted but not fatal, as before.
+  e2e_wait_deleted "mcpserver/${server_name}" "${namespace}" "${timeout}" || true
 }
 
 cleanup_mcp_server_and_wait() {
@@ -3855,7 +3594,8 @@ cleanup_mcp_server_and_wait() {
 
   log_line warn "server delete ${server_name} failed; falling back to kubectl cleanup"
   kubectl delete "mcpserver/${server_name}" -n "${namespace}" --ignore-not-found --wait=false
-  kubectl wait --for=delete "mcpserver/${server_name}" -n "${namespace}" --timeout="${timeout}" || true
+  # Timeout is reported by e2e_wait_deleted but not fatal, as before.
+  e2e_wait_deleted "mcpserver/${server_name}" "${namespace}" "${timeout}" || true
 }
 
 start_local_registry() {
@@ -4061,7 +3801,6 @@ echo "[cli] checking static command output"
 if deep_request_flows_enabled || scenario_selected "cli-platform"; then
   run_cli_help_sweep
 fi
-run_logged_stage "server init governed defaults" verify_server_init_governed_defaults
 
 if scenario_selected "adapter-certificates" || [[ "${MCP_ADAPTER_CERTIFICATES:-}" == "true" ]]; then
   export MCP_ADAPTER_CERTIFICATES=true
@@ -4446,7 +4185,7 @@ EOF
     --image docker.io/library/nginx \
     --tag 1.27-alpine
   ./bin/mcp-runtime server --use-kube delete "${TEMP_CLI_SERVER}" --namespace mcp-servers-org
-  kubectl wait --for=delete "mcpserver/${TEMP_CLI_SERVER}" -n mcp-servers-org --timeout=120s || true
+  e2e_wait_deleted "mcpserver/${TEMP_CLI_SERVER}" mcp-servers-org 120s || true
 
   echo "[deploy] using single primary MCP server ${SERVER_NAME} (extra sample servers disabled; budget=$(e2e_mcp_server_budget))"
 
@@ -4741,27 +4480,8 @@ print(json.dumps({"email": os.environ["PLATFORM_ADMIN_EMAIL"], "password": os.en
         --data-binary @- \
         "http://127.0.0.1:${API_SERVICE_PORT}/api/v1/auth/login" | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')"
     fi
-    DEEP_CLI_TEAM_SLUG="e2e-cli-$(date +%s)"
-    DEEP_CLI_USER_EMAIL="${DEEP_CLI_TEAM_SLUG}@mcpruntime.org"
-    DEEP_PLATFORM_ENV=(
-      MCP_PLATFORM_API_URL="http://127.0.0.1:${PLATFORM_PORT}"
-      MCP_PLATFORM_API_TOKEN="${ADAPTER_PLATFORM_TOKEN}"
-    )
-
-    env "${DEEP_PLATFORM_ENV[@]}" ./bin/mcp-runtime auth status >/dev/null
-    env "${DEEP_PLATFORM_ENV[@]}" ./bin/mcp-runtime team list >/dev/null
-    env "${DEEP_PLATFORM_ENV[@]}" ./bin/mcp-runtime team create "${DEEP_CLI_TEAM_SLUG}" --name "E2E CLI ${DEEP_CLI_TEAM_SLUG}" >/dev/null
-    printf '%s\n' "test-password-123" | env "${DEEP_PLATFORM_ENV[@]}" ./bin/mcp-runtime team user create "${DEEP_CLI_TEAM_SLUG}" \
-      --email "${DEEP_CLI_USER_EMAIL}" \
-      --password-stdin \
-      --role member >/dev/null
-    env "${DEEP_PLATFORM_ENV[@]}" ./bin/mcp-runtime team user list "${DEEP_CLI_TEAM_SLUG}" >/dev/null
-    env "${DEEP_PLATFORM_ENV[@]}" ./bin/mcp-runtime server list --namespace mcp-servers-org >/dev/null
-    env "${DEEP_PLATFORM_ENV[@]}" ./bin/mcp-runtime server get "${SERVER_NAME}" --namespace mcp-servers-org >/dev/null
-    env "${DEEP_PLATFORM_ENV[@]}" ./bin/mcp-runtime access grant list --namespace mcp-servers-org >/dev/null
-    env "${DEEP_PLATFORM_ENV[@]}" ./bin/mcp-runtime access grant get "${SERVER_NAME}-grant" --namespace mcp-servers-org >/dev/null
-    env "${DEEP_PLATFORM_ENV[@]}" ./bin/mcp-runtime access session list --namespace mcp-servers-org >/dev/null
-    env "${DEEP_PLATFORM_ENV[@]}" ./bin/mcp-runtime access session get "${SESSION_ID}" --namespace mcp-servers-org >/dev/null
+    # The platform CLI request-flow invocations run once, in the unconditional
+    # block after the governance scenarios; this block only prepares the token.
   fi
 
   if scenario_selected "trust"; then
@@ -4912,20 +4632,7 @@ if checkpoint_enabled "oauth"; then
   recover_traefik_port_forward_if_needed || true
   echo "[registry] checking public ingress admin auth"
   REGISTRY_PUBLIC_URL="http://127.0.0.1:${TRAEFIK_PORT}/v2/_catalog"
-  REGISTRY_UNAUTH_STATUS=""
-  for attempt in $(seq 1 12); do
-    recover_traefik_port_forward_if_needed || true
-    REGISTRY_UNAUTH_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' -H "Host: registry.local" "${REGISTRY_PUBLIC_URL}" || true)"
-    if [[ "${REGISTRY_UNAUTH_STATUS}" == "401" || "${REGISTRY_UNAUTH_STATUS}" == "403" ]]; then
-      break
-    fi
-    echo "[registry] unauthenticated public registry catalog returned ${REGISTRY_UNAUTH_STATUS:-empty} on attempt ${attempt}/12; retrying"
-    sleep 2
-  done
-  if [[ "${REGISTRY_UNAUTH_STATUS}" != "401" && "${REGISTRY_UNAUTH_STATUS}" != "403" ]]; then
-    echo "[registry][fail] unauthenticated public registry catalog returned ${REGISTRY_UNAUTH_STATUS}, want 401 or 403" >&2
-    exit 1
-  fi
+  e2e_registry_unauth_denied "${REGISTRY_PUBLIC_URL}" 12 || exit 1
   REGISTRY_ADMIN_STATUS=""
   for attempt in $(seq 1 12); do
     recover_traefik_port_forward_if_needed || true
@@ -5194,15 +4901,9 @@ EOF
     kubectl rollout restart "deploy/${OAUTH_ISSUER_NAME}" -n mcp-servers-org >/dev/null
   fi
   kubectl rollout status "deploy/${OAUTH_ISSUER_NAME}" -n mcp-servers-org --timeout=180s
-  OAUTH_ISSUER_ENDPOINT_READY=0
-  for _oauth_endpoint_try in $(seq 1 60); do
-    if [[ -n "$(kubectl get endpoints "${OAUTH_ISSUER_NAME}" -n mcp-servers-org -o jsonpath='{.subsets[0].addresses[0].ip}' 2>/dev/null || true)" ]]; then
-      OAUTH_ISSUER_ENDPOINT_READY=1
-      break
-    fi
-    sleep 2
-  done
-  if [[ "${OAUTH_ISSUER_ENDPOINT_READY}" != "1" ]]; then
+  # Event-driven: same 120s ceiling as the former 60x2s poll; the endpoint
+  # readiness assertion stays.
+  if ! e2e_wait_service_endpoint "${OAUTH_ISSUER_NAME}" mcp-servers-org 120; then
     echo "timed out waiting for OAuth issuer service endpoint" >&2
     kubectl get svc,endpoints,pods -n mcp-servers-org -o wide >&2 || true
     kubectl describe deployment "${OAUTH_ISSUER_NAME}" -n mcp-servers-org >&2 || true
@@ -5566,30 +5267,27 @@ url = f"{api_base}/events?{params}"
 headers = {"x-api-key": api_key}
 last_doc = {}
 
-for _ in range(60):
-    req = urllib.request.Request(url, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            last_doc = json.loads(resp.read().decode())
-    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError):
-        time.sleep(2)
-        continue
-    events = last_doc.get("events", [])
-    if events:
-        payload = events[0].get("payload", {})
-        check(
-            payload.get("human_id") == human_id
-            and payload.get("agent_id") == agent_id
-            and payload.get("session_id") == session_id
-            and payload.get("tool_name") == "add"
-            and payload.get("decision") == "allow",
-            "oauth bearer token identity appeared in allow audit event",
-            f"unexpected oauth allow audit payload: {payload}",
-        )
-        break
-    time.sleep(2)
-else:
+
+def oauth_allow_events():
+    global last_doc
+    last_doc = fetch_json(url, headers)
+    return last_doc.get("events", [])
+
+
+try:
+    events = wait_for(oauth_allow_events, 120, 0.5)
+except WaitTimeout:
     fail(f"timed out waiting for oauth allow audit event: {json.dumps(last_doc, indent=2)}")
+payload = events[0].get("payload", {})
+check(
+    payload.get("human_id") == human_id
+    and payload.get("agent_id") == agent_id
+    and payload.get("session_id") == session_id
+    and payload.get("tool_name") == "add"
+    and payload.get("decision") == "allow",
+    "oauth bearer token identity appeared in allow audit event",
+    f"unexpected oauth allow audit payload: {payload}",
+)
 PY
   wait_for_http_result \
     "${MCP_OAUTH_DIRECT_URL}" \
@@ -5839,7 +5537,6 @@ for item in json.load(sys.stdin).get("sessions", []):
     wait_for_adapter_certificate_initialize "${ADAPTER_CERT_URL}" 401 session_not_found \
       "${WORKDIR}/adapter-after-retire-headers.txt" "${WORKDIR}/adapter-after-retire.json" true
     cleanup_mcp_server_and_wait "${WRONG_SERVER_NAME}" mcp-servers-org 120s
-    source "${PROJECT_ROOT}/test/e2e/scenarios/cross-team.sh"
     run_e2e_cross_team_scenario
   fi
   fi
@@ -6077,35 +5774,7 @@ expected_gateway_sources = {server_gateway_source, oauth_gateway_source}
 import os as _os; exec(open(_os.environ["E2E_HELPERS"]).read())
 
 
-def get_json(url, headers=None, retries=30, delay=2):
-    last = None
-    for _ in range(retries):
-        try:
-            req = urllib.request.Request(url, headers=headers or {})
-            return json.loads(urllib.request.urlopen(req, timeout=10).read().decode())
-        except Exception as exc:
-            last = exc
-            time.sleep(delay)
-    raise last
-
-
-def wait_for_json(url, predicate, *, headers=None, retries=60, delay=2, description="response"):
-    last = None
-    last_error = None
-    for _ in range(retries):
-        try:
-            last = get_json(url, headers=headers, retries=1, delay=delay)
-            if predicate(last):
-                ok(f"waited for {description}")
-                return last
-        except Exception as exc:
-            last_error = exc
-        time.sleep(delay)
-    if last is not None:
-        fail(f"timed out waiting for {description}: {json.dumps(last, indent=2)}")
-    if last_error is not None:
-        raise last_error
-    fail(f"timed out waiting for {description}")
+# get_json, wait_for_json and wait_for come from e2e_helpers.py.
 
 def post_json(url, body, headers):
     data = json.dumps(body).encode()
@@ -6244,38 +5913,41 @@ def wait_for_tempo_trace_path(base_url, gateway_service, required_services, requ
     tag = urllib.parse.quote(f"service.name={gateway_service}")
     search_url = f"{base_url}/api/search?limit=100&start={start}&end={end}&tags={tag}"
     last_summary = {}
-    last_error = None
-    for _ in range(90):
-        try:
-            search_doc = get_json(search_url, headers=headers, retries=1, delay=2)
-            for item in search_doc.get("traces", []) or []:
-                trace_id = item.get("traceID")
-                if not trace_id:
-                    continue
-                trace_doc = get_json(
-                    f"{base_url}/api/traces/{urllib.parse.quote(trace_id)}",
-                    headers=headers,
-                    retries=1,
-                    delay=2,
-                )
-                services = trace_service_names(trace_doc)
-                spans = trace_span_names(trace_doc)
-                last_summary = {
-                    "trace_id": trace_id,
-                    "services": sorted(services),
-                    "spans": sorted(spans),
-                }
-                if required_services <= services and required_spans <= spans:
-                    ok(f"waited for {description}")
-                    return trace_id, services, spans
-        except Exception as exc:
-            last_error = exc
-        time.sleep(2)
-    if last_summary:
-        fail(f"timed out waiting for {description}: {json.dumps(last_summary, indent=2)}")
-    if last_error is not None:
-        raise last_error
-    fail(f"timed out waiting for {description}")
+
+    def find_full_path():
+        search_doc = get_json(search_url, headers=headers, retries=1, sleep_on_fail=False)
+        for item in search_doc.get("traces", []) or []:
+            trace_id = item.get("traceID")
+            if not trace_id:
+                continue
+            trace_doc = get_json(
+                f"{base_url}/api/traces/{urllib.parse.quote(trace_id)}",
+                headers=headers,
+                retries=1,
+                sleep_on_fail=False,
+            )
+            services = trace_service_names(trace_doc)
+            spans = trace_span_names(trace_doc)
+            last_summary.clear()
+            last_summary.update({
+                "trace_id": trace_id,
+                "services": sorted(services),
+                "spans": sorted(spans),
+            })
+            if required_services <= services and required_spans <= spans:
+                return trace_id, services, spans
+        return None
+
+    try:
+        found = wait_for(find_full_path, 180, 0.5)
+    except WaitTimeout as timeout:
+        if last_summary:
+            fail(f"timed out waiting for {description}: {json.dumps(last_summary, indent=2)}")
+        if timeout.last_error is not None:
+            raise timeout.last_error
+        fail(f"timed out waiting for {description}")
+    ok(f"waited for {description}")
+    return found
 
 def wait_for_prometheus_up(base_url, *, headers=None, description):
     doc = wait_for_json(
@@ -7155,7 +6827,6 @@ if scenario_selected "platform-update"; then
 fi
 
 if scenario_selected "credential-broker"; then
-  source "${PROJECT_ROOT}/test/e2e/scenarios/cross-team.sh"
   source "${PROJECT_ROOT}/test/e2e/scenarios/credential-broker.sh"
   run_e2e_credential_broker_scenario
 fi

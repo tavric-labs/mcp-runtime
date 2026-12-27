@@ -248,7 +248,7 @@ func TestBundledOAuthResourcesReconcileDelegates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Reconcile: %v", err)
 	}
-	if res.Requeue || res.RequeueAfter != 0 {
+	if !res.IsZero() {
 		t.Fatalf("result = %+v, want no requeue", res)
 	}
 	env := bundledAuthEnv(t, c)

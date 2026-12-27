@@ -1,0 +1,33 @@
+apiVersion: mcpruntime.org/v1alpha1
+kind: MCPAccessGrant
+metadata:
+  name: grant-a
+  namespace: mcp-servers-org
+spec:
+  mode: monitor
+  serverRef:
+    name: demo
+  subject:
+    humanID: user-1
+    teamID: team-acme
+  maxTrust: low
+  expiresAt: "2099-01-01T00:00:00Z"
+  allowedSideEffects:
+    - read
+  toolRules:
+    - name: add
+      decision: allow
+---
+apiVersion: mcpruntime.org/v1alpha1
+kind: MCPAgentSession
+metadata:
+  name: session-a
+  namespace: mcp-servers-org
+spec:
+  serverRef:
+    name: demo
+  subject:
+    humanID: user-1
+    teamID: team-acme
+  consentedTrust: low
+  expiresAt: "2099-01-01T00:00:00Z"

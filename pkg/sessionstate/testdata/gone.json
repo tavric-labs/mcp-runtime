@@ -1,0 +1,4 @@
+{
+  "error": "sync_cursor_expired",
+  "message": "session cursor expired; relist required"
+}

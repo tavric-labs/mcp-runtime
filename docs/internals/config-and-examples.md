@@ -31,11 +31,10 @@ for the asset you are changing.
 ## Dockerfiles
 - `Dockerfile.operator` and first-party Go service Dockerfiles build Linux executables with `-trimpath -ldflags="-s -w"`; see [service iteration](../contributor/service-iteration.md#go-service-image-binaries) for the measurement method and debugger caveat.
 - `examples/oauth-example-go-2025-11-25/Dockerfile` builds the Go OAuth-capable sample container.
-- `test/e2e/Dockerfile` builds images for end-to-end tests.
 
 ## Scripts
 - `hack/dev/dev-setup.sh` checks the workstation by default; explicit `install`, `generate`, `format`, `validate`, and `all` commands use the repository's existing tool/code-generation targets. It never installs Minikube, creates clusters, or changes kube contexts. Use `mcp-runtime bootstrap`/`setup` or `test/e2e/qa-e2e.sh` for Kind.
-- `test/e2e/qa-e2e.sh` creates a kind cluster, builds/pushes test images through the registry flow, and runs e2e validation; `test/e2e/run-in-docker.sh` runs e2e flows inside Docker.
+- `test/e2e/qa-e2e.sh` creates a kind cluster, builds/pushes test images through the registry flow, and runs e2e validation.
 
 ## Other assets
 - `LICENSE` (Apache License 2.0), `README.md` project overview, and `Dockerfile.operator`/`Makefile.operator` referenced above.

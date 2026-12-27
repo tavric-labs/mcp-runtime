@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 
+# shellcheck source=poll.sh
+source "$(dirname "${BASH_SOURCE[0]}")/poll.sh"
+
 # Parse `adapter enroll` stdout for the scoped credential directory
 # (<configDir>/certs/<hash>) and require client.crt/client.key to exist there.
 # Prints the directory path on success.
@@ -55,8 +58,12 @@ wait_for_adapter_certificate_initialize() {
   fi
   local cert_dir
   cert_dir="$(adapter_certificate_credential_dir)" || return 1
-  local deadline=$((SECONDS + ${ADAPTER_CERT_POLICY_WAIT_SECONDS:-180})) status error
-  while true; do
+  # Each attempt returns 0 when the outcome is final (result in
+  # _adapter_cert_rc) and 1 when the request should be retried; poll_until
+  # supplies the 180s ceiling with a short initial interval.
+  local status error _adapter_cert_rc=1 _adapter_cert_last=""
+  _adapter_cert_attempt() {
+    _adapter_cert_last=""
     if ! status="$(curl -ksS --max-time 5 \
       --cert "${cert_dir}/client.crt" --key "${cert_dir}/client.key" \
       -D "${headers}" -o "${body}" -w '%{http_code}' \
@@ -64,35 +71,46 @@ wait_for_adapter_certificate_initialize() {
       -H 'accept: application/json, text/event-stream' -H "Mcp-Protocol-Version: ${MCP_PROTOCOL_VERSION}" \
       ${auth_args[@]+"${auth_args[@]}"} \
       --data "${initialize_body}" "${url}")"; then
-      if [[ "${retry_transient_server_errors}" != "true" ]] || (( SECONDS >= deadline )); then
-        return 1
+      if [[ "${retry_transient_server_errors}" != "true" ]]; then
+        _adapter_cert_rc=1
+        return 0
       fi
       if declare -F recover_traefik_tls_port_forward_if_needed >/dev/null; then
         recover_traefik_tls_port_forward_if_needed || true
       fi
-      sleep 2
-      continue
+      return 1
     fi
     error=""
     if [[ "${status}" == "401" ]]; then
-      error="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("error", ""))' <"${body}")" || return 1
+      error="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("error", ""))' <"${body}")" || {
+        _adapter_cert_rc=1
+        return 0
+      }
     fi
     if [[ "${status}" == "${expected_status}" && "${error}" == "${expected_error}" ]]; then
+      _adapter_cert_rc=0
       return 0
     fi
+    _adapter_cert_last="adapter certificate initialize: expected ${expected_status} ${expected_error}, got ${status}: $(cat "${body}")"
     if [[ "${retry_transient_server_errors}" == "true" && "${status}" =~ ^(404|500|502|503)$ ]]; then
-      if (( SECONDS < deadline )); then
-        sleep 2
-        continue
-      fi
+      return 1
     fi
-    if (( SECONDS >= deadline )) || ! {
+    if {
       [[ "${expected_status}" == "200" && "${status}" == "401" && "${error}" == "session_not_found" ]] ||
       [[ "${expected_error}" == "session_revoked" && "${status}" == "200" ]]
     }; then
-      echo "adapter certificate initialize: expected ${expected_status} ${expected_error}, got ${status}: $(cat "${body}")" >&2
       return 1
     fi
-    sleep 2
-  done
+    echo "${_adapter_cert_last}" >&2
+    _adapter_cert_rc=1
+    return 0
+  }
+  if POLL_BACKOFF=1 POLL_MAX_INTERVAL_S=2 POLL_LABEL=adapter-certificate-initialize \
+    poll_until "${ADAPTER_CERT_POLICY_WAIT_SECONDS:-180}" 0.5 -- _adapter_cert_attempt; then
+    return "${_adapter_cert_rc}"
+  fi
+  # Deadline reached while still retrying: report the last observed response
+  # (a transport failure has none and stays silent, as before).
+  [[ -z "${_adapter_cert_last}" ]] || echo "${_adapter_cert_last}" >&2
+  return 1
 }

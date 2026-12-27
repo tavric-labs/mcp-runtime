@@ -12,7 +12,6 @@ import (
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
@@ -23,10 +22,6 @@ func (e timeoutNetErr) Timeout() bool   { return e.timeout }
 func (e timeoutNetErr) Temporary() bool { return false }
 
 var _ net.Error = timeoutNetErr{}
-
-func statusCodeErr(code int32, reason metav1.StatusReason) error {
-	return &apierrors.StatusError{ErrStatus: metav1.Status{Status: metav1.StatusFailure, Code: code, Reason: reason, Message: "boom"}}
-}
 
 func TestIsTransientClassifiesErrors(t *testing.T) {
 	gr := schema.GroupResource{Resource: "pods"}

@@ -6,13 +6,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
 
 // v1RegistryReference is the pre-schema-salt hash of the fixture below.
 const v1RegistryReference = "5065022a94c2f0c3"
+
+// v2RegistryReference is the hash of the same fixture under schema v2, before
+// godebug lines and the root-module fail-safe were added to the hash inputs.
+const v2RegistryReference = "d0117cfa1dfc0bbd"
 
 func TestHashSchemaSaltInvalidatesOldTags(t *testing.T) {
 	t.Setenv(baseEpochEnv, "")
@@ -27,6 +30,12 @@ func TestHashSchemaSaltInvalidatesOldTags(t *testing.T) {
 	}
 	if a == v1RegistryReference {
 		t.Fatalf("hash %s equals the v1 (unsalted) value; old tags would still hit", a)
+	}
+	if a == v2RegistryReference {
+		t.Fatalf("hash %s equals the v2 value; v2 tags would still hit", a)
+	}
+	if hashSchemaVersion != "v3" {
+		t.Fatalf("hashSchemaVersion = %q; bump the expectation together with the salt", hashSchemaVersion)
 	}
 	if hashSchemaVersion == "" || len(a) != hashHexLen {
 		t.Fatalf("bad schema version %q or hash %q", hashSchemaVersion, a)
@@ -110,11 +119,11 @@ type moduleFixture struct {
 
 func newModuleFixture(t *testing.T) *moduleFixture {
 	t.Helper()
-	// Resolve the toolchain that is running this test instead of relying on
-	// PATH, and put it first on PATH so the production `go list` call agrees.
-	goBin := filepath.Join(runtime.GOROOT(), "bin", "go")
-	if _, err := os.Stat(goBin); err != nil {
-		t.Fatalf("go toolchain missing at %s: %v", goBin, err)
+	// go test puts the running toolchain's bin directory first on PATH, so the
+	// resolved binary is the toolchain executing this test.
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatalf("go toolchain missing: %v", err)
 	}
 	t.Setenv("PATH", filepath.Dir(goBin)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv(baseEpochEnv, "x")
@@ -145,7 +154,11 @@ func (f *moduleFixture) setGoMod(t *testing.T, goLine, a, b, c, extra string) {
 	body := fmt.Sprintf("module example\n\n%s\n\nrequire (\n\texample.com/a %s\n\texample.com/b %s\n\texample.com/c %s\n)\n%s", goLine, a, b, c, extra)
 	mustWrite(t, filepath.Join(f.root, "go.mod"), body)
 	mustWrite(t, filepath.Join(f.root, "go.sum"), "")
-	cmd := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), "mod", "download", "all")
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatalf("go toolchain missing: %v", err)
+	}
+	cmd := exec.Command(goBin, "mod", "download", "all")
 	cmd.Dir = f.root
 	cmd.Env = append(os.Environ(), "GOFLAGS=-mod=mod -modcacherw")
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -224,5 +237,79 @@ func TestNarrowModulesFallsBackToFullFilesWithoutModuleInfo(t *testing.T) {
 			t.Fatalf("%s: go.sum edit did not change the hash (no fallback)", name)
 		}
 		mustWrite(t, filepath.Join(root, "go.sum"), "one\n")
+	}
+}
+
+func failSafeFixture(t *testing.T) string {
+	t.Helper()
+	t.Setenv(baseEpochEnv, "x")
+	root := t.TempDir()
+	mustWrite(t, filepath.Join(root, "test", "e2e", "registry.Dockerfile"), "FROM registry:2.8.3\n")
+	return root
+}
+
+// A hash input that cannot be trusted must either error or change the hash;
+// it must never silently reproduce the baseline (which would allow a stale hit).
+func TestContentHashFailSafeMatrix(t *testing.T) {
+	baseline := func(t *testing.T) (string, string) {
+		root := failSafeFixture(t)
+		h, err := ContentHashForPlatform(root, "e2e-registry", "linux/amd64")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return root, h
+	}
+	cases := map[string]func(t *testing.T, root string) (string, error){
+		"unreadable Dockerfile": func(t *testing.T, root string) (string, error) {
+			df := filepath.Join(root, "test", "e2e", "registry.Dockerfile")
+			if err := os.Remove(df); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(df, 0o755); err != nil { // present but unreadable as a file
+				t.Fatal(err)
+			}
+			return ContentHashForPlatform(root, "e2e-registry", "linux/amd64")
+		},
+		"missing hash input file": func(t *testing.T, root string) (string, error) {
+			if err := os.Remove(filepath.Join(root, "test", "e2e", "registry.Dockerfile")); err != nil {
+				t.Fatal(err)
+			}
+			return ContentHashForPlatform(root, "e2e-registry", "linux/amd64")
+		},
+		"unknown component": func(t *testing.T, root string) (string, error) {
+			return ContentHashForPlatform(root, "no-such-component", "linux/amd64")
+		},
+		"unsupported platform": func(t *testing.T, root string) (string, error) {
+			return ContentHashForPlatform(root, "e2e-registry", "linux/s390x")
+		},
+		"empty spec.Dockerfile": func(t *testing.T, root string) (string, error) {
+			// Digest-pinned baseline: an unknown Dockerfile must be treated as
+			// floating (epoch mixed in), so the hash differs from the pinned one.
+			df := filepath.Join(root, "test", "e2e", "registry.Dockerfile")
+			mustWrite(t, df, "FROM registry@sha256:abc\n")
+			pinned, err := ContentHashForPlatform(root, "e2e-registry", "linux/amd64")
+			if err != nil {
+				t.Fatal(err)
+			}
+			old := Specs["e2e-registry"]
+			t.Cleanup(func() { Specs["e2e-registry"] = old })
+			spec := old
+			spec.Dockerfile = ""
+			Specs["e2e-registry"] = spec
+			got, err := ContentHashForPlatform(root, "e2e-registry", "linux/amd64")
+			if err == nil && got == pinned {
+				t.Fatalf("empty spec.Dockerfile reproduced the pinned hash %s", pinned)
+			}
+			return "", err
+		},
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			root, base := baseline(t)
+			got, err := mutate(t, root)
+			if err == nil && got == base {
+				t.Fatalf("%s silently reproduced the baseline hash %s", name, base)
+			}
+		})
 	}
 }

@@ -27,7 +27,7 @@ import (
 )
 
 func TestPostgresCredentialBrokerAPIIsolationRotationRevocationAndAudit(t *testing.T) {
-	s := lifecyclePostgresStore(t)
+	s, _ := schemaStore(t)
 	ctx := t.Context()
 	admin, err := s.CreatePasswordUser(ctx, "credential-admin@example.test", "fixture-test-password", "admin")
 	if err != nil {
@@ -67,10 +67,19 @@ func TestPostgresCredentialBrokerAPIIsolationRotationRevocationAndAudit(t *testi
 	var authentications atomic.Int64
 	h := credentialapi.Handler{Store: s, Kube: kube, Providers: credentialapi.Providers(kube), Authenticate: func(_ context.Context, token string) (sessionstate.Server, error) {
 		authentications.Add(1)
-		if token != "fixture-pod-token" {
-			return sessionstate.Server{}, cb.ErrDenied
+		switch token {
+		case "fixture-pod-token":
+			return identity, nil
+		case "fixture-foreign-pod-token":
+			// A verified workload from a different namespace. The handler caches
+			// the verdict per token, so a distinct token is the way to present it.
+			foreign := identity
+			foreign.Namespace = "foreign"
+			return foreign, nil
 		}
-		return identity, nil
+		// A definite workload-token rejection. Any other error is a transient
+		// TokenReview failure, which the handler fails closed on with 503.
+		return sessionstate.Server{}, cb.ErrTokenRejected
 	}}
 	// Exercise real signed human authentication for management, with live
 	// directory refresh rather than synthetic namespace/role headers.
@@ -163,11 +172,9 @@ func TestPostgresCredentialBrokerAPIIsolationRotationRevocationAndAudit(t *testi
 	if w = resolve("fixture-pod-token"); w.Code != 200 || !strings.Contains(w.Body.String(), "fixture-upstream-value-one") {
 		t.Fatalf("authorized read: %d %s", w.Code, w.Body.String())
 	}
-	identity.Namespace = "foreign"
-	if w = resolve("fixture-pod-token"); w.Code != 403 || strings.Contains(w.Body.String(), "fixture-upstream") {
+	if w = resolve("fixture-foreign-pod-token"); w.Code != 403 || strings.Contains(w.Body.String(), "fixture-upstream") {
 		t.Fatal("verified workload namespace bypassed session binding")
 	}
-	identity.Namespace = server.Namespace
 	// Provider data changes are observed on the next call without redeployment.
 	if err = kube.Get(ctx, types.NamespacedName{Namespace: secret.Namespace, Name: secret.Name}, secret); err != nil {
 		t.Fatal(err)
@@ -305,8 +312,11 @@ func TestPostgresCredentialBrokerAPIIsolationRotationRevocationAndAudit(t *testi
 	if unchanged.Disabled || unchanged.Revision != 1 {
 		t.Fatal("audit failure changed source")
 	}
-	if authentications.Load() < 6 {
-		t.Fatal("runtime authentication not performed per request")
+	// The handler caches a valid verdict per token hash (credentialapi authCacheTTL),
+	// so authentication is not per request; every distinct token presented above
+	// (forged, pod, foreign pod) must still have been reviewed at runtime.
+	if authentications.Load() < 3 {
+		t.Fatal("runtime authentication not performed for every distinct token")
 	}
 	if err = s.DeleteCredential(ctx, passport.Principal{Subject: owner.ID}, team.Namespace, "bindings", "token", binding.Revision); err != nil {
 		t.Fatal(err)

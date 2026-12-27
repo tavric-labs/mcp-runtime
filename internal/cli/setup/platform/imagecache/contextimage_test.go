@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // ctxRegistry is an in-memory registry and local docker daemon.
@@ -393,7 +394,18 @@ func TestContextComponentSanitizes(t *testing.T) {
 }
 
 func TestSpecsDockerfilesExistAndDoctorSmokeMapped(t *testing.T) {
-	repoRoot := filepath.Join("..", "..", "..", "..", "..")
+	_, thisFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("cannot locate test source")
+	}
+	repoRoot := thisFile
+	for i := 0; i < 5; i++ { // imagecache -> platform -> setup -> cli -> internal -> repo
+		repoRoot = filepath.Dir(repoRoot)
+	}
+	repoRoot = filepath.Dir(repoRoot)
+	if _, err := os.Stat(filepath.Join(repoRoot, "go.mod")); err != nil {
+		t.Fatalf("repo root %s has no go.mod: %v", repoRoot, err)
+	}
 	for name, spec := range Specs {
 		if spec.Dockerfile == "" {
 			continue
@@ -418,4 +430,116 @@ func requireSymlinks(t *testing.T, err error) {
 		t.Fatalf("os.Symlink must work on %s: %v", runtime.GOOS, err)
 	}
 	t.Skipf("symlinks unsupported on %s: %v", runtime.GOOS, err)
+}
+
+func TestContextHashDockerfileAdjacentIgnoreIsHonored(t *testing.T) {
+	dir, df := newContext(t)
+	mustWrite(t, filepath.Join(dir, "gen", "out.txt"), "generated-v1")
+	// BuildKit prefers Dockerfile.dockerignore over the context .dockerignore,
+	// so only its patterns decide what is sent: gen/ is excluded, notes/ is not.
+	mustWrite(t, df+".dockerignore", "gen/\n")
+	base := hashOf(t, dir, df, nil, "linux/amd64")
+
+	mustWrite(t, filepath.Join(dir, "gen", "out.txt"), "generated-v2")
+	if got := hashOf(t, dir, df, nil, "linux/amd64"); got != base {
+		t.Fatalf("file excluded by Dockerfile.dockerignore changed hash: %s vs %s", got, base)
+	}
+	// notes/ is excluded only by ctx/.dockerignore, which BuildKit ignores here.
+	mustWrite(t, filepath.Join(dir, "notes", "README.md"), "now relevant")
+	if got := hashOf(t, dir, df, nil, "linux/amd64"); got == base {
+		t.Fatal("file excluded only by the shadowed ctx/.dockerignore must be hashed")
+	}
+}
+
+func TestContextHashHashesBothIgnoreFilesVerbatim(t *testing.T) {
+	dir, df := newContext(t)
+	mustWrite(t, df+".dockerignore", "gen/\n")
+	base := hashOf(t, dir, df, nil, "linux/amd64")
+
+	// A comment-only edit changes no matcher behavior but must change the hash.
+	mustWrite(t, df+".dockerignore", "gen/\n# comment\n")
+	afterAdjacent := hashOf(t, dir, df, nil, "linux/amd64")
+	if afterAdjacent == base {
+		t.Fatal("editing Dockerfile.dockerignore did not change the hash")
+	}
+	mustWrite(t, filepath.Join(dir, ".dockerignore"), "# docs\n\nnotes/\n*.log\n# comment\n")
+	if got := hashOf(t, dir, df, nil, "linux/amd64"); got == afterAdjacent {
+		t.Fatal("editing the shadowed ctx/.dockerignore did not change the hash")
+	}
+}
+
+func TestContextHashAdjacentIgnoreOutsideContextAndAbsence(t *testing.T) {
+	ctx := t.TempDir()
+	mustWrite(t, filepath.Join(ctx, "app"), "bin")
+	dfDir := t.TempDir()
+	df := filepath.Join(dfDir, "Dockerfile")
+	mustWrite(t, df, "FROM scratch\nCOPY app /app\n")
+	base := hashOf(t, ctx, df, nil, "linux/amd64")
+	mustWrite(t, df+".dockerignore", "app\n")
+	if got := hashOf(t, ctx, df, nil, "linux/amd64"); got == base {
+		t.Fatal("adding an adjacent ignore file outside the context did not change the hash")
+	}
+	// An empty ignore file differs from an absent one.
+	mustWrite(t, df+".dockerignore", "")
+	empty := hashOf(t, ctx, df, nil, "linux/amd64")
+	if err := os.Remove(df + ".dockerignore"); err != nil {
+		t.Fatal(err)
+	}
+	if got := hashOf(t, ctx, df, nil, "linux/amd64"); got != base || got == empty {
+		t.Fatalf("absent vs empty ignore file not distinguished (base %s empty %s got %s)", base, empty, got)
+	}
+}
+
+func ctxHashAt(t *testing.T, at time.Time, dir, df string) string {
+	t.Helper()
+	old := now
+	now = func() time.Time { return at }
+	t.Cleanup(func() { now = old })
+	return hashOf(t, dir, df, nil, "linux/amd64")
+}
+
+func TestContextHashBaseEpoch(t *testing.T) {
+	t.Setenv(baseEpochEnv, "")
+	week1 := time.Date(2026, 3, 2, 10, 0, 0, 0, time.UTC) // Monday, ISO week 10
+	sameWeek := time.Date(2026, 3, 8, 23, 0, 0, 0, time.UTC)
+	week2 := time.Date(2026, 3, 9, 1, 0, 0, 0, time.UTC)
+
+	t.Run("floating base rotates weekly", func(t *testing.T) {
+		dir, df := newContext(t)
+		mustWrite(t, df, "FROM alpine:3.20\nCOPY app /app\n")
+		a := ctxHashAt(t, week1, dir, df)
+		if b := ctxHashAt(t, sameWeek, dir, df); b != a {
+			t.Fatalf("hash changed inside a week: %s vs %s", a, b)
+		}
+		if c := ctxHashAt(t, week2, dir, df); c == a {
+			t.Fatal("floating base hash did not change across ISO weeks")
+		}
+	})
+	t.Run("digest pinned base is stable", func(t *testing.T) {
+		dir, df := newContext(t)
+		mustWrite(t, df, "FROM alpine:3.20@sha256:"+strings.Repeat("a", 64)+"\nCOPY app /app\n")
+		if a, c := ctxHashAt(t, week1, dir, df), ctxHashAt(t, week2, dir, df); a != c {
+			t.Fatalf("pinned hash changed across weeks: %s vs %s", a, c)
+		}
+	})
+	t.Run("env override replaces the week", func(t *testing.T) {
+		dir, df := newContext(t)
+		mustWrite(t, df, "FROM python:3.12-alpine\n")
+		t.Setenv(baseEpochEnv, "pinned-1")
+		a, c := ctxHashAt(t, week1, dir, df), ctxHashAt(t, week2, dir, df)
+		if a != c {
+			t.Fatalf("override should freeze the epoch: %s vs %s", a, c)
+		}
+		t.Setenv(baseEpochEnv, "pinned-2")
+		if d := ctxHashAt(t, week1, dir, df); d == a {
+			t.Fatal("changing the override did not change the hash")
+		}
+	})
+	t.Run("unresolved ARG base counts as floating", func(t *testing.T) {
+		dir, df := newContext(t)
+		mustWrite(t, df, "ARG BASE=alpine\nFROM ${BASE}\n")
+		if a, c := ctxHashAt(t, week1, dir, df), ctxHashAt(t, week2, dir, df); a == c {
+			t.Fatal("ARG-substituted base must be treated as floating")
+		}
+	})
 }
