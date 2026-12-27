@@ -78,6 +78,12 @@ func admitRegistryPush(p principal, target string, scope topology.Scope, lim reg
 	forbidden := func(msg string) error {
 		return &registryPushRequestError{status: http.StatusForbidden, message: msg}
 	}
+	// The target later names the skopeo destination inside a helper pod that
+	// can hold the registry publisher credential: accept only a strict image
+	// reference, whoever the caller is.
+	if err := registrypush.ValidateTarget(target); err != nil {
+		return nil, &registryPushRequestError{status: http.StatusBadRequest, message: err.Error()}
+	}
 	namespace, teamSlug, err := registryPushAuthContext(target, scope, p)
 	if err != nil {
 		return nil, forbidden(err.Error())

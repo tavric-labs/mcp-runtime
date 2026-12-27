@@ -61,6 +61,9 @@ func PushDockerArchive(ctx context.Context, client kubernetes.Interface, restCon
 	if tarPath == "" || target == "" {
 		return fmt.Errorf("tar path and target are required")
 	}
+	if err := ValidateTarget(target); err != nil {
+		return err
+	}
 	helperNS := strings.TrimSpace(cfg.HelperNamespace)
 	if helperNS == "" {
 		helperNS = "registry"
@@ -173,23 +176,29 @@ const (
 	HelperLabelValue = "registry-push-helper"
 )
 
+// helperFetchAndPushScript is a constant: request values reach it only as
+// positional parameters, so the shell never parses them. Parameters are the
+// transfer header, the tar fetch URL, the local tar path and the skopeo
+// destination; any remaining parameters are extra skopeo copy flags.
+const helperFetchAndPushScript = `set -eu
+header=$1 url=$2 tar=$3 dest=$4
+shift 4
+curl -fsSL --retry 5 --retry-delay 1 --retry-connrefused -H "$header" -o "$tar" "$url"
+attempt=0
+until skopeo copy --retry-times=5 --dest-tls-verify=false "$@" "docker-archive:$tar" "$dest"; do
+  attempt=$((attempt + 1))
+  if [ "$attempt" -ge 10 ]; then exit 1; fi
+  sleep 1
+done`
+
 func helperCommand(cfg Config, pushTarget string) []string {
 	if url := strings.TrimSpace(cfg.TarFetchURL); url != "" {
 		token := strings.TrimSpace(cfg.TarFetchToken)
-		authFlag := ""
+		argv := []string{"sh", "-c", helperFetchAndPushScript, "sh", TransferTokenHeader + ": " + token, url, defaultImageTarPath, "docker://" + pushTarget}
 		if cfg.AuthSecretName != "" {
-			authFlag = " --dest-authfile=/registry-publisher/config.json"
+			argv = append(argv, "--dest-authfile=/registry-publisher/config.json")
 		}
-		script := fmt.Sprintf(
-			"set -eu; curl -fsSL --retry 5 --retry-delay 1 --retry-connrefused -H %q -o %q %q; attempt=0; until skopeo copy --retry-times=5 --dest-tls-verify=false%s docker-archive:%q docker://%s; do attempt=$((attempt + 1)); if [ \"$attempt\" -ge 10 ]; then exit 1; fi; sleep 1; done",
-			TransferTokenHeader+": "+token,
-			defaultImageTarPath,
-			url,
-			authFlag,
-			defaultImageTarPath,
-			pushTarget,
-		)
-		return []string{"sh", "-c", script}
+		return argv
 	}
 	return []string{"sh", "-c", "while true; do sleep 3600; done"}
 }

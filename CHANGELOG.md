@@ -7,6 +7,19 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ## [Unreleased]
 
+### Security
+
+- Registry push: the image reference in a push request can no longer be
+  interpreted by the shell in the in-cluster push helper pod. A member of any
+  team could previously craft a target that ran commands in that pod, which
+  mounts the platform registry publisher credential when the registry uses
+  token authentication. The helper now runs a fixed script and receives the
+  target, transfer URL and token as plain arguments, and the push API rejects
+  any target that is not a well-formed image reference
+  (`registry[:port]/repository[:tag][@digest]`, lowercase repository path) with
+  400 before the image is uploaded. Deploy with an ordinary `mcp-runtime
+  update`. ([#1015](https://github.com/tavric-labs/mcp-runtime/issues/1015))
+
 ## [0.25.0] - 2026-12-27
 
 This release is breaking: API request and response bodies are now snake_case,
