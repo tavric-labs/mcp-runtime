@@ -47,10 +47,14 @@ classify_path() {
       # its offline guard/stage tests run in CI without a Kind cluster.
       return
       ;;
-    test/e2e/api_platform_flows.py)
-      # A scenario's own test code must run that scenario.
-      add_scenario "api-platform"
-      add_scenario "multitenancy"
+    test/e2e/api_platform_*.py)
+      # A scenario's own test code must run that scenario: the entry script
+      # api_platform_flows.py and its section modules. The offline *_test.py
+      # files only need the baseline, like any other test/e2e path.
+      if [[ "${path}" != *_test.py ]]; then
+        add_scenario "api-platform"
+        add_scenario "multitenancy"
+      fi
       return
       ;;
     test/e2e/ui_auth_flows.py)
