@@ -374,3 +374,53 @@ func TestAuthUseCheckVerifiesAgainstPlatform(t *testing.T) {
 		t.Fatalf("current = %q, want stale", c.Current)
 	}
 }
+
+func TestAuthCheckReportsEachProfileAndFailsOnRejectedKey(t *testing.T) {
+	saveTestProfiles(t, "stale", "good", "offline") // offline is current
+	prev := httpDoHook
+	defer func() { httpDoHook = prev }()
+	httpDoHook = func(r *http.Request) (*http.Response, error) {
+		switch r.Header.Get("x-api-key") {
+		case "tok-stale":
+			return &http.Response{StatusCode: http.StatusUnauthorized, Body: io.NopCloser(bytes.NewReader(nil))}, nil
+		case "tok-offline":
+			return nil, errors.New("dial tcp: connection refused")
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(nil))}, nil
+	}
+	cmd := (&manager{}).NewCheckCmd()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	err := cmd.RunE(cmd, nil)
+	if err == nil {
+		t.Fatal("a rejected key must make the command fail")
+	}
+	got := out.String()
+	for _, want := range []string{"good", "ok", "stale", "rejected", "offline", "unreachable", "* offline"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("output missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "tok-") {
+		t.Errorf("output leaked a token:\n%s", got)
+	}
+
+	// Only unreachable profiles: reported, but not an error.
+	httpDoHook = func(*http.Request) (*http.Response, error) { return nil, errors.New("refused") }
+	cmd = (&manager{}).NewCheckCmd()
+	cmd.SetOut(io.Discard)
+	if err := cmd.RunE(cmd, nil); err != nil {
+		t.Fatalf("unreachable-only should not fail: %v", err)
+	}
+
+	// Named profile limits the check.
+	cmd = (&manager{}).NewCheckCmd()
+	out.Reset()
+	cmd.SetOut(&out)
+	httpDoHook = func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(nil))}, nil
+	}
+	if err := cmd.RunE(cmd, []string{"good"}); err != nil || strings.Contains(out.String(), "stale") {
+		t.Fatalf("err=%v out=%s", err, out.String())
+	}
+}

@@ -167,6 +167,7 @@ func readCommand(kind string, item bool) *cobra.Command {
 		return printMetadata(cmd, result)
 	}}
 	cmd.Flags().StringVar(&ns, "namespace", "", "Managed namespace (required)")
+	_ = cmd.MarkFlagRequired("namespace")
 	return cmd
 }
 
@@ -189,6 +190,7 @@ func deleteCommand(kind string) *cobra.Command {
 		return printMetadata(cmd, result)
 	}}
 	cmd.Flags().StringVar(&ns, "namespace", "", "Managed namespace (required)")
+	_ = cmd.MarkFlagRequired("namespace")
 	cmd.Flags().Int64Var(&revision, "revision", 0, "Exact revision returned by get")
 	cmd.Flags().BoolVar(&yes, "yes", false, "Confirm metadata deletion")
 	return cmd
