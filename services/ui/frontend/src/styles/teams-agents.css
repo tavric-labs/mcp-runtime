@@ -52,3 +52,8 @@
   .agents-summary > .btn { margin-left: calc(var(--space-2) * -1); }
   .team-password-toggle { min-height: 44px; }
 }
+
+/* The pinned Actions cell matches a quiet (inactive) row. */
+@media (min-width: 641px) {
+  .data-table tbody tr:has(.agent-row-quiet) > .col-actions { background-color: var(--surface-sunken); }
+}

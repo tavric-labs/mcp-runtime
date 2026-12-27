@@ -57,6 +57,16 @@ function renderTemplate(template: unknown, context: unknown): ReactNode {
   return template as ReactNode;
 }
 
+// The column name shown beside a value when a row is laid out as a card.
+function columnLabel(header: unknown, id: string): string {
+  return typeof header === "string" ? header : id;
+}
+
+function cellClass(id: string, numeric?: boolean): string | undefined {
+  const names = [numeric ? "num" : "", id === "actions" ? "col-actions" : ""].filter(Boolean);
+  return names.length ? names.join(" ") : undefined;
+}
+
 function sortLabel(direction: false | "asc" | "desc"): string {
   if (direction === "asc") return "ascending";
   if (direction === "desc") return "descending";
@@ -144,6 +154,7 @@ export function DataTable<T extends RowData>({
           className={`data-table${columns.some((column) => column.meta?.width !== undefined) ? " data-table-fixed" : ""}`}
           style={minWidth === undefined ? undefined : { minWidth }}
           data-testid={testId}
+          role="table"
         >
           <caption className="visually-hidden">{caption}</caption>
           <colgroup>
@@ -151,9 +162,9 @@ export function DataTable<T extends RowData>({
               <col key={column.id} style={{ width: column.columnDef.meta?.width }} />
             ))}
           </colgroup>
-          <thead>
+          <thead role="rowgroup">
             {table.getHeaderGroups().map((group) => (
-              <tr key={group.id}>
+              <tr key={group.id} role="row">
                 {group.headers.map((header) => {
                   const canSort = header.column.getCanSort?.() ?? false;
                   const direction = header.column.getIsSorted?.() ?? false;
@@ -162,8 +173,10 @@ export function DataTable<T extends RowData>({
                     <th
                       key={header.column.id}
                       scope="col"
+                      role="columnheader"
                       aria-sort={canSort ? (sortLabel(direction) as "ascending" | "descending" | "none") : undefined}
-                      className={meta?.numeric ? "num" : undefined}
+                      className={cellClass(header.column.id, meta?.numeric)}
+                      data-sortable={canSort ? "true" : undefined}
                     >
                       {canSort ? (
                         <button
@@ -194,10 +207,10 @@ export function DataTable<T extends RowData>({
               </tr>
             ))}
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {pageRows.length === 0 ? (
-              <tr>
-                <td colSpan={columns.length} className="table-empty" data-testid={emptyTestId ?? `${testId}-empty`}>
+              <tr role="row">
+                <td role="cell" colSpan={columns.length} className="table-empty" data-testid={emptyTestId ?? `${testId}-empty`}>
                   {emptyMessage}
                 </td>
               </tr>
@@ -209,17 +222,19 @@ export function DataTable<T extends RowData>({
                     key={key}
                     className={selectedKey && key === selectedKey ? "is-selected" : undefined}
                     data-testid={rowTestId ?? `${testId}-row`}
+                    role="row"
                     onClick={onRowClick ? () => onRowClick(row.original) : undefined}
                   >
                     {row.getAllCells().map((cell) => {
                       const meta = cell.column.columnDef.meta;
                       const content = renderTemplate(cell.column.columnDef.cell, cell.getContext());
+                      const label = columnLabel(cell.column.columnDef.header, cell.column.id);
                       return meta?.rowHeader ? (
-                        <th key={cell.column.id} scope="row">
+                        <th key={cell.column.id} scope="row" role="rowheader" data-label={label}>
                           {content}
                         </th>
                       ) : (
-                        <td key={cell.column.id} className={meta?.numeric ? "num" : undefined}>
+                        <td key={cell.column.id} role="cell" className={cellClass(cell.column.id, meta?.numeric)} data-label={label}>
                           {content}
                         </td>
                       );

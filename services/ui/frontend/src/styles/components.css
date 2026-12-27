@@ -1665,3 +1665,70 @@ a.btn, a.btn:hover { text-decoration: none; }
   .proportion-fill { forced-color-adjust: none; background: Highlight; }
   .state-error { border-width: 2px; }
 }
+
+/* Actions stay reachable -------------------------------------------------- */
+/* A wide table scrolls sideways inside its region. Its Actions column is
+   pinned to the right edge so the row's controls never scroll out of view. */
+@media (min-width: 641px) {
+  .data-table :is(th, td).col-actions {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    background-color: var(--surface);
+    box-shadow: -1px 0 0 var(--border);
+  }
+  .data-table thead th.col-actions { background-color: var(--surface); }
+  .data-table tbody tr:hover > .col-actions { background-color: var(--surface-hover, var(--surface)); }
+  .data-table tbody tr.is-selected > .col-actions { background-color: var(--surface-selected, var(--surface)); }
+}
+
+/* Phones: one card per row ------------------------------------------------- */
+/* Below 640px a table cannot show its columns side by side without scrolling.
+   Each row becomes a card that lists its values under their column names; the
+   header row shrinks to the sort controls. Roles are set explicitly on the
+   elements, because block layout drops the native table semantics. */
+@media (max-width: 640px) {
+  .table-region { overflow-x: visible; background-image: none; }
+  .data-table,
+  .data-table-fixed { display: block; min-width: 0 !important; table-layout: auto; }
+  .data-table colgroup { display: none; }
+  .data-table :is(thead, tbody, tr, th, td) { display: block; }
+  .data-table thead tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--border);
+  }
+  .data-table thead th { padding: 0; border: 0; }
+  .data-table thead th:not([data-sortable]) { display: none; }
+  .data-table thead tr:not(:has(th[data-sortable])) { display: none; }
+  .data-table tbody tr { padding: var(--space-3); border-bottom: 1px solid var(--border); }
+  .data-table tbody tr:last-child { border-bottom: 0; }
+  /* The label sits in a fixed left column; the cell's own content flows
+     normally beside it, however many elements it has. */
+  .data-table tbody :is(th, td) {
+    position: relative;
+    min-height: 28px;
+    padding: var(--space-1) 0 var(--space-1) calc(34% + var(--space-3));
+    border: 0;
+    text-align: left;
+    min-width: 0 !important;
+    white-space: normal !important;
+  }
+  .data-table tbody :is(th, td)::before {
+    content: attr(data-label);
+    position: absolute;
+    left: 0;
+    top: var(--space-1);
+    width: 34%;
+    color: var(--text-secondary);
+    font-size: var(--fs-meta);
+    font-weight: 500;
+    line-height: var(--lh-body);
+  }
+  .data-table tbody td.table-empty { padding-left: 0; }
+  .data-table tbody td.table-empty::before { content: none; }
+  .data-table tbody tr > :first-child > .link-button { white-space: normal; overflow-wrap: anywhere; }
+  .data-table .cell-code { white-space: normal; overflow-wrap: anywhere; }
+}

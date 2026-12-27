@@ -74,3 +74,34 @@ test("a member sees subjects and states without row management actions", async (
   await expect(page.locator(".access-row-actions")).toHaveCount(0);
   expect(writes).toEqual([]);
 });
+
+test("row actions stay in view on a laptop and tables do not scroll sideways on a phone", async ({ page }) => {
+  await fixture(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/#/access");
+  const sessionActions = page.getByLabel("Actions for session build-session", { exact: true });
+  await expect(page.getByTestId("sessions-table")).toContainText("build-session");
+  await sessionActions.scrollIntoViewIfNeeded();
+  // The sessions table is wider than its region at this width. Its Actions
+  // column is pinned, so the control is inside the region without scrolling it.
+  const inside = await sessionActions.evaluate(element => {
+    const region = element.closest(".table-region")!;
+    region.scrollLeft = 0;
+    const box = element.getBoundingClientRect();
+    const bounds = region.getBoundingClientRect();
+    return box.left >= bounds.left && box.right <= bounds.right + 1;
+  });
+  expect(inside).toBe(true);
+  await sessionActions.click();
+  await expect(page.getByTestId("session-toggle").first()).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.reload();
+  await expect(page.getByTestId("sessions-table")).toContainText("build-session");
+  const scrolling = await page.evaluate(() => [...document.querySelectorAll(".table-region")].filter(region => region.scrollWidth > region.clientWidth + 1).length);
+  expect(scrolling).toBe(0);
+  // Each value carries its column name, since the header row is not shown.
+  const firstCell = page.getByTestId("sessions-table").locator("tbody tr").first().locator("td").first();
+  expect(await firstCell.evaluate(element => getComputedStyle(element, "::before").content)).toContain("Server");
+  await expect(page.getByTestId("sessions-table").getByRole("row").nth(1)).toBeVisible();
+});
