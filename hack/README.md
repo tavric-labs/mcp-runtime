@@ -37,6 +37,7 @@ those workflows rather than duplicating cluster management.
 | Preview base namespace retirement | `deploy/reference/base-namespace-retirement.md` | Preview-only deployment note; trust bundle to `mcp-platform`, then explicit removal of the legacy namespace after verification |
 | Preview platform token keys | `deploy/reference/platform-token-keys.md` | Preview-only deployment and rotation note for the ES256 signing key pair; existing backup/update workflows, no HS256 fallback |
 | Preview Grafana SSO migration | `deploy/reference/scoped-grafana-sso.md` | Preparation-only checklist; explicit source/configuration and deployment approval, supported setup, browser/network isolation evidence and rehearsed rollback |
+| Preview v0.26.0 central gateway | `deploy/reference/central-gateway-v0.26.0.md` | Preparation-only checklist; `setup` before `update`, verification, `MCP_CENTRAL_GATEWAY` recovery switch |
 | Go package documentation | `deploy/pkgsite/` | CI-built image, isolated source rewrite, tested remote rollback |
 | Generated Go header | `boilerplate.go.txt` | Code-generation asset |
 

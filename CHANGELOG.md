@@ -7,6 +7,14 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-28
+
+This release is breaking: MCP traffic now goes through a central gateway, and
+an existing install must run `mcp-runtime setup` from this release before
+`mcp-runtime update` will proceed. No data reset or restore is needed. The
+reference platform follows the
+[v0.26.0 central gateway note](hack/deploy/reference/central-gateway-v0.26.0.md).
+
 ### Added
 
 - Central MCP gateway
@@ -35,11 +43,12 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
     annotations.
   - MCP requests take one more network hop, and an outage of every central
     gateway replica stops MCP traffic to all routed servers (the console and
-    APIs are not affected). The added latency, the sustainable stream
-    concurrency and how far the tenant limit drifts across replicas have not
-    been measured, and the feature has not yet been piloted on a live
-    cluster. The tenant limit is approximate: each replica enforces its share
-    of the configured value.
+    APIs are not affected). The pilot has run on Kind in CI only, with one and
+    two gateway replicas: there the hop added 0.3 to 1.3 ms at the median.
+    Sustainable stream concurrency and how far the tenant limit drifts across
+    replicas have not been measured, and nothing has run on staging-scale or
+    production traffic. The tenant limit is approximate: each replica
+    enforces its share of the configured value.
   - New client-visible responses, each with the header
     `X-MCP-Central-Gateway: 1`: `404 route_not_found`,
     `429 tenant_limit_exceeded`, `503 target_unavailable`,
@@ -53,7 +62,7 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
   See [Central MCP gateway](docs/platform-services.md#central-mcp-gateway) for
   operation and the [design](docs/internals/central-gateway-design.md) for the
-  decisions and the phases that have not been run.
+  decisions, the pilot results and what they do not show.
 
 ### Fixed
 
@@ -1483,7 +1492,9 @@ upgrade from 0.4.x; see the migration note under **Changed**.
 
 - Targeted platform updates through `mcp-runtime update`, including embedded CRD updates and `--build` to build/push missing component images before rollout ([#491](https://github.com/mcp-runtime/mcp-runtime/pull/491)).
 
-[Unreleased]: https://github.com/tavric-labs/mcp-runtime/compare/v0.24.1...HEAD
+[Unreleased]: https://github.com/tavric-labs/mcp-runtime/compare/v0.26.0...HEAD
+[0.26.0]: https://github.com/tavric-labs/mcp-runtime/compare/v0.25.0...v0.26.0
+[0.25.0]: https://github.com/tavric-labs/mcp-runtime/compare/v0.24.1...v0.25.0
 [0.24.1]: https://github.com/tavric-labs/mcp-runtime/compare/v0.24.0...v0.24.1
 [0.24.0]: https://github.com/tavric-labs/mcp-runtime/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/tavric-labs/mcp-runtime/compare/v0.22.0...v0.23.0
