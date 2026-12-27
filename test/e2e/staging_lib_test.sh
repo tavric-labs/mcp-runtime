@@ -604,6 +604,14 @@ monitor_api_profile_case() (
 )
 expect_ok "monitor grant management uses isolated supported API CLI profile" monitor_api_profile_case
 
+# The CLI prints sessions in the API's snake_case form. A reader of the earlier
+# camelCase name fails the stage after every assertion has already passed.
+monitor_session_user_case() (
+  [[ "$(staging_monitor_session_user '{"name":"s","subject":{"human_id":"11111111-2222-3333-4444-555555555555","agent_id":"agt_1"}}')" == 11111111-2222-3333-4444-555555555555 ]] &&
+    ! staging_monitor_session_user '{"name":"s","subject":{"agent_id":"agt_1"}}' >/dev/null 2>&1
+)
+expect_ok "monitor stage reads the session user from the API's snake_case subject" monitor_session_user_case
+
 deactivation_acceptance_case() (
   local scenario="$1" flag="${TMP}/deactivated-${1}"
   WORK_DIR="${TMP}/deactivation-${1}" STAGING_ARTIFACT_DIR="${TMP}/deactivation-${1}/artifacts"

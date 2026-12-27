@@ -150,6 +150,12 @@ staging_monitor_expect_call() {
   return 1
 }
 
+# Prints the human a session belongs to, from `access session get` output. The
+# CLI prints the API form, so the subject fields are snake_case.
+staging_monitor_session_user() {
+  jq -er '.subject.human_id | select(type == "string" and length > 0)' <<<"$1"
+}
+
 staging_monitor_cleanup() {
   local status=$?
   trap - EXIT
@@ -208,7 +214,10 @@ staging_check_grant_monitor() (
   staging_monitor_apply enforce "${STAGING_MONITOR_GRANT}" "${dir}/grant.yaml" || return 1
   staging_monitor_expect_call "${dir}" "${credential_dir}" "${mcp_session}" enforce "${evidence}/enforce.json" || return 1
   local user_id
-  user_id="$(jq -er '.subject.humanID' <<<"${session_json}")" || return 1
+  user_id="$(staging_monitor_session_user "${session_json}")" || {
+    staging_err "session ${STAGING_MONITOR_SESSION} has no subject.human_id in the CLI output"
+    return 1
+  }
   staging_state_set STAGING_MONITOR_CREDENTIAL_DIR "${credential_dir}" || return 1
   staging_state_set STAGING_MONITOR_SESSION "${STAGING_MONITOR_SESSION}" || return 1
   staging_state_set STAGING_MONITOR_MCP_SESSION "${mcp_session}" || return 1
