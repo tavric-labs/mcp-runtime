@@ -62,6 +62,8 @@ export function AppShell({
 }: AppShellProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [navFilter, setNavFilter] = useState("");
+  const [announcement, setAnnouncement] = useState("");
+  const navFilterRef = useRef<HTMLInputElement>(null);
   const menuToggleRef = useRef<HTMLButtonElement>(null);
   const mobileNavRef = useRef<HTMLElement>(null);
   const tabs = visibleWorkspaceTabs(auth);
@@ -100,7 +102,9 @@ export function AppShell({
     if (previousPage.current === page) return;
     previousPage.current = page;
     if (window.scrollY > 0) window.scrollTo(0, 0);
-  }, [page]);
+    // A hash change is silent to a screen reader, so name the page that opened.
+    setAnnouncement(`${currentLabel} page`);
+  }, [page, currentLabel]);
 
   useEffect(() => {
     document.title = `${currentLabel} · MCP Runtime`;
@@ -108,7 +112,9 @@ export function AppShell({
 
   useEffect(() => {
     if (!menuOpen) return;
+    let tabbing = false;
     function onKeyDown(event: KeyboardEvent) {
+      tabbing = event.key === "Tab";
       if (event.key === "Escape") {
         setMenuOpen(false);
         menuToggleRef.current?.focus();
@@ -120,13 +126,24 @@ export function AppShell({
       setMenuOpen(false);
       menuToggleRef.current?.focus();
     }
-    // Move focus into the menu so keyboard and screen-reader users land in it.
-    mobileNavRef.current?.querySelector<HTMLElement>("button, a[href]")?.focus();
+    // Tabbing out of the menu must not leave it open over the page. Pointer
+    // presses are handled by onOutsideClick, which also restores focus.
+    function onFocusIn(event: FocusEvent) {
+      const target = event.target as Node | null;
+      if (!tabbing || !target || mobileNavRef.current?.contains(target) || menuToggleRef.current?.contains(target)) return;
+      setMenuOpen(false);
+    }
+    // Move focus into the menu so keyboard and screen-reader users land in it:
+    // on the current page when it is listed, otherwise on the first item.
+    const nav = mobileNavRef.current;
+    (nav?.querySelector<HTMLElement>('[aria-current="page"]') || nav?.querySelector<HTMLElement>("button, a[href]"))?.focus();
     document.addEventListener("keydown", onKeyDown);
     document.addEventListener("click", onOutsideClick);
+    document.addEventListener("focusin", onFocusIn);
     return () => {
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("click", onOutsideClick);
+      document.removeEventListener("focusin", onFocusIn);
     };
   }, [menuOpen]);
 
@@ -170,15 +187,20 @@ export function AppShell({
         </div>
         {auth.authenticated ? <label className="sidebar-filter">
           <Icon name="search" size={14} />
-          <input type="search" aria-label="Filter navigation" placeholder="Filter navigation…"
-            value={navFilter} onChange={(event) => setNavFilter(event.target.value)} />
+          <input type="search" aria-label="Filter navigation" placeholder="Filter navigation…" ref={navFilterRef}
+            value={navFilter} onChange={(event) => setNavFilter(event.target.value)}
+            onKeyDown={(event) => { if (event.key === "Escape" && navFilter) setNavFilter(""); }} />
         </label> : null}
         <nav className="primary-nav" aria-label="Primary">
           {filteredGroups.map((group) => <div className="sidebar-group" key={group.label}>
             <h2>{group.label}</h2>
             <ul className="primary-nav-list">{group.items.map((item) => navItem(item))}</ul>
           </div>)}
-          {!filteredGroups.length ? <p className="sidebar-empty" role="status">No matching pages.</p> : null}
+          {!filteredGroups.length ? <div className="sidebar-empty">
+            <p role="status">No matching pages.</p>
+            {query ? <Button variant="ghost" size="sm" onClick={() => { setNavFilter(""); navFilterRef.current?.focus(); }}>
+              Clear filter</Button> : null}
+          </div> : null}
         </nav>
         {!auth.authenticated ? <div className="sidebar-callout" data-testid="sidebar-signin-callout">
           <p>Sign in to see what your account can access.</p>
@@ -203,10 +225,12 @@ export function AppShell({
             />
           </span>
 
-          <div className="console-breadcrumb" aria-label="Current workspace">
-            <Icon name="gauge" size={14} /><span>Console</span>
-            <Icon name="chevronRight" size={12} /><strong>{currentLabel}</strong>
-          </div>
+          <nav className="console-breadcrumb" aria-label="Breadcrumb">
+            <ol>
+              <li><Icon name="gauge" size={14} /><span>Console</span></li>
+              <li><Icon name="chevronRight" size={12} /><strong aria-current="page">{currentLabel}</strong></li>
+            </ol>
+          </nav>
 
           <div className="topbar-actions">
             <span className={`session-indicator${auth.authenticated ? " is-authenticated" : ""}`}>
@@ -226,13 +250,11 @@ export function AppShell({
               type="button"
               className="icon-btn"
               aria-label={`Switch to ${nextTheme} mode`}
-              aria-pressed={theme === "light"}
               title={`Switch to ${nextTheme} mode`}
               onClick={onToggleTheme}
               data-testid="theme-toggle"
             >
               <Icon name={theme === "dark" ? "moon" : "sun"} />
-              <span className="visually-hidden">{theme === "dark" ? "Dark" : "Light"}</span>
             </button>
 
             <button
@@ -262,11 +284,18 @@ export function AppShell({
           <h2>{group.label}</h2>
           <ul className="mobile-nav-list">{group.items.map((item) => navItem(item, true))}</ul>
         </div>)}
+        {!auth.authenticated ? <div className="sidebar-callout">
+          <p>Sign in to see what your account can access.</p>
+          <Button variant="primary" icon="login" block onClick={() => { setMenuOpen(false); onSignIn(); }}
+            data-testid="mobile-signin-button">Sign in</Button>
+        </div> : null}
         <a className="sidebar-docs" href={docsPath()} target="_blank" rel="noreferrer">
           <Icon name="book" size={15} /> Documentation <Icon name="external" size={12} />
           <span className="visually-hidden"> (opens in a new tab)</span>
         </a>
       </nav>
+
+      <p className="visually-hidden" role="status" data-testid="route-announcer">{announcement}</p>
 
       <main className="main" id="workspace-content" tabIndex={-1}>
         <PageErrorBoundary resetKey={page}>{children}</PageErrorBoundary>

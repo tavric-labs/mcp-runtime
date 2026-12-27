@@ -368,6 +368,111 @@ describe("App", () => {
     expect(document.querySelector("iframe")).toBeNull();
   });
 
+  it("explains a rejected key and offers the account form without revealing the key", async () => {
+    const user = userEvent.setup();
+    stubRoutes({
+      "/auth/status": SIGNED_OUT,
+      "/auth/login": { status: 401, body: { error: "unauthorized" } },
+    });
+
+    renderApp();
+    await openAccountSignIn(user);
+    await user.click(screen.getByTestId("signin-mode-api-key"));
+    await user.type(screen.getByTestId("login-api-key"), "mcpk_personal_secret");
+    await user.click(screen.getByTestId("login-submit"));
+
+    const error = await screen.findByTestId("login-error");
+    expect(error).toHaveTextContent("Keys from the API keys page are for the CLI, agents and CI");
+    expect(error).toHaveTextContent("Email and password");
+    expect(document.body).not.toHaveTextContent("mcpk_personal_secret");
+
+    await user.click(screen.getByTestId("signin-switch-to-account"));
+    expect(screen.getByTestId("login-email")).toHaveFocus();
+    expect(screen.queryByTestId("login-error")).not.toBeInTheDocument();
+  });
+
+  it("says what to do after a rejected password without saying whether the account exists", async () => {
+    const user = userEvent.setup();
+    stubRoutes({
+      "/auth/status": SIGNED_OUT,
+      "/auth/login": { status: 401, body: { error: "unauthorized" } },
+    });
+
+    renderApp();
+    await openAccountSignIn(user);
+    await user.type(screen.getByTestId("login-email"), "nobody@example.com");
+    await user.type(screen.getByTestId("login-password"), "wrong");
+    await user.click(screen.getByTestId("login-submit"));
+
+    const error = await screen.findByTestId("login-error");
+    expect(error).toHaveTextContent("Check both and try again");
+    expect(error).toHaveTextContent("ask a platform administrator");
+    expect(error).not.toHaveTextContent(/no account|not found|does not exist|wrong password/i);
+  });
+
+  it("names the destination on the sign-in page for a deep link", async () => {
+    const user = userEvent.setup();
+    window.location.hash = "#/keys";
+    stubRoutes({ "/auth/status": SIGNED_OUT, ...EMPTY_CATALOG });
+
+    renderApp();
+    await openAccountSignIn(user);
+
+    expect(await screen.findByText(/Sign in to continue to API keys\./)).toBeInTheDocument();
+  });
+
+  it("tells a non-admin why an admin link opened Servers, without calling admin APIs", async () => {
+    const user = userEvent.setup();
+    window.location.hash = "#/admin/overview";
+    const { calls } = stubRoutes({
+      "/auth/status": { status: 200, body: { authenticated: true, principal: { role: "user", subject: "me" } } },
+      ...EMPTY_CATALOG,
+    });
+
+    renderApp();
+
+    const notice = await screen.findByTestId("route-notice");
+    expect(notice).toHaveTextContent("You do not have access to Administration.");
+    expect(notice).toHaveTextContent("platform administrator");
+    expect(window.location.hash).toBe("#/servers");
+    expect(calls.filter((call) => call.url.includes("/admin/"))).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByTestId("route-notice")).not.toBeInTheDocument();
+  });
+
+  it("drops the no-access notice once the person moves to another page", async () => {
+    const user = userEvent.setup();
+    window.location.hash = "#/admin/teams";
+    stubRoutes({
+      "/auth/status": { status: 200, body: { authenticated: true, principal: { role: "user", subject: "me" } } },
+      ...EMPTY_CATALOG,
+    });
+
+    renderApp();
+    await screen.findByTestId("route-notice");
+    await user.click(screen.getByTestId("workspace-tab-agents"));
+
+    await waitFor(() => expect(screen.queryByTestId("route-notice")).not.toBeInTheDocument());
+  });
+
+  it("says when an address matches no page instead of silently showing Servers", async () => {
+    const user = userEvent.setup();
+    window.location.hash = "#/no-such-page";
+    stubRoutes({ "/auth/status": SIGNED_OUT, ...EMPTY_CATALOG });
+
+    renderApp();
+
+    const notice = await screen.findByTestId("route-notice");
+    expect(notice).toHaveTextContent("Page not found.");
+    expect(notice).not.toHaveTextContent("no-such-page");
+    expect(await screen.findByTestId("catalog-signed-out")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByTestId("route-notice")).not.toBeInTheDocument();
+    expect(window.location.hash).toBe("#/servers");
+  });
+
   it("keeps a signed-out deep link on its route and shows its signed-out state", async () => {
     window.location.hash = "#/keys";
     stubRoutes({ "/auth/status": SIGNED_OUT, ...EMPTY_CATALOG });

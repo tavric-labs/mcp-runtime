@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { nextRouteHash, signInRoute } from "./nextRoute";
-import { parseRoute } from "./route";
+import { isKnownRouteHash, parseRoute } from "./route";
 
 describe("sign-in next route", () => {
   it.each([
@@ -43,4 +43,19 @@ describe("sign-in next route", () => {
     expect(route.workspace).toBe("signin");
     expect(nextRouteHash(route.params.next)).toBe("#/access?team=a");
   });
+});
+
+describe("known route hashes", () => {
+  it("opens Servers for a malformed address instead of failing", () => {
+    expect(parseRoute("#/%").workspace).toBe("servers");
+  });
+
+  it.each(["", "#", "#/", "#/servers", "#/keys?x=1", "#/admin/overview", "#/signin?next=%23%2Fkeys"])(
+    "treats %j as a console page",
+    (hash) => expect(isKnownRouteHash(hash)).toBe(true)
+  );
+
+  it.each(["#/nope", "#/Servers", "#servers-list", "#/%"])("treats %j as unknown", (hash) =>
+    expect(isKnownRouteHash(hash)).toBe(false)
+  );
 });

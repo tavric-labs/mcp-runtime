@@ -1,22 +1,34 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { HOME, formatRoute, parseRoute, sameRoute, type Route, type WorkspaceId } from "./route";
+import { HOME, formatRoute, isKnownRouteHash, parseRoute, sameRoute, type Route, type WorkspaceId } from "./route";
 
 export type Navigate = (
   next: Partial<Route> & { workspace: WorkspaceId },
   options?: { replace?: boolean }
 ) => void;
 
-function currentRoute(): Route {
-  return parseRoute(typeof window === "undefined" ? "" : window.location.hash);
+function currentHash(): string {
+  return typeof window === "undefined" ? "" : window.location.hash;
 }
 
-export function useHashRoute(): { route: Route; navigate: Navigate; setParams: (params: Record<string, string | undefined>) => void } {
+function currentRoute(): Route {
+  return parseRoute(currentHash());
+}
+
+export function useHashRoute(): {
+  route: Route;
+  // True while the address matches no console page; `route` is then Servers.
+  notFound: boolean;
+  navigate: Navigate;
+  setParams: (params: Record<string, string | undefined>) => void;
+} {
   const [route, setRoute] = useState<Route>(currentRoute);
+  const [notFound, setNotFound] = useState(() => !isKnownRouteHash(currentHash()));
 
   useEffect(() => {
     function sync() {
       setRoute(currentRoute());
+      setNotFound(!isKnownRouteHash(currentHash()));
     }
     window.addEventListener("hashchange", sync);
     // A hash written before React mounted (a shared deep link) is picked up here.
@@ -31,6 +43,7 @@ export function useHashRoute(): { route: Route; navigate: Navigate; setParams: (
       params: next.params ?? {},
     };
     const hash = formatRoute(target);
+    setNotFound(false);
     if (options?.replace) {
       window.history.replaceState(null, "", hash);
       setRoute(target);
@@ -66,5 +79,5 @@ export function useHashRoute(): { route: Route; navigate: Navigate; setParams: (
     });
   }, []);
 
-  return { route: route ?? HOME, navigate, setParams };
+  return { route: route ?? HOME, notFound, navigate, setParams };
 }

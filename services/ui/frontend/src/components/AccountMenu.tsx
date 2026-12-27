@@ -59,11 +59,19 @@ export function AccountMenu({
         triggerRef.current?.focus();
       }
     }
+    // Keyboard focus moving on closes the popover, as a pointer press does.
+    function onFocusIn(event: FocusEvent) {
+      if (event.target instanceof Node && !rootRef.current?.contains(event.target)) {
+        setOpen(false);
+      }
+    }
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("focusin", onFocusIn);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("focusin", onFocusIn);
     };
   }, [open]);
 
@@ -72,8 +80,10 @@ export function AccountMenu({
       <button
         ref={triggerRef}
         type="button"
-        className="account-trigger"
-        aria-label={open ? "Close account menu" : "Open account menu"}
+        className={authenticated ? "account-trigger" : "account-trigger is-signed-out"}
+        // The name carries what the button shows (who is signed in); the
+        // open or closed state is already conveyed by aria-expanded.
+        aria-label={authenticated ? `Account: ${identity}` : "Sign in"}
         aria-expanded={open}
         aria-controls="account-menu-panel"
         data-testid="account-trigger"
