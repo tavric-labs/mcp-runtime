@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -285,6 +286,13 @@ func TestKafkaReadinessRunChecksImmediatelyAndStops(t *testing.T) {
 
 	f := newReadinessFixture(t, []string{"kafka:9092"}, nil, nil)
 	f.readiness.interval = time.Hour
+	firstDial := make(chan struct{})
+	var once sync.Once
+	baseDial := f.readiness.dial
+	f.readiness.dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+		once.Do(func() { close(firstDial) })
+		return baseDial(ctx, network, address)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -292,15 +300,22 @@ func TestKafkaReadinessRunChecksImmediatelyAndStops(t *testing.T) {
 		close(done)
 	}()
 
+	select {
+	case <-firstDial:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not perform an initial check")
+	}
+	// The dial hook fires before the result is recorded, so yield until the
+	// check publishes its status (bounded by the same hard timeout).
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		if ok, _ := f.readiness.Status(); ok {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("Run did not perform an initial check")
+			t.Fatal("initial check never reported ready")
 		}
-		time.Sleep(time.Millisecond)
+		runtime.Gosched()
 	}
 	cancel()
 	select {
