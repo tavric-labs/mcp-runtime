@@ -617,6 +617,20 @@ class RepositoryWorkflows(unittest.TestCase):
             self.assertTrue(all("github.ref == 'refs/heads/main'" in v for v in env['E2E_GHCR_PUSH']), env)
             self.assertEqual(['1'], env['E2E_GHCR_PUSH_REF_GUARD'])
 
+    def test_scoped_observability_is_a_pull_only_reader(self):
+        wf = self.workflows['scoped-observability-e2e.yaml']
+        self.assertTrue(untrusted_event('scoped-observability-e2e.yaml', self.workflows))
+        for _, job in jobs(wf):
+            env = job_env(wf, job)
+            self.assertEqual('read', packages_permission(wf, job))
+            self.assertEqual(['1'], env['E2E_IMAGE_CACHE'])
+            self.assertEqual(['0'], env['E2E_GHCR_PUSH'])
+            self.assertEqual(['1'], env['E2E_GHCR_PUSH_REF_GUARD'])
+            self.assertNotIn('E2E_IMAGE_CACHE_SCOPE', env)
+        # A called workflow cannot exceed its caller: the gate must grant read, and only read.
+        caller = self.workflows['pre-release-regression.yaml']['jobs']['scoped-observability']
+        self.assertEqual('read', packages_permission(self.workflows['pre-release-regression.yaml'], caller))
+
 
 if __name__ == '__main__':
     unittest.main()

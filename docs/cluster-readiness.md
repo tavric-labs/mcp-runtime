@@ -693,18 +693,28 @@ before `setup`. It checks:
 `./bin/mcp-runtime cluster diagnostics` runs post-install diagnostics:
 
 - Detects your distribution (k3s / kind / minikube / docker-desktop / generic).
-- Checks the installed MCP Runtime namespaces, CRDs, operator, Traefik ingress, registry, platform, and MCPServer reconciliation path. The MCPServer smoke uses an existing ready app image when available; otherwise it falls back to `registry.k8s.io/pause:3.9` and validates deployment/service/ingress reconciliation plus pod scheduling without a TCP readiness wait.
+- Checks the installed MCP Runtime namespaces, CRDs, operator, Traefik ingress, registry, platform, and MCPServer reconciliation path. The MCPServer smoke uses an existing ready app image when available; otherwise it falls back to `registry.k8s.io/pause:3.9` and validates deployment/service/ingress reconciliation plus pod scheduling without a TCP readiness wait. The smoke accepts the server's Ingress or, on clusters with adapter certificates, its Traefik IngressRoute, as soon as either exists.
 - Prefers k3s' bundled Traefik in `kube-system/traefik` when the active cluster is k3s, then falls back to the repo-managed `traefik/traefik` install.
 - `setup` follows the same ownership model: it reuses active external Traefik and refuses to force-install the repo-managed Traefik when that would create a second active stack.
 - Verifies registry reachability, registry image-pull smoke behavior, and common pod image-pull failures. The bundled registry reachability probe uses HTTPS when `registry/registry-internal-tls` is installed, and HTTP otherwise.
 - Reports `http: server gave HTTP response to HTTPS client` when kubelet/containerd tried HTTPS against the HTTP dev registry, including the affected pod and image where possible.
 - Streams the current check before running it, including helper pod probes and waits, so a slow run shows what it is doing.
+- Ends each result line with the time that check took, for example `MCPServer reconcile smoke — … (41.7s)`, and prints a closing line such as `67 checks took 208.4s; slowest: …` naming the five slowest checks. `cluster doctor` and the post-setup smoke in `setup` print the same timings. The time is wall-clock time inside the check, including kubectl calls, image pulls and readiness waits.
 - Prints the distribution-specific registry remediation hint only when registry or image-pull checks fail; Traefik and platform failures use their own check-specific remedies.
 
 Platform API `/health` and `/ready` probes retry transient connection refusals
 within a bounded startup window. Readiness uses the final validated HTTP status
 from a successful probe; earlier retry diagnostics do not turn a recovered 200
 into a failure. Failed probes and non-200 responses still fail readiness.
+
+The temporary pods these checks create (curl probes and the image pull smoke
+pod) are created with `terminationGracePeriodSeconds: 1`, so the blocking
+cleanup after a check does not wait out the 30-second Kubernetes default when a
+container ignores SIGTERM. Cleanup is still an ordinary graceful
+`kubectl delete pod` that waits for the pod to be gone; it is never a force
+delete. Set `MCP_HELPER_POD_TERMINATION_GRACE` to a duration such as `5s` to
+change the grace period (rounded up to whole seconds), or to `0s` to leave the
+field unset and use the Kubernetes default.
 
 Diagnostics discover cluster-specific values where Kubernetes exposes them.
 Failed kubectl reads include the underlying diagnostic, such as RBAC denial,

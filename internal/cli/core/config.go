@@ -18,6 +18,10 @@ type CLIConfig struct {
 	DeploymentTimeout time.Duration
 	CertTimeout       time.Duration
 	HelperPodTimeout  time.Duration
+	// HelperPodTerminationGrace optionally shortens the termination grace
+	// period of the in-cluster registry push helper. Zero (the default) leaves
+	// the field unset, so the pod keeps the Kubernetes default.
+	HelperPodTerminationGrace time.Duration
 
 	// Registry settings
 	RegistryPort int
@@ -91,6 +95,7 @@ func LoadCLIConfig() *CLIConfig {
 		DeploymentTimeout:           parseDurationEnv("MCP_DEPLOYMENT_TIMEOUT", defaultDeploymentTimeout),
 		CertTimeout:                 parseDurationEnv("MCP_CERT_TIMEOUT", defaultCertTimeout),
 		HelperPodTimeout:            parseDurationEnv("MCP_HELPER_POD_TIMEOUT", defaultHelperPodTimeout),
+		HelperPodTerminationGrace:   parseDurationEnv("MCP_HELPER_POD_TERMINATION_GRACE", 0),
 		RegistryPort:                parseIntEnv("MCP_REGISTRY_PORT", defaultRegistryPort),
 		KubernetesAPIPort:           parseIntEnv("MCP_KUBERNETES_API_PORT", defaultKubernetesAPIPort),
 		RegistryEndpoint:            registryEndpoint,
@@ -156,6 +161,18 @@ func GetCertTimeout() time.Duration {
 // GetHelperPodTimeout returns the helper pod ready timeout (e.g. registry pusher pod).
 func GetHelperPodTimeout() time.Duration {
 	return DefaultCLIConfig.HelperPodTimeout
+}
+
+// GetHelperPodTerminationGraceSeconds returns the opt-in termination grace
+// period for the registry push helper in whole seconds, rounded up, and
+// whether one was configured. It never returns zero seconds: that would turn
+// the helper's deletion into a force delete.
+func GetHelperPodTerminationGraceSeconds() (int64, bool) {
+	grace := DefaultCLIConfig.HelperPodTerminationGrace
+	if grace <= 0 {
+		return 0, false
+	}
+	return int64((grace + time.Second - 1) / time.Second), true
 }
 
 // GetRegistryPort returns the registry port.
