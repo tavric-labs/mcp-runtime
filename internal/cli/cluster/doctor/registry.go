@@ -1073,17 +1073,14 @@ spec:
 	}
 	// Gateway-on servers with adapter certificates use a Traefik IngressRoute
 	// instead of a plain Ingress; accept either so smoke tracks the real route.
-	routeKind := "ingress"
-	if err := waitForDoctorResource(kubectl, "ingress", name, namespace, 150*time.Second); err != nil {
-		if routeErr := waitForDoctorResource(kubectl, "ingressroute.traefik.io", name, namespace, 30*time.Second); routeErr != nil {
-			return DoctorCheck{
-				Name:   "MCPServer reconcile smoke",
-				OK:     false,
-				Detail: fmt.Sprintf("ingress/IngressRoute not created for smoke MCPServer: ingress=%v ingressroute=%v", err, routeErr),
-				Remedy: "inspect operator ingress reconciliation",
-			}
+	routeKind, err, routeErr := waitForDoctorSmokeRoute(kubectl, name, namespace, 150*time.Second, 30*time.Second, doctorResourcePollInterval)
+	if routeErr != nil {
+		return DoctorCheck{
+			Name:   "MCPServer reconcile smoke",
+			OK:     false,
+			Detail: fmt.Sprintf("ingress/IngressRoute not created for smoke MCPServer: ingress=%v ingressroute=%v", err, routeErr),
+			Remedy: "inspect operator ingress reconciliation",
 		}
-		routeKind = "IngressRoute"
 	}
 	if target.WaitForReady {
 		return DoctorCheck{

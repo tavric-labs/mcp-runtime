@@ -33,6 +33,13 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ### Fixed
 
+- `cluster diagnostics`: on a cluster with adapter certificates
+  (`MCP_ADAPTER_CERTIFICATES=true`) the passing `MCPServer reconcile smoke`
+  check waited its whole 150-second Ingress timeout before it looked at the
+  Traefik IngressRoute the operator publishes there instead of an Ingress. It
+  now reads both on every poll and passes as soon as either exists. The result,
+  its detail text, the time allowed for each route kind and the failure message
+  are unchanged.
 - QA E2E and the Cilium scoped-observability fixture preload `postgres:16-alpine`
   through the local registry mirror like the other third-party images. Kind
   nodes previously pulled it from Docker Hub at run time, so a rate-limited

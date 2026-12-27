@@ -16,10 +16,17 @@ import (
 	"mcp-runtime/pkg/topology"
 )
 
+// doctorResourcePollInterval is how often doctor waits re-read a resource.
+const doctorResourcePollInterval = 2 * time.Second
+
 func waitForDoctorResource(kubectl core.KubectlRunner, resource, name, namespace string, timeout time.Duration) error {
+	return waitForDoctorResourceEvery(kubectl, resource, name, namespace, timeout, doctorResourcePollInterval)
+}
+
+func waitForDoctorResourceEvery(kubectl core.KubectlRunner, resource, name, namespace string, timeout, interval time.Duration) error {
 	timeoutTimer := time.NewTimer(timeout)
 	defer timeoutTimer.Stop()
-	ticker := time.NewTicker(2 * time.Second)
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
 	var lastErr error
@@ -38,6 +45,43 @@ func waitForDoctorResource(kubectl core.KubectlRunner, resource, name, namespace
 		case <-ticker.C:
 		}
 	}
+}
+
+// waitForDoctorSmokeRoute waits for the route the operator publishes for the
+// smoke MCPServer and returns its kind. The operator creates either a plain
+// Ingress or, for gateway servers with adapter certificates, a Traefik
+// IngressRoute and no Ingress. Both are read on every poll, Ingress first, so
+// an IngressRoute that already exists is accepted at once instead of after the
+// whole Ingress timeout. The windows are unchanged: an Ingress has
+// ingressTimeout to appear and an IngressRoute has ingressTimeout plus
+// routeTimeout. On failure it returns the last error of each read.
+func waitForDoctorSmokeRoute(kubectl core.KubectlRunner, name, namespace string, ingressTimeout, routeTimeout, interval time.Duration) (string, error, error) {
+	const routeResource = "ingressroute.traefik.io"
+	timeoutTimer := time.NewTimer(ingressTimeout)
+	defer timeoutTimer.Stop()
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	jsonpath := "jsonpath={.metadata.name}"
+	var ingressErr error
+	for waiting := true; waiting; {
+		_, ingressErr = readKubectlOutput(kubectl, []string{"get", "ingress", name, "-n", namespace, "-o", jsonpath})
+		if ingressErr == nil {
+			return "ingress", nil, nil
+		}
+		if _, err := readKubectlOutput(kubectl, []string{"get", routeResource, name, "-n", namespace, "-o", jsonpath}); err == nil {
+			return "IngressRoute", ingressErr, nil
+		}
+		select {
+		case <-timeoutTimer.C:
+			waiting = false
+		case <-ticker.C:
+		}
+	}
+	if routeErr := waitForDoctorResourceEvery(kubectl, routeResource, name, namespace, routeTimeout, interval); routeErr != nil {
+		return "", ingressErr, routeErr
+	}
+	return "IngressRoute", ingressErr, nil
 }
 
 func waitForDoctorDeploymentReady(kubectl core.KubectlRunner, name, namespace string, timeout time.Duration) error {
