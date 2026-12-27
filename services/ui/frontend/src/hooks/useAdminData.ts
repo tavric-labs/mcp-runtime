@@ -13,7 +13,7 @@ import {
   readOperations,
 } from "../api/admin";
 import { UnauthorizedError } from "../api/client";
-import type { UsageFilterParams } from "../api/types";
+import type { AgentRecord, UsageFilterParams } from "../api/types";
 import { readableError } from "../lib/format";
 
 export const ADMIN_QUERY_KEY = "admin";
@@ -84,6 +84,32 @@ export function useTeamAgents(
     queryKey: [ADMIN_QUERY_KEY, "team-agents", slug, filters.status ?? "all", filters.q ?? "", filters.cursor ?? ""],
     queryFn: () => listTeamAgents(slug, { ...filters, limit: "100" }),
     enabled: enabled && Boolean(slug),
+  });
+}
+
+// Every active agent in the listed teams, for pickers that start from the agent
+// instead of the team. An agent belongs to exactly one team, so each record
+// carries the team a grant has to name alongside it.
+export function useActiveAgents(enabled: boolean, teamSlugs: string[]) {
+  return useQuery({
+    queryKey: [ADMIN_QUERY_KEY, "active-agents", teamSlugs.join(",")],
+    enabled: enabled && teamSlugs.length > 0,
+    queryFn: async () => {
+      const pages = await Promise.all(teamSlugs.map(async (slug) => {
+        const items: AgentRecord[] = [];
+        let next = "";
+        for (let i = 0; i < 100; i++) {
+          const page = await listTeamAgents(slug, { status: "active", cursor: next || undefined, limit: "200" });
+          items.push(...page.agents);
+          if (!page.next_cursor) return items;
+          next = page.next_cursor;
+        }
+        throw new Error(`Agent directory for ${slug} exceeds the supported page window.`);
+      }));
+      return pages.flat()
+        .filter((agent) => agent.status === "active")
+        .sort((a, b) => a.team_slug.localeCompare(b.team_slug) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    },
   });
 }
 

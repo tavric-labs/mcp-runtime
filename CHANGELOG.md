@@ -11,6 +11,10 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 - `auth remove <profile>` deletes one saved platform profile; it refuses to remove the current profile while others exist, and removing the last one deletes the credentials file. `auth use <profile> --check` verifies the profile's API key with the platform before switching and leaves the current profile unchanged if it is rejected. `auth use` without `--check` is unchanged and stays offline.
 
+### Changed
+
+- Console access forms: creating a grant now starts from an **Agent** picker, and the grant's team is taken from that agent, so a grant can no longer be saved unbound when an agent was intended. **Limit to one member** optionally narrows it to one member; grants for a member through any client or for a whole team moved under **Advanced: grant without an agent**. A manual session is now created from a **Grant**, which supplies its server and subject, so it cannot name a subject no grant covers. The form also rejects an unfinished subject choice instead of saving a broader one. No API, CLI or gateway change; existing grants and sessions are unaffected.
+
 ## [0.24.1] - 2026-12-27
 
 ### Security
