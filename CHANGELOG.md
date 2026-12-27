@@ -7,6 +7,13 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ## [Unreleased]
 
+### Changed
+
+- Documentation: [Teams and Access](docs/teams-and-access.md#bind-a-grant-to-an-agent)
+  now explains how a grant is bound to an agent in the console, what each
+  **Subject type** covers, that the default (**Human**) leaves the agent out,
+  and that the adapter creates the matching session.
+
 ### Added
 
 - `auth remove <profile>` deletes one saved platform profile; it refuses to remove the current profile while others exist, and removing the last one deletes the credentials file. `auth use <profile> --check` verifies the profile's API key with the platform before switching and leaves the current profile unchanged if it is rejected. `auth use` without `--check` is unchanged and stays offline.
