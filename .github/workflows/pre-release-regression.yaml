@@ -1,5 +1,10 @@
 name: Pre-release Regression
 
+# First half of the release gate. The four disposable-VM staging cells run in
+# release-staging.yaml, a separate top-level run on the same commit, so a failed
+# job here can be re-run as soon as this run completes instead of after the
+# serialized staging cells. hack/release/verify_gate.py requires both runs;
+# start them together with hack/release/dispatch_gate.py.
 on:
   workflow_dispatch: {}
 
@@ -354,28 +359,6 @@ jobs:
             (cd "$plugin" && go test -race -count=1 ./...)
           done
 
-  staging-e2e:
-    name: Staging (${{ matrix.mode }}, ${{ matrix.auth }})
-    # The VM reuses content-hash images published by the required Kind matrix.
-    # Wait for those builds when a new toolchain changes every image hash.
-    needs: [static, root-tests, service-tests, full-kind]
-    strategy:
-      fail-fast: false
-      # One disposable VM; never enqueue competing matrix jobs on its lock.
-      max-parallel: 1
-      matrix:
-        mode: [org, public]
-        auth: [disabled, enabled]
-    permissions:
-      contents: read
-      packages: read
-    uses: ./.github/workflows/staging-e2e.yaml
-    with:
-      platform-mode: ${{ matrix.mode }}
-      mcp-auth-mode: ${{ matrix.auth }}
-      run-multitenancy: true
-    secrets: inherit
-
   native-registry-acceptance:
     name: Native registry authorization acceptance
     runs-on: ubuntu-24.04
@@ -408,7 +391,7 @@ jobs:
   release-gate:
     name: Release gate
     if: ${{ always() }}
-    needs: [release-build, static, root-tests, service-tests, benchmarks, repository-sbom, gosec, gitleaks, trivy, automation, ui-regression, native-registry-acceptance, full-kind, macos-companion, scoped-observability, protocol-transports, plugins, staging-e2e]
+    needs: [release-build, static, root-tests, service-tests, benchmarks, repository-sbom, gosec, gitleaks, trivy, automation, ui-regression, native-registry-acceptance, full-kind, macos-companion, scoped-observability, protocol-transports, plugins]
     runs-on: ubuntu-24.04
     steps:
       - name: Require every release check, including every matrix cell
@@ -421,5 +404,5 @@ jobs:
           failed = {name: item['result'] for name, item in results.items() if item['result'] != 'success'}
           if failed:
               raise SystemExit(f'Release blocked: {failed}')
-          print('All release combinations passed for this source commit.')
+          print('All regression combinations passed for this source commit; Release Staging is verified separately.')
           PY

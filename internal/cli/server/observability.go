@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"sort"
 	"strconv"
@@ -253,18 +254,43 @@ func sanitizeLogText(value string) string {
 	return b.String()
 }
 
-func printNamedAPIServerStatus(item platformapi.ServerListItem) error {
-	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+func printNamedAPIServerStatus(w io.Writer, item platformapi.ServerListItem) error {
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(tw, "NAME\tNAMESPACE\tREADY\tSTATUS\tAGE")
-	_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", item.Name, item.Namespace, item.Ready, item.Status, item.Age)
+	_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", item.Name, item.Namespace, item.Ready, item.Status, humanAge(item.Age))
 	_ = tw.Flush()
 	if state := strings.TrimSpace(item.RuntimeStatus.ConnectionState); state != "" {
-		_, _ = fmt.Fprintf(os.Stdout, "connection\t%s\n", state)
+		_, _ = fmt.Fprintf(w, "Connection: %s\n", state)
 	}
 	if state := strings.TrimSpace(item.RuntimeStatus.LastSessionState); state != "" {
-		_, _ = fmt.Fprintf(os.Stdout, "lastSession\t%s\n", state)
+		_, _ = fmt.Fprintf(w, "Last session: %s\n", state)
 	}
 	return nil
+}
+
+// humanAge renders an RFC 3339 creation time as a short relative age (5m, 3h,
+// 45d). Values that are not timestamps, such as an age the API already
+// formatted, are returned unchanged. Only text tables use it; JSON output keeps
+// the API value.
+func humanAge(raw string) string { return humanAgeAt(raw, time.Now()) }
+
+func humanAgeAt(raw string, now time.Time) string {
+	t, err := time.Parse(time.RFC3339, strings.TrimSpace(raw))
+	if err != nil {
+		return raw
+	}
+	d := now.Sub(t)
+	switch {
+	case d < 0:
+		return "0s"
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	}
+	return fmt.Sprintf("%dd", int(d.Hours()/24))
 }
 
 func (m *ServerManager) ServerMetrics(name, namespace, output string, linksOnly bool) error {

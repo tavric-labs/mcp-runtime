@@ -42,7 +42,7 @@ classify_path() {
     ""|AGENTS.md|CHANGELOG.md|README.md|articles/*|docs/*|website/*|.codex/skills/*.md)
       return
       ;;
-    test/e2e/staging-*.sh|test/e2e/staging_lib_test.sh|test/e2e/lib/staging.sh|test/e2e/lib/cluster-wait.sh|.github/workflows/staging-e2e*.yaml)
+    test/e2e/staging-*.sh|test/e2e/staging_lib_test.sh|test/e2e/lib/staging.sh|test/e2e/lib/cluster-wait.sh|.github/workflows/staging-e2e*.yaml|.github/workflows/release-staging.yaml)
       # Staging E2E runs only on the disposable VM through its own workflows;
       # its offline guard/stage tests run in CI without a Kind cluster.
       return
@@ -82,8 +82,8 @@ classify_path() {
       return
       ;;
     test/e2e/*|.github/workflows/ci.yaml|.github/workflows/pre-release-regression.yaml|go.mod|go.sum|Makefile*|Dockerfile*)
-      # The baseline install builds the images and runs setup. Pre-release
-      # uses the separate Staging E2E suite.
+      # The baseline install builds the images and runs setup. The release
+      # gate uses the separate Staging E2E suite through Release Staging.
       return
       ;;
     pkg/identity/tokens*)

@@ -38,7 +38,7 @@ Tests and scripts that fall back to the current kube context have written to a p
 | Go documentation hosting | `hack/deploy/pkgsite/` | Deployment workflow and offline rollback tests |
 | Protocol spec changes | `mcp-protocol-compliance` skill | Full conformance audit only for protocol work |
 | Security / API design review | `security-audit` and focused surface skill | `.codex/skills/_shared/design-principles.md` |
-| Merge / release | CI green before merge; Pre-release Regression before tag | Staging E2E on disposable VM; `production-platform` for deployment |
+| Merge / release | CI green before merge; Pre-release Regression and Release Staging before tag | Staging E2E on disposable VM; `production-platform` for deployment |
 
 Read a relevant skill before applying its workflow. Prefer existing green CI /
 QA E2E evidence for the exact commit; add judgment or focused checks where needed.
@@ -178,8 +178,8 @@ cluster credentials; the Go test wrapper refuses hosts with system k3s config.
 CI owns unit/golden/service/integration tests, vet, staticcheck, generated-file
 checks and path-selected Kind QA E2E. Reuse an existing healthy contributor
 cluster for focused E2E; pass its explicit kubeconfig. Staging E2E is the
-strict-production-shaped suite on the disposable VM and runs from Pre-release
-Regression or manual dispatch. Never target production or enable guard escapes.
+strict-production-shaped suite on the disposable VM and runs from Release
+Staging (the release gate's second run) or manual dispatch. Never target production or enable guard escapes.
 Hosted acceptance must test allowed and denied calls through a real
 agent/grant/certificate session before updating the live-version badge. Use
 the development auditor (`hack/prod-audit/cmd/postdeploy`) against the persistent

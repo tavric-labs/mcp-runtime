@@ -13,6 +13,7 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ### Added
 
+- `auth check [profile...]` contacts each saved profile's platform and reports `ok`, `rejected` or `unreachable`, so stale profiles are easy to find; it fails when a key is rejected.
 - `auth remove <profile>` deletes one saved platform profile; it refuses to remove the current profile while others exist, and removing the last one deletes the credentials file. `auth use <profile> --check` verifies the profile's API key with the platform before switching and leaves the current profile unchanged if it is rejected. `auth use` without `--check` is unchanged and stays offline.
 - `MCP_HELPER_POD_TERMINATION_GRACE` (a duration such as `1s`) sets
   `terminationGracePeriodSeconds` on the in-cluster registry push helper used
@@ -39,6 +40,19 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
   now explains how a grant is bound to an agent in the console, what each
   **Subject type** covers, that the default (**Human**) leaves the agent out,
   and that the adapter creates the matching session.
+- Release gate: the four disposable-VM staging cells moved from Pre-release
+  Regression into a separate `release-staging.yaml` (Release Staging) run, so a
+  failed regression job can be re-run when that run completes instead of after
+  about 100 minutes of serialized staging. Operators now start both runs with
+  `python3 hack/release/dispatch_gate.py --repository tavric-labs/mcp-runtime --ref main`
+  (or dispatch `pre-release-regression.yaml` and `release-staging.yaml` by hand)
+  and re-run failures per run with `gh run rerun <run-id> --failed`. Release
+  publication requires both runs: `hack/release/verify_gate.py` checks each is
+  a successful `workflow_dispatch` run on the exact commit in this repository
+  with every required job present once in its latest attempt. The required job
+  set is unchanged apart from two added Release Staging jobs. Pre-release
+  Regression alone no longer authorizes a release. See
+  [Release Gate](docs/contributor/release-gate.md#run-and-publish).
 - Staging E2E no longer idles about 31 seconds after each platform image is
   published. Setup deletes a `registry-pusher` helper pod per image, and that
   pod ignored SIGTERM for the full 30-second default grace period even when
@@ -81,6 +95,8 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 ### Changed
 
 - Console access forms: creating a grant now starts from an **Agent** picker, and the grant's team is taken from that agent, so a grant can no longer be saved unbound when an agent was intended. **Limit to one member** optionally narrows it to one member; grants for a member through any client or for a whole team moved under **Advanced: grant without an agent**. A manual session is now created from a **Grant**, which supplies its server and subject, so it cannot name a subject no grant covers. The form also rejects an unfinished subject choice instead of saving a broader one. No API, CLI or gateway change; existing grants and sessions are unaffected.
+- Text tables for `server list` and `server status` show a short relative age (`5m`, `3h`, `45d`) instead of the raw creation timestamp; JSON output is unchanged. `server status <name>` prints `Connection:` and `Last session:` lines instead of tab-separated text.
+- `credential source|binding list|get|delete` now fail with the standard "required flag(s) "namespace" not set" error when `--namespace` is missing, instead of "valid credential namespace, kind and name required".
 
 ## [0.24.1] - 2026-12-27
 

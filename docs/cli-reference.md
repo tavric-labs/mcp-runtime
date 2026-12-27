@@ -166,6 +166,9 @@ MCP_PLATFORM_API_PROFILE=admin mcp-runtime team list
 # Check which profile is active
 mcp-runtime auth status
 
+# Check every saved profile's API key against its platform (ok / rejected / unreachable)
+mcp-runtime auth check
+
 # Switch only if the profile's API key still works on the platform
 mcp-runtime auth use alice --check
 
@@ -1558,6 +1561,9 @@ mcp-runtime auth provider-check [flags]
 
 # Show saved sign-in details without contacting the platform
 mcp-runtime auth status [flags]
+
+# Check saved profiles' API keys with their platforms
+mcp-runtime auth check [profile...] [flags]
 
 # Delete one saved platform profile
 mcp-runtime auth remove <profile> [flags]

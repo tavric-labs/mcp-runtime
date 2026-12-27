@@ -7,7 +7,7 @@ name: Staging E2E (Disposable VM)
 
 on:
   # The disposable-VM customer journey is a pre-release gate, not a per-merge
-  # check: Pre-release Regression calls this workflow, and it can be run by
+  # check: Release Staging calls this workflow, and it can be run by
   # hand. Pull requests never receive the long-lived disposable-VM credentials.
   workflow_call:
     inputs:
@@ -74,7 +74,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     # One disposable VM: only one Staging E2E run may use it at a time. The lock
-    # is on the job so it also holds when Pre-release Regression calls this.
+    # is on the job so it also holds when Release Staging calls this.
     concurrency:
       group: staging-e2e-disposable-vm
       cancel-in-progress: false
