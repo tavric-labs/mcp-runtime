@@ -1,32 +1,12 @@
 package platforminternal
 
 import (
-	"bytes"
-	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"mcp-platform-api/internal/workloadintent"
 	"mcp-runtime/pkg/apikit"
 )
-
-func doInternalReq(t *testing.T, mux http.Handler, method, path, token string, body any) *httptest.ResponseRecorder {
-	t.Helper()
-	var buf bytes.Buffer
-	if body != nil {
-		if err := json.NewEncoder(&buf).Encode(body); err != nil {
-			t.Fatalf("encode body: %v", err)
-		}
-	}
-	req := httptest.NewRequest(method, path, &buf)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	rr := httptest.NewRecorder()
-	mux.ServeHTTP(rr, req)
-	return rr
-}
 
 func TestWorkloadIntentsAuthDisabledAndConflictMapping(t *testing.T) {
 	store := &stubWorkloadIntentStore{
