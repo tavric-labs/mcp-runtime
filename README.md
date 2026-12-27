@@ -242,6 +242,16 @@ repository: there is no user cap, no licence key and no feature held back for a
 paid edition. Running it yourself is free, and it will always be free for small
 teams.
 
+#### Agent identity: following the standards
+
+How an agent proves who it is has no settled standard yet. Today MCP Runtime
+gives each agent a named identity and a session-bound
+[SPIFFE certificate](docs/spiffe-agent-identity.md), and uses OAuth where an MCP
+server requires it. We keep a close eye on the agent identity protocols now
+being proposed, including the MCP authorization specification and the IETF
+workload identity work, and will adopt the one that suits governed MCP access
+best instead of inventing our own.
+
 #### How other projects map to the three layers
 
 Many projects work on one or two of these layers. The table places each by the
