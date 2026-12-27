@@ -28,8 +28,6 @@ type RuntimeServer struct {
 	stackMgr   *platformstack.Manager
 	audit      auditWriter
 
-	liveInventoryOnce  sync.Once
-	liveInventoryCache *liveInventoryCache
 	liveInventoryProbe liveInventoryProber
 }
 
