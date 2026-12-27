@@ -151,7 +151,10 @@ export function ServerList({
                 <div className="server-card-head">
                   <div>
                     <h3 className="server-card-name">{server.name}</h3>
-                    <p className="server-card-namespace">{server.namespace}</p>
+                    <p className="server-card-namespace" data-testid="server-card-namespace" title={server.namespace}>
+                      <span className="visually-hidden">Namespace: </span>
+                      {server.namespace}
+                    </p>
                   </div>
                   <div className="server-card-badges">
                     {/* Kubernetes readiness only: it says the replicas are up, not
@@ -169,7 +172,7 @@ export function ServerList({
                         {auth.label}
                       </StatusBadge>
                     ) : null}
-                    {server.gatewayEnabled === true ? (
+                    {server.gateway_enabled === true ? (
                       <StatusBadge tone="info" label="Runtime gateway enabled" testId="server-gateway-badge">
                         Gateway
                       </StatusBadge>
@@ -205,15 +208,16 @@ export function ServerList({
                       Tasks <b>{tasks.length}</b>
                     </span>
                   ) : null}
-                  {formatAge(server.age) ? (
-                    <span title={formatAbsolute(server.age)}>
-                      Age <b>{formatAge(server.age)}</b>
+                  {formatAge(server.created_at) ? (
+                    <span title={formatAbsolute(server.created_at)}>
+                      Age <b>{formatAge(server.created_at)}</b>
                     </span>
                   ) : null}
                 </div>
 
                 {server.endpoint ? (
-                  <span className="copy-row">
+                  <span className="copy-row server-card-endpoint" data-testid="server-card-endpoint">
+                    <span className="visually-hidden">Endpoint: </span>
                     <span className="copy-value" title={server.endpoint}>
                       {server.endpoint}
                     </span>

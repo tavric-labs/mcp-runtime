@@ -1,0 +1,60 @@
+/* Platform administration: overview, health, operations and requests. */
+
+/* When the page was last read. Sits beside the Refresh button. */
+.refresh-status {
+  margin: 0;
+  min-height: 1.5em;
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.refresh-status:empty { display: none; }
+
+/* The one-line verdict above the overview sections. */
+.overview-status { align-items: center; flex-wrap: wrap; margin-bottom: var(--space-5); }
+.overview-status .notice-body { flex: 1 1 16rem; color: var(--text); font-weight: 600; }
+.overview-status .icon { margin-top: 0; flex-shrink: 0; }
+.overview-status-jumps { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+
+.overview-issue-count { margin: 0 0 var(--space-3); }
+
+/* "No issues" is an answer, not an absence: give it the weight of a result. */
+.platform-overview .overview-clear {
+  align-items: flex-start;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--success);
+  border-radius: var(--radius-lg);
+  background: var(--success-soft);
+  color: var(--text);
+}
+.platform-overview .overview-clear .icon { margin-top: 3px; flex-shrink: 0; color: var(--success); }
+.platform-overview .overview-clear strong { color: var(--success); }
+.platform-overview .state-loading { padding: var(--space-3) var(--space-4); }
+
+/* Operations: failures before the tables. */
+.operations-attention .notice-body { flex: 1 1 auto; color: var(--text); }
+.operations-attention .notice-body p { margin: 0; }
+.operations-attention-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+
+/* Checkbox that narrows the rows already loaded. */
+.row-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  margin: var(--space-3) 0;
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.row-toggle input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+
+.gateway-audit-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); margin-top: var(--space-4); }
+.gateway-audit-bar .row-toggle { margin: 0; }
+
+@media (max-width: 680px) {
+  .page-actions > .refresh-status { flex: 1 0 100%; }
+  .row-toggle { min-height: 44px; }
+  .operations-attention-actions > .btn { flex: 1 1 100%; }
+}

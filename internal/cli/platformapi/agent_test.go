@@ -35,7 +35,7 @@ func TestAgentAndGrantSessionEndpoints(t *testing.T) {
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/deactivate"):
 			_, _ = w.Write([]byte(`{"agent":{"id":"` + agentID + `","team_slug":"acme","name":"Release","status":"inactive"}}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/runtime/grants/mcp-team-acme/build/revoke-sessions":
-			_, _ = w.Write([]byte(`{"grant":"build","revokedSessions":2}`))
+			_, _ = w.Write([]byte(`{"grant":"build","revoked_sessions":2}`))
 		default:
 			http.NotFound(w, r)
 		}

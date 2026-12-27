@@ -29,7 +29,7 @@ type AgentView = typeof AGENT_VIEWS[number];
 function agentView(value?: string): AgentView { return AGENT_VIEWS.includes(value as AgentView) ? value as AgentView : "access"; }
 function grantStatus(grant: GrantSummary) {
   if (grant.disabled) return { tone: "attention" as const, label: "Disabled" };
-  switch (expiryState(grant.expiresAt)) {
+  switch (expiryState(grant.expires_at)) {
     case "expired": return { tone: "attention" as const, label: "Expired" };
     case "unparseable": return { tone: "unknown" as const, label: "Unknown expiry" };
     default: return { tone: "ready" as const, label: "Active" };
@@ -37,8 +37,8 @@ function grantStatus(grant: GrantSummary) {
 }
 function toggleGrantBody(grant: GrantSummary, agentID: string) {
   if (grant.disabled) return "The gateway will match this grant again.";
-  const who = grant.subject?.agentID === agentID ? "this agent loses" : "every agent this grant covers, including this one, loses";
-  return `The gateway will stop matching this grant, so ${who} access to ${grant.serverRef?.name || "its server"} unless another grant allows it.`;
+  const who = grant.subject?.agent_id === agentID ? "this agent loses" : "every agent this grant covers, including this one, loses";
+  return `The gateway will stop matching this grant, so ${who} access to ${grant.server_ref?.name || "its server"} unless another grant allows it.`;
 }
 type Props = { id: string; platformAdmin: boolean; onBack: () => void; initialView?: string; onViewChange?: (view: string) => void };
 
@@ -88,23 +88,23 @@ export function AgentDetailPanel({ id, platformAdmin, onBack, initialView, onVie
   const canManageResource = (namespace: string) => canManage && (platformAdmin || namespace === teamNamespace);
   const grantColumns = buildColumns<GrantSummary>([
     { id: "name", header: "Grant", rowHeader: true, cell: (grant) => <AccessLink kind="grant" namespace={grant.namespace} name={grant.name} agent={agent.id} /> },
-    { id: "server", header: "Server", cell: (grant) => grant.serverRef?.name || "—" },
-    { id: "subject", header: "Human", cell: (grant) => grant.subject?.humanID || "Any team member" },
-    { id: "trust", header: "Trust", cell: (grant) => grant.maxTrust || "—" },
-    { id: "effects", header: "Side effects", cell: (grant) => grant.allowedSideEffects?.join(", ") || "—" },
-    { id: "expires", header: "Expires", cell: (grant) => grant.expiresAt ? formatTimestamp(grant.expiresAt) : "No expiry" },
+    { id: "server", header: "Server", cell: (grant) => grant.server_ref?.name || "—" },
+    { id: "subject", header: "Human", cell: (grant) => grant.subject?.human_id || "Any team member" },
+    { id: "trust", header: "Trust", cell: (grant) => grant.max_trust || "—" },
+    { id: "effects", header: "Side effects", cell: (grant) => grant.allowed_side_effects?.join(", ") || "—" },
+    { id: "expires", header: "Expires", cell: (grant) => grant.expires_at ? formatTimestamp(grant.expires_at) : "No expiry" },
     { id: "status", header: "Status", cell: (grant) => { const state = grantStatus(grant); return <StatusBadge tone={state.tone}>{state.label}</StatusBadge>; } },
     { id: "actions", header: "Actions", cell: (grant) => canManageResource(grant.namespace) ? <div className="cell-actions">
       <Button variant="ghost" size="sm" disabled={busy} onClick={() => setConfirm({ title: `${grant.disabled ? "Enable" : "Disable"} grant “${grant.name}”?`, body: toggleGrantBody(grant, agent.id), confirmLabel: grant.disabled ? "Enable grant" : "Disable grant", destructive: !grant.disabled, onConfirm: () => act(`Grant “${grant.name}” ${grant.disabled ? "enabled" : "disabled"}.`, () => setGrantDisabled(grant.namespace, grant.name, !grant.disabled)) })}>{grant.disabled ? "Enable" : "Disable"}</Button>
-      <Button variant="ghost" size="sm" disabled={busy} onClick={() => setConfirm({ title: `Revoke sessions for grant “${grant.name}”?`, body: `Active sessions made under this grant will be revoked${grant.subject?.agentID === agent.id ? " (only this agent’s sessions, since the grant is for this agent)" : ", for every agent this grant covers, not only this one"}. Clients must reconnect to get a new session. ${grant.disabled ? "The grant stays disabled." : "The grant stays enabled, so they can reconnect."}`, confirmLabel: "Revoke sessions", destructive: true, onConfirm: () => act(`Sessions for grant “${grant.name}” revoked.`, () => revokeGrantSessions(grant.namespace, grant.name)) })}>Revoke sessions</Button>
+      <Button variant="ghost" size="sm" disabled={busy} onClick={() => setConfirm({ title: `Revoke sessions for grant “${grant.name}”?`, body: `Active sessions made under this grant will be revoked${grant.subject?.agent_id === agent.id ? " (only this agent’s sessions, since the grant is for this agent)" : ", for every agent this grant covers, not only this one"}. Clients must reconnect to get a new session. ${grant.disabled ? "The grant stays disabled." : "The grant stays enabled, so they can reconnect."}`, confirmLabel: "Revoke sessions", destructive: true, onConfirm: () => act(`Sessions for grant “${grant.name}” revoked.`, () => revokeGrantSessions(grant.namespace, grant.name)) })}>Revoke sessions</Button>
     </div> : null },
   ]);
   const sessionColumns = buildColumns<SessionSummary>([
     { id: "name", header: "Session", rowHeader: true, cell: (session) => <AccessLink kind="session" namespace={session.namespace} name={session.name} agent={agent.id} /> },
-    { id: "server", header: "Server", cell: (session) => session.serverRef?.name || "—" },
-    { id: "human", header: "Human", cell: (session) => session.subject?.humanID || "—" },
+    { id: "server", header: "Server", cell: (session) => session.server_ref?.name || "—" },
+    { id: "human", header: "Human", cell: (session) => session.subject?.human_id || "—" },
     { id: "grant", header: "Authorizing grant", cell: (session) => <AuthorizingGrant session={session} /> },
-    { id: "expires", header: "Expires", cell: (session) => session.expiresAt ? formatTimestamp(session.expiresAt) : "No expiry" },
+    { id: "expires", header: "Expires", cell: (session) => session.expires_at ? formatTimestamp(session.expires_at) : "No expiry" },
     { id: "status", header: "Status", cell: (session) => { const state = sessionState(session); return <StatusBadge tone={state.tone}>{state.label}</StatusBadge>; } },
     { id: "cause", header: "Revocation cause", cell: revocationLabel },
     { id: "actions", header: "Actions", cell: (session) => canManageResource(session.namespace) && !session.revoked ? <Button variant="ghost" size="sm" disabled={busy} onClick={() => setConfirm({ title: `Revoke session “${session.name}”?`, body: "Future tool calls made with this session will be denied.", confirmLabel: "Revoke session", destructive: true, onConfirm: () => act(`Session “${session.name}” revoked.`, () => setSessionRevoked(session.namespace, session.name, true)) })}>Revoke</Button> : null },
@@ -123,8 +123,8 @@ export function AgentDetailPanel({ id, platformAdmin, onBack, initialView, onVie
   const owningTeam = teamsQuery.data?.find(team => team.slug === agent.team_slug);
   function openGrant() { selectView("access"); setDraft(initialGrant(agent, teamNamespace)); }
   // Servers this agent can use now, one entry per server and namespace.
-  const granted = [...new Map(grants.filter((grant) => grant.serverRef?.name && ["none", "valid"].includes(expiryState(grant.expiresAt)) && !grant.disabled)
-    .map((grant) => { const target = { server: grant.serverRef!.name, namespace: grant.serverRef!.namespace || grant.namespace }; return [`${target.namespace}/${target.server}`, target] as const; })).values()];
+  const granted = [...new Map(grants.filter((grant) => grant.server_ref?.name && ["none", "valid"].includes(expiryState(grant.expires_at)) && !grant.disabled)
+    .map((grant) => { const target = { server: grant.server_ref!.name, namespace: grant.server_ref!.namespace || grant.namespace }; return [`${target.namespace}/${target.server}`, target] as const; })).values()];
   const only = granted.length === 1 ? granted[0] : undefined;
   const grantsEmptyDetail = agent.status !== "active"
     ? (canManage ? "This agent is inactive. Reactivate it from Agent lifecycle before granting access." : "This agent is inactive. Ask a team owner or administrator to reactivate it before granting access.")
@@ -140,6 +140,11 @@ export function AgentDetailPanel({ id, platformAdmin, onBack, initialView, onVie
     <section className="agent-identity" aria-label="Agent identity">
       <div className="agent-identity-heading"><div className="agent-owner"><Icon name="shield" size={22} /><div><span className="agent-meta-label">Owning team</span><a href={`#/agents?team=${encodeURIComponent(agent.team_slug)}`}>{owningTeam?.name || agent.team_slug}</a></div></div><StatusBadge tone={agent.status === "active" ? "ready" : "attention"}>{agent.status === "active" ? "Active" : "Inactive"}</StatusBadge></div>
       <div className="agent-stable-id"><span className="agent-meta-label">Agent ID</span><div><code translate="no">{agent.id}</code><CopyButton value={agent.id} label="Copy agent ID" /></div></div>
+      <p className="agent-id-purpose">Permanent, even if the agent is renamed. Use it to name this agent in access grants and in CLI commands such as <code translate="no">--agent &lt;agent-id&gt;</code>.</p>
+      <dl className="agent-team-ids">
+        <div><dt>Team ID</dt><dd><span className="copy-row"><code translate="no" className="copy-value" title={agent.team_id}>{agent.team_id}</code><CopyButton value={agent.team_id} label="Copy team ID" /></span><span className="agent-id-purpose">Goes with the agent ID in access grants.</span></dd></div>
+        <div><dt>Team slug</dt><dd><span className="copy-row"><code translate="no" className="copy-value" title={agent.team_slug}>{agent.team_slug}</code><CopyButton value={agent.team_slug} label="Copy team slug" /></span><span className="agent-id-purpose">Names the team in CLI commands.</span></dd></div>
+      </dl>
       <dl className="agent-metadata"><div><dt>Created by (user ID)</dt><dd>{agent.created_by || "Not recorded"}</dd></div><div><dt>Created</dt><dd>{formatTimestamp(agent.created_at)}</dd></div><div><dt>Last updated</dt><dd>{formatTimestamp(agent.updated_at)}</dd></div></dl>
     </section>
     {(() => { const standing = agentStanding({ active: agent.status === "active", usableGrants: granted.length, activeSessions, canManage }); return <p className={`notice ${standing.tone === "ready" ? "notice-success" : "notice-warning"}`} role="status" data-testid="agent-standing">{standing.text}</p>; })()}
@@ -162,7 +167,7 @@ export function AgentDetailPanel({ id, platformAdmin, onBack, initialView, onVie
       {draft && catalog.status === "loading" ? <LoadingState label="Loading servers for grant…" testId="agent-grant-catalog-loading" /> : null}
       {draft && catalog.status === "error" ? <ErrorState title="Servers could not be loaded." detail={catalog.error} onRetry={catalog.reload} testId="agent-grant-catalog-error" /> : null}
       {draft && catalog.status === "unauthorized" ? <ErrorState title="Sign in to load servers." testId="agent-grant-catalog-unauthorized" /> : null}
-      {draft && catalog.status === "ready" ? <GrantForm draft={draft} fixedAgent={{ id: agent.id, teamID: agent.team_id, teamSlug: agent.team_slug }} servers={catalog.servers} namespaces={catalog.namespaces.map((item) => item.namespace)} busy={busy} submitError={error} onChange={setDraft} onCancel={() => setDraft(null)} onSubmit={() => void act(`Grant “${draft.name}” created.`, () => createGrant({ name: draft.name.trim(), namespace: draft.namespace, serverRef: { name: draft.server.trim() }, subject: { agentID: agent.id, teamID: agent.team_id }, mode: draft.mode || "enforce", maxTrust: draft.maxTrust, allowedSideEffects: draft.allowedSideEffects, expiresAt: draft.expiresAt ? new Date(draft.expiresAt).toISOString() : undefined }))} /> : null}
+      {draft && catalog.status === "ready" ? <GrantForm draft={draft} fixedAgent={{ id: agent.id, teamID: agent.team_id, teamSlug: agent.team_slug }} servers={catalog.servers} namespaces={catalog.namespaces.map((item) => item.namespace)} busy={busy} submitError={error} onChange={setDraft} onCancel={() => setDraft(null)} onSubmit={() => void act(`Grant “${draft.name}” created.`, () => createGrant({ name: draft.name.trim(), namespace: draft.namespace, server_ref: { name: draft.server.trim() }, subject: { agent_id: agent.id, team_id: agent.team_id }, mode: draft.mode || "enforce", max_trust: draft.maxTrust, allowed_side_effects: draft.allowedSideEffects, expires_at: draft.expiresAt ? new Date(draft.expiresAt).toISOString() : undefined }))} /> : null}
     </section> : null}
 
         {grants.length ? <DataTable columns={grantColumns} rows={grants} rowKey={grant => `${grant.namespace}/${grant.name}`} caption="Access grants for this agent that you can see." regionLabel="Agent grants" testId="agent-grants-table" emptyMessage="No grants yet." /> : <EmptyState icon="shield" title="No access grants yet" detail={grantsEmptyDetail} testId="agent-grants-empty" />}
@@ -198,7 +203,7 @@ export function AgentDetailPanel({ id, platformAdmin, onBack, initialView, onVie
       </> : <ErrorState title="Certificate history is unavailable." detail={query.data.certificates_error || "The service did not return recorded issuance data."} onRetry={() => void query.refetch()} testId="agent-certificates-error" />}
     </section>
     </div>
-    {canManage ? <details className="agent-maintenance"><summary>Agent lifecycle</summary><div><h2>{agent.status === "active" ? "Deactivate this identity" : "Reactivate this identity"}</h2><p>{agent.status === "active" ? "Deactivation revokes this agent’s sessions. Review the affected sessions before confirming." : "Reactivation allows new sessions. Previously revoked sessions stay revoked."}</p><Button variant={agent.status === "active" ? "danger-outline" : "secondary"} onClick={() => setLifecycle(true)}>{agent.status === "active" ? "Deactivate agent" : "Reactivate agent"}</Button></div></details> : null}
+    {canManage ? <details className="agent-maintenance"><summary>Agent lifecycle</summary><div><h2>{agent.status === "active" ? "Deactivate this identity" : "Reactivate this identity"}</h2><p>{agent.status === "active" ? "Deactivation revokes this agent’s sessions right away and denies its tool calls. You can reactivate it later with the same agent ID and grants; clients then reconnect. You review the affected sessions before confirming." : "Reactivation lets this agent connect again with the same agent ID and grants. Previously revoked sessions stay revoked, so clients must reconnect."}</p><Button variant={agent.status === "active" ? "danger-outline" : "secondary"} onClick={() => setLifecycle(true)}>{agent.status === "active" ? "Deactivate agent" : "Reactivate agent"}</Button></div></details> : null}
     {confirm ? <ConfirmDialog {...confirm} busy={busy} onCancel={() => setConfirm(null)} /> : null}
     {lifecycle ? <AgentLifecycleDialog agent={agent} onClose={() => setLifecycle(false)} onChanged={reload} /> : null}
   </div>;

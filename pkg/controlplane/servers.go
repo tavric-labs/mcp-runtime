@@ -7,6 +7,7 @@ import (
 	"mcp-runtime/pkg/access"
 	"mcp-runtime/pkg/topology"
 	"strings"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -95,7 +96,7 @@ func (m *Manager) ListServersWithOptions(ctx context.Context, namespace string, 
 			Ready:     deploymentStatus.Ready,
 			Status:    deploymentStatus.Status,
 			Labels:    d.Labels,
-			Age:       d.CreationTimestamp.Format("2006-01-02T15:04:05Z"),
+			CreatedAt: d.CreationTimestamp.UTC().Format(time.RFC3339),
 			Prompts:   []mcpv1alpha1.InventoryItem{},
 			Resources: []mcpv1alpha1.InventoryItem{},
 			Tasks:     []mcpv1alpha1.InventoryItem{},
@@ -300,9 +301,9 @@ func ServerInfoFromMCPServer(mcpServer mcpv1alpha1.MCPServer, deploymentStatus S
 		Ready:              deploymentStatus.Ready,
 		Status:             status,
 		Message:            strings.TrimSpace(mcpServer.Status.Message),
-		Conditions:         append([]metav1.Condition(nil), mcpServer.Status.Conditions...),
+		Conditions:         serverConditions(mcpServer.Status.Conditions),
 		Labels:             mcpServer.Labels,
-		Age:                mcpServer.CreationTimestamp.Format("2006-01-02T15:04:05Z"),
+		CreatedAt:          mcpServer.CreationTimestamp.UTC().Format(time.RFC3339),
 		Endpoint:           PublicMCPEndpoint(mcpServer),
 		AuthMode:           serverAuthMode(mcpServer.Spec),
 		AuthHeaders:        headerAuthNames(mcpServer.Spec.Auth),
@@ -310,13 +311,56 @@ func ServerInfoFromMCPServer(mcpServer mcpv1alpha1.MCPServer, deploymentStatus S
 		GatewayEnabled:     mcpv1alpha1.GatewayIsEnabled(mcpServer.Spec.Gateway),
 		ServicePort:        mcpServer.Spec.ServicePort,
 		Generation:         mcpServer.Generation,
-		Tools:              mcpServer.Spec.Tools,
+		Tools:              serverTools(mcpServer.Spec.Tools),
 		Prompts:            inventoryItemsOrEmpty(mcpServer.Spec.Prompts),
 		Resources:          inventoryItemsOrEmpty(mcpServer.Spec.MCPResources),
 		Tasks:              inventoryItemsOrEmpty(mcpServer.Spec.Tasks),
 		RuntimeStatus:      serverRuntimeStatus(mcpServer, status),
 		Egress:             serverEgressInfo(mcpServer),
 	}
+}
+
+func serverTools(tools []mcpv1alpha1.ToolConfig) []ServerTool {
+	if len(tools) == 0 {
+		return nil
+	}
+	out := make([]ServerTool, 0, len(tools))
+	for _, tool := range tools {
+		out = append(out, ServerTool{
+			Name:          tool.Name,
+			Description:   tool.Description,
+			RequiredTrust: tool.RequiredTrust,
+			SideEffect:    tool.SideEffect,
+			RiskLevel:     tool.RiskLevel,
+			Labels:        tool.Labels,
+		})
+	}
+	return out
+}
+
+func serverConditions(conditions []metav1.Condition) []ServerCondition {
+	if len(conditions) == 0 {
+		return nil
+	}
+	out := make([]ServerCondition, 0, len(conditions))
+	for _, c := range conditions {
+		out = append(out, ServerCondition{
+			Type:               c.Type,
+			Status:             c.Status,
+			ObservedGeneration: c.ObservedGeneration,
+			LastTransitionTime: c.LastTransitionTime,
+			Reason:             c.Reason,
+			Message:            c.Message,
+		})
+	}
+	return out
+}
+
+func serverErrorEvent(event *mcpv1alpha1.MCPServerErrorEvent) *ServerErrorEvent {
+	if event == nil {
+		return nil
+	}
+	return &ServerErrorEvent{Reason: event.Reason, Message: event.Message, ObservedAt: event.ObservedAt}
 }
 
 func serverEgressInfo(server mcpv1alpha1.MCPServer) *ServerEgressInfo {
@@ -352,7 +396,7 @@ func serverRuntimeStatus(server mcpv1alpha1.MCPServer, status string) ServerRunt
 		Transport:       transport,
 		ConnectionState: connectionState,
 		AuthSource:      authSource,
-		LastError:       server.Status.LastError,
+		LastError:       serverErrorEvent(server.Status.LastError),
 	}
 }
 

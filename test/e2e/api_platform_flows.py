@@ -488,7 +488,7 @@ api_runtime_session = f"{server_name}-e2e-api-session-{suffix}"
 runtime_namespace = expect_json(
     f"{api_base}/runtime/namespaces/mcp-servers-org", headers=admin_key_headers
 ).get("namespace", {})
-api_runtime_subject = {"humanID": human_id}
+api_runtime_subject = {"human_id": human_id}
 runtime_team_slug = runtime_namespace.get("team_slug", "")
 runtime_team_id = runtime_namespace.get("team_id", "")
 if runtime_team_slug and runtime_team_id:
@@ -507,8 +507,8 @@ if runtime_team_slug and runtime_team_id:
     )
     api_runtime_subject.update(
         {
-            "agentID": directory_agent["id"],
-            "teamID": runtime_team_id,
+            "agent_id": directory_agent["id"],
+            "team_id": runtime_team_id,
         }
     )
 expect_json(
@@ -518,11 +518,11 @@ expect_json(
     body={
         "name": api_runtime_grant,
         "namespace": "mcp-servers-org",
-        "serverRef": {"name": server_name, "namespace": "mcp-servers-org"},
+        "server_ref": {"name": server_name, "namespace": "mcp-servers-org"},
         "subject": api_runtime_subject,
-        "maxTrust": "low",
-        "allowedSideEffects": ["read"],
-        "toolRules": [{"name": "add", "decision": "allow", "requiredTrust": "low"}],
+        "max_trust": "low",
+        "allowed_side_effects": ["read"],
+        "tool_rules": [{"name": "add", "decision": "allow", "required_trust": "low"}],
     },
 )
 expect_json(
@@ -532,9 +532,9 @@ expect_json(
     body={
         "name": api_runtime_session,
         "namespace": "mcp-servers-org",
-        "serverRef": {"name": server_name, "namespace": "mcp-servers-org"},
+        "server_ref": {"name": server_name, "namespace": "mcp-servers-org"},
         "subject": api_runtime_subject,
-        "consentedTrust": "low",
+        "consented_trust": "low",
     },
 )
 expect_json(

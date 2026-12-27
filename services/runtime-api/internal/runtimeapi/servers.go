@@ -828,8 +828,8 @@ func (s *RuntimeServer) handleRuntimeServerDelete(w http.ResponseWriter, r *http
 
 type serverInfo struct {
 	controlplane.ServerInfo
-	LiveInventory      *liveInventory              `json:"liveInventory"`
-	LiveInventoryError string                      `json:"liveInventoryError,omitempty"`
+	LiveInventory      *liveInventory              `json:"live_inventory"`
+	LiveInventoryError string                      `json:"live_inventory_error,omitempty"`
 	AccessJSON         map[string]any              `json:"access_json,omitempty"`
 	Observability      *observabilityLinksResponse `json:"observability,omitempty"`
 }

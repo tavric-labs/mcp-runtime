@@ -295,9 +295,9 @@ func TestRetiringServerIssuanceHandlersRejectConflict(t *testing.T) {
 	dyn := dynamicfake.NewSimpleDynamicClient(scheme, server)
 	api := &RuntimeServer{accessMgr: k8sstore.NewManager(dyn, nil)}
 	for _, kind := range []string{"grants", "sessions"} {
-		body := `{"name":"new","namespace":"team-a","serverRef":{"name":"demo"},"subject":{"humanID":"owner"},"maxTrust":"low","allowedSideEffects":["read"]}`
+		body := `{"name":"new","namespace":"team-a","server_ref":{"name":"demo"},"subject":{"human_id":"owner"},"max_trust":"low","allowed_side_effects":["read"]}`
 		if kind == "sessions" {
-			body = `{"name":"new","namespace":"team-a","serverRef":{"name":"demo"},"subject":{"humanID":"owner"},"consentedTrust":"low"}`
+			body = `{"name":"new","namespace":"team-a","server_ref":{"name":"demo"},"subject":{"human_id":"owner"},"consented_trust":"low"}`
 		}
 		req := httptest.NewRequest(http.MethodPost, "/api/runtime/"+kind, strings.NewReader(body))
 		req = req.WithContext(withPrincipal(req.Context(), principal{Role: roleAdmin, Subject: "owner"}))

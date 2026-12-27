@@ -19,3 +19,8 @@ it("shows recent decisions as labelled badges and explains an empty table", () =
   rerender(<RecentActivityTable rows={[]} />);
   expect(screen.getByText(/No calls yet/)).toBeInTheDocument();
 });
+
+it("gives each recent row an exact time and keeps a missing server readable", () => {
+  render(<RecentActivityTable rows={[{ timestamp: "2026-10-28T10:00:00Z", event_type: "mcp.request", decision: "allow" }]} />);
+  expect(screen.getByRole("rowheader").querySelector("time")).toHaveAttribute("title");
+});

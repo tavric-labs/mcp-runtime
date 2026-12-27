@@ -3,6 +3,18 @@ import { useEffect, useRef, useState } from "react";
 const FOCUSABLE =
   'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
+// Controls a Tab press can land on. Elements that are not rendered are skipped;
+// where there is no layout at all (jsdom) only explicit hiding can be checked.
+function tabbable(container: HTMLElement): HTMLElement[] {
+  const hasLayout = container.getClientRects().length > 0;
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((item) => {
+    if (item.closest("[hidden],[inert],details:not([open]) > :not(summary)")) {
+      return false;
+    }
+    return !hasLayout || item.getClientRects().length > 0 || item === document.activeElement;
+  });
+}
+
 // True below the layout breakpoint where docked side sheets become full-screen
 // overlays. jsdom has no matchMedia by default, so the hook degrades to "wide".
 export function useNarrowViewport(query = "(max-width: 900px)"): boolean {
@@ -74,9 +86,7 @@ export function useDismissable<T extends HTMLElement>({
       if (!node) {
         return;
       }
-      const items = Array.from(node.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-        (item) => item.offsetParent !== null || item === document.activeElement
-      );
+      const items = tabbable(node);
       if (items.length === 0) {
         event.preventDefault();
         node.focus();
@@ -84,10 +94,15 @@ export function useDismissable<T extends HTMLElement>({
       }
       const first = items[0];
       const last = items[items.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
+      const current = document.activeElement;
+      // Focus resting on the container itself, or anywhere outside it (a click
+      // on the page behind, a browser extension), re-enters at the nearest end
+      // instead of tabbing on through the page the overlay is covering.
+      const outside = current === node || !node.contains(current);
+      if (event.shiftKey && (current === first || outside)) {
         event.preventDefault();
         last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
+      } else if (!event.shiftKey && (current === last || outside)) {
         event.preventDefault();
         first.focus();
       }

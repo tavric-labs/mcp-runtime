@@ -43,7 +43,7 @@ export function AgentActivityPanel({ agentID, platformAdmin, onConnect }: { agen
     <p className="section-note">On the public platform, a call made without an adapter identity is recorded as Denied with 401 missing_identity. That denial is expected.</p>
     <div className="inline-actions">
       <SelectField label="Activity time range" value={hours} options={[{ value: "1", label: "Last hour" }, { value: "24", label: "Last 24 hours" }, { value: "168", label: "Last 7 days" }]} onChange={event => setHours(event.target.value)} />
-      <Button variant="secondary" onClick={() => void query.refetch()}>Refresh activity</Button>
+      <Button variant="secondary" icon="refresh" busy={query.isFetching} onClick={() => void query.refetch()}>Refresh activity</Button>
     </div>
     {query.isPending ? <LoadingState label="Loading agent activity…" /> : query.error ? <ErrorState title="Agent activity is unavailable." detail={readableError(query.error, "Could not load activity. This does not mean there was none. Try again.")} onRetry={() => void query.refetch()} testId="agent-activity-error" /> : <>
       <MetricGrid label="Agent tool call totals" metrics={[

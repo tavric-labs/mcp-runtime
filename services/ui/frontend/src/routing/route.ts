@@ -22,7 +22,14 @@ export function parseRoute(hash: string): Route {
     return HOME;
   }
   const [pathPart, queryPart = ""] = raw.split("?");
-  const [workspace, section = ""] = pathPart.split("/").map((part) => decodeURIComponent(part));
+  let workspace: string;
+  let section: string;
+  try {
+    [workspace, section = ""] = pathPart.split("/").map((part) => decodeURIComponent(part));
+  } catch {
+    // A malformed escape (a hand-edited link) is an unknown page, not a crash.
+    return HOME;
+  }
   if (!WORKSPACES.includes(workspace as WorkspaceId)) {
     return HOME;
   }
@@ -33,6 +40,21 @@ export function parseRoute(hash: string): Route {
     }
   }
   return { workspace: workspace as WorkspaceId, section, params };
+}
+
+// parseRoute shows Servers for any address it does not recognise. This tells
+// the two cases apart so the shell can say that the address matched no page.
+export function isKnownRouteHash(hash: string): boolean {
+  const raw = hash.replace(/^#\/?/, "");
+  if (!raw) {
+    return true;
+  }
+  try {
+    const workspace = decodeURIComponent(raw.split("?")[0].split("/")[0]);
+    return WORKSPACES.includes(workspace as WorkspaceId);
+  } catch {
+    return false;
+  }
 }
 
 export function formatRoute(route: Route): string {

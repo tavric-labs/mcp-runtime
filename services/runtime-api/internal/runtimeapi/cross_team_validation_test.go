@@ -70,13 +70,13 @@ func TestCrossTeamGrantEndpointMembershipExpiryAndDirectoryStatus(t *testing.T) 
 			_ = mcpv1alpha1.AddToScheme(scheme)
 			manager := k8sstore.NewManager(dynamicfake.NewSimpleDynamicClient(scheme, &mcpv1alpha1.MCPServer{ObjectMeta: metav1.ObjectMeta{Name: "server", Namespace: "team-a"}, Spec: mcpv1alpha1.MCPServerSpec{TeamID: "team-a"}}), nil)
 			server := &RuntimeServer{accessMgr: manager, identity: &platformapi.Client{BaseURL: directory.URL, Token: "service", HTTP: directory.Client()}}
-			body := map[string]any{"name": "delegation", "namespace": "team-a", "serverRef": map[string]string{"name": "server"}, "subject": map[string]string{"humanID": "user-b", "agentID": "agt_01arz3ndektsv4rrffq69g5fav", "teamID": "team-b"}, "maxTrust": "low", "allowedSideEffects": []string{"read"}}
+			body := map[string]any{"name": "delegation", "namespace": "team-a", "server_ref": map[string]string{"name": "server"}, "subject": map[string]string{"human_id": "user-b", "agent_id": "agt_01arz3ndektsv4rrffq69g5fav", "team_id": "team-b"}, "max_trust": "low", "allowed_side_effects": []string{"read"}}
 			if !tc.missingExpiry {
 				ttl := 30 * time.Minute
 				if tc.overTTL {
 					ttl = 2 * time.Hour
 				}
-				body["expiresAt"] = time.Now().Add(ttl).UTC().Format(time.RFC3339)
+				body["expires_at"] = time.Now().Add(ttl).UTC().Format(time.RFC3339)
 			}
 			raw, _ := json.Marshal(body)
 			r := httptest.NewRequest(http.MethodPost, "/api/v1/runtime/grants", bytes.NewReader(raw))

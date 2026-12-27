@@ -85,14 +85,14 @@ type Team struct {
 
 // TeamMembershipUpsertRequest is POST /internal/identity/teams/{slug}/members.
 type TeamMembershipUpsertRequest struct {
-	UserID string `json:"userID"`
+	UserID string `json:"user_id"`
 	Role   string `json:"role"`
 }
 
 // TeamMembershipPutRequest is PUT /internal/identity/teams/{slug}/members/{userID}.
 type TeamMembershipPutRequest struct {
 	Role   string `json:"role"`
-	UserID string `json:"userID"`
+	UserID string `json:"user_id"`
 }
 
 // TeamMembershipResponse wraps a membership mutation result.

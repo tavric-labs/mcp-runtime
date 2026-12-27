@@ -1,10 +1,12 @@
 package adapterd
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 )
 
@@ -73,7 +75,16 @@ func (s *Store) load() ([]Profile, error) {
 	if len(data) == 0 {
 		return nil, nil
 	}
-	if err := json.Unmarshal(data, &items); err != nil {
+	// Unknown fields are refused. A file from an earlier release names its
+	// fields differently; reading it leniently would load profiles with no
+	// endpoint and the next save would overwrite the originals.
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&items); err != nil {
+		const prefix = "json: unknown field "
+		if strings.HasPrefix(err.Error(), prefix) {
+			return nil, fmt.Errorf("read profiles: %s is in an earlier format (field %s); the file was left unchanged; convert it as described in hack/deploy/reference/adapter-profile-format.md", s.path, strings.TrimPrefix(err.Error(), prefix))
+		}
 		return nil, fmt.Errorf("read profiles: %w", err)
 	}
 	return items, nil

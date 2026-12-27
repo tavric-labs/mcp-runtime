@@ -16,7 +16,7 @@ async function fixture(page: Page) {
     else if (path === "/runtime/teams/acme/agents") json = { agents: [agent] };
     else if (path === `/runtime/agents/${agent.id}`) json = { agent, grants: [], sessions: [], can_manage: true, certificates: { recorded: 0, recent: [], since: "2026-10-18T00:00:00Z", until: "2026-10-25T00:00:00Z" } };
     else if (path === "/runtime/workspace/servers") json = { servers: [{ namespace: "team-acme", name: "docs", status: "Ready", can_manage: true }], deployment_attribution: "unavailable" };
-    else if (path === "/runtime/workspace/access") json = { grants: [], sessions: [{ name: "old-session", namespace: "team-acme", revoked: false, expiresAt: "2020-01-01T00:00:00Z" }] };
+    else if (path === "/runtime/workspace/access") json = { grants: [], sessions: [{ name: "old-session", namespace: "team-acme", revoked: false, expires_at: "2020-01-01T00:00:00Z" }] };
     else if (path === "/runtime/namespaces") json = { namespaces: [{ namespace: "team-acme" }] };
     else if (path === "/runtime/servers") json = { servers: [] };
     else if (path === "/runtime/tools") json = { tools: [] };

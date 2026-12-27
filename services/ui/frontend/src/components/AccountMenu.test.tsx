@@ -31,6 +31,7 @@ describe("AccountMenu", () => {
       </AppProviders>
     );
 
+    expect(screen.getByTestId("account-trigger")).toHaveAccessibleName("Account: admin@example.test");
     await user.click(screen.getByTestId("account-trigger"));
 
     expect(screen.getAllByText("admin@example.test")).toHaveLength(2);
@@ -40,5 +41,27 @@ describe("AccountMenu", () => {
     expect(screen.queryByText("Deployed MCP servers")).not.toBeInTheDocument();
     expect(screen.queryByText("Platform jwt")).not.toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("names the signed-out trigger by what it shows, and closes when focus moves on", async () => {
+    const user = userEvent.setup();
+    render(
+      <AppProviders>
+        <AccountMenu auth={{ authenticated: false }} authBusy={false} workspace="servers" onSignIn={vi.fn()} onSignOut={vi.fn()} />
+        <button type="button">Elsewhere</button>
+      </AppProviders>
+    );
+    const trigger = screen.getByTestId("account-trigger");
+    expect(trigger).toHaveAccessibleName("Sign in");
+    expect(trigger).toHaveClass("is-signed-out");
+
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await user.tab();
+    expect(screen.getByTestId("account-menu-signin")).toHaveFocus();
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
 });

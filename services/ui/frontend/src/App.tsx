@@ -11,7 +11,7 @@ import { AdminWorkspace } from "./components/admin/AdminWorkspace";
 import { AgentsPanel } from "./components/admin/AgentsPanel";
 import { AccessWorkspace } from "./components/access/AccessWorkspace";
 import { adminSection } from "./components/admin/adminSections";
-import { visibleWorkspaceTabs } from "./components/WorkspaceNavigation";
+import { visibleWorkspaceTabs, WORKSPACE_TABS } from "./components/WorkspaceNavigation";
 import { useHashRoute } from "./routing/useHashRoute";
 import { grafanaReturnPath } from "./routing/grafanaReturn";
 import { nextRouteHash, signInRoute } from "./routing/nextRoute";
@@ -19,6 +19,7 @@ import { parseRoute, type WorkspaceId } from "./routing/route";
 import { login, logout, readAuthStatus, type LoginInput } from "./api/auth";
 import { APIRequestError } from "./api/client";
 import { isAdmin, type AuthStatus } from "./api/types";
+import { Icon } from "./ui/Icon";
 
 type ThemeMode = "dark" | "light";
 const THEME_STORAGE_KEY = "mcp-theme";
@@ -43,9 +44,14 @@ function loginErrorMessage(err: unknown, input?: LoginInput): string {
     return "The platform had a problem signing you in. Try again in a moment.";
   }
   if (!raw || raw.includes("unauthorized") || raw.includes("401")) {
-    if (input && "apiKey" in input) return "That API key was not accepted.";
-    if (input && "idToken" in input) return "That Google sign-in was not accepted.";
-    return "That email or password was not accepted.";
+    // Say what to do next. None of these may reveal whether an account exists.
+    if (input && "apiKey" in input) {
+      return "That API key was not accepted. This tab takes only the console admin key set at install. Keys from the API keys page are for the CLI, agents and CI; to sign in with your own account, use Email and password.";
+    }
+    if (input && "idToken" in input) {
+      return "That Google sign-in was not accepted. Try again, or sign in with your email and password.";
+    }
+    return "That email or password was not accepted. Check both and try again. If you still cannot sign in, ask a platform administrator to check your account or reset your password.";
   }
   if (raw.includes("too_many_requests")) {
     return "Too many sign-in attempts. Wait a moment and try again.";
@@ -56,15 +62,22 @@ function loginErrorMessage(err: unknown, input?: LoginInput): string {
   return "Sign-in failed. Try again.";
 }
 
+function workspaceLabel(id: WorkspaceId): string {
+  return WORKSPACE_TABS.find((tab) => tab.id === id)?.label || "that page";
+}
+
 export function App() {
   const queryClient = useQueryClient();
-  const { route, navigate, setParams } = useHashRoute();
+  const { route, notFound, navigate, setParams } = useHashRoute();
   const grafanaReturn = route.workspace === "signin" ? grafanaReturnPath(route.params.return_to) : "";
   const [auth, setAuth] = useState<AuthStatus>({ authenticated: false });
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [loginError, setLoginError] = useState("");
   const [theme, setTheme] = useState<ThemeMode>(initialTheme);
+  // The workspace a signed-in person was just turned away from, so the
+  // fallback to Servers is explained instead of silent.
+  const [deniedWorkspace, setDeniedWorkspace] = useState<WorkspaceId | "">("");
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -111,6 +124,7 @@ export function App() {
     }
     const allowed = allowedTabs.some((tab) => tab.id === route.workspace);
     if (!allowed) {
+      setDeniedWorkspace(route.workspace);
       navigate({ workspace: "servers" }, { replace: true });
     }
   }, [authReady, auth.authenticated, allowedTabs, route.workspace, navigate]);
@@ -118,9 +132,23 @@ export function App() {
   // Second line of defence behind AdminGuard.
   useEffect(() => {
     if (authReady && auth.authenticated && route.workspace === "admin" && !isAdmin(auth)) {
+      setDeniedWorkspace("admin");
       navigate({ workspace: "servers" }, { replace: true });
     }
   }, [authReady, route.workspace, auth, navigate]);
+
+  // The explanation belongs to the Servers page the person was sent to; it
+  // goes away when they move on or the session changes.
+  useEffect(() => {
+    if (route.workspace !== "servers" && allowedTabs.some((tab) => tab.id === route.workspace)) {
+      setDeniedWorkspace("");
+    }
+  }, [route.workspace, allowedTabs]);
+  useEffect(() => {
+    if (!auth.authenticated) {
+      setDeniedWorkspace("");
+    }
+  }, [auth.authenticated]);
 
   const handleSignIn = useCallback(() => {
     setLoginError("");
@@ -181,6 +209,31 @@ export function App() {
     [navigate]
   );
 
+  const signInDestination = parseRoute(nextRouteHash(route.params.next)).workspace;
+  let signInDescription: string | undefined;
+  if (grafanaReturn) {
+    signInDescription = "Sign in with a platform administrator account to open Grafana. Grafana has a separate login after this step.";
+  } else if (signInDestination !== "servers" && signInDestination !== "signin") {
+    signInDescription = `Sign in to continue to ${workspaceLabel(signInDestination)}. You will return there after signing in.`;
+  }
+
+  let notice: { title: string; detail: string; dismiss: () => void } | null = null;
+  if (authReady && notFound) {
+    notice = {
+      title: "Page not found.",
+      detail: "That address does not match a page in this console, so Servers is shown instead. Check the link, or pick a page from the menu.",
+      dismiss: () => navigate({ workspace: "servers" }, { replace: true }),
+    };
+  } else if (authReady && auth.authenticated && deniedWorkspace && route.workspace === "servers") {
+    notice = {
+      title: `You do not have access to ${workspaceLabel(deniedWorkspace)}.`,
+      detail: deniedWorkspace === "admin"
+        ? "Those pages are limited to platform administrators, so Servers is shown instead. Ask a platform administrator if you need access."
+        : "That page is not available for the account you are signed in with, so Servers is shown instead.",
+      dismiss: () => setDeniedWorkspace(""),
+    };
+  }
+
   let content;
   if (!authReady) {
     content = (
@@ -197,7 +250,7 @@ export function App() {
         error={loginError}
         onModeChange={() => setLoginError("")}
         busy={authBusy}
-        description={grafanaReturn ? "Sign in with a platform administrator account to open Grafana. Grafana has a separate login after this step." : undefined}
+        description={signInDescription}
       />
     );
   } else if (route.workspace === "admin") {
@@ -242,6 +295,13 @@ export function App() {
       onSignIn={handleSignIn}
       onSignOut={handleSignOut}
     >
+      {notice ? (
+        <div className="route-notice" role="alert" data-testid="route-notice">
+          <Icon name="alert" size={16} />
+          <p><strong>{notice.title}</strong> {notice.detail}</p>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={notice.dismiss}>Dismiss</button>
+        </div>
+      ) : null}
       {content}
     </AppShell>
   );

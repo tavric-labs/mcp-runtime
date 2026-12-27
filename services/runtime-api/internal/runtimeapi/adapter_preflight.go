@@ -27,9 +27,9 @@ import (
 var clusterIssuerGVR = schema.GroupVersionResource{Group: "cert-manager.io", Version: "v1", Resource: "clusterissuers"}
 
 type adapterPreflightRequest struct {
-	ServerName string `json:"serverName"`
+	ServerName string `json:"server_name"`
 	Namespace  string `json:"namespace,omitempty"`
-	AgentID    string `json:"agentID"`
+	AgentID    string `json:"agent_id"`
 }
 
 // HandleAdapterSessionItemPath deletes only a newly-created session whose
@@ -37,21 +37,21 @@ type adapterPreflightRequest struct {
 func (s *AccessService) HandleAdapterSessionItemPath(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodDelete {
 		w.Header().Set("Allow", http.MethodDelete)
-		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
+		writeAccessError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	if s == nil || s.accessMgr == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "kubernetes not available")
+		writeAccessError(w, http.StatusServiceUnavailable, "kubernetes not available")
 		return
 	}
 	namespace, name, err := runtimeaccess.ExtractNamespacedResourceDelete(r, "/api/runtime/adapter/sessions/")
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		writeAccessError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	p, ok := principalFromContext(r.Context())
 	if !ok {
-		writeAPIError(w, http.StatusUnauthorized, "no principal on request")
+		writeAccessError(w, http.StatusUnauthorized, "no principal on request")
 		return
 	}
 	humanID := strings.TrimSpace(p.Subject)
@@ -61,23 +61,23 @@ func (s *AccessService) HandleAdapterSessionItemPath(w http.ResponseWriter, r *h
 	ctx := r.Context()
 	session, err := s.accessMgr.GetSession(ctx, name, namespace)
 	if err != nil || session == nil {
-		writeAPIError(w, http.StatusNotFound, "pending adapter session not found")
+		writeAccessError(w, http.StatusNotFound, "pending adapter session not found")
 		return
 	}
 	if humanID == "" || humanID != string(session.Spec.Subject.HumanID) {
-		writeAPIError(w, http.StatusForbidden, "adapter session is not owned by the authenticated principal")
+		writeAccessError(w, http.StatusForbidden, "adapter session is not owned by the authenticated principal")
 		return
 	}
 	if session.Annotations[adapterEnrollmentPendingAnnotation] != "true" {
-		writeAPIError(w, http.StatusConflict, "adapter session is no longer pending certificate enrollment")
+		writeAccessError(w, http.StatusConflict, "adapter session is no longer pending certificate enrollment")
 		return
 	}
 	if err := s.accessMgr.DeletePendingSession(ctx, name, namespace, string(session.UID), humanID); err != nil {
 		if errors.Is(err, sessionstate.ErrConflict) || apierrors.IsConflict(err) {
-			writeAPIError(w, http.StatusConflict, "adapter session changed or is no longer pending certificate enrollment")
+			writeAccessError(w, http.StatusConflict, "adapter session changed or is no longer pending certificate enrollment")
 			return
 		}
-		writeAPIError(w, http.StatusServiceUnavailable, "failed to delete pending adapter session", err)
+		writeAccessError(w, http.StatusServiceUnavailable, "failed to delete pending adapter session", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "namespace": namespace, "name": name})
@@ -85,12 +85,12 @@ func (s *AccessService) HandleAdapterSessionItemPath(w http.ResponseWriter, r *h
 
 type adapterPreflightResponse struct {
 	Ready               bool   `json:"ready"`
-	AdapterCertificates bool   `json:"adapterCertificatesEnabled"`
+	AdapterCertificates bool   `json:"adapter_certificates_enabled"`
 	Issuer              string `json:"issuer,omitempty"`
-	IssuerReady         bool   `json:"issuerReady"`
-	TrustDomain         string `json:"trustDomain,omitempty"`
-	RouteEligible       bool   `json:"routeEligible"`
-	RouteReady          bool   `json:"routeReady"`
+	IssuerReady         bool   `json:"issuer_ready"`
+	TrustDomain         string `json:"trust_domain,omitempty"`
+	RouteEligible       bool   `json:"route_eligible"`
+	RouteReady          bool   `json:"route_ready"`
 	Reason              string `json:"reason,omitempty"`
 }
 
@@ -100,11 +100,11 @@ type adapterPreflightResponse struct {
 func (s *AccessService) HandleAdapterPreflight(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
-		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
+		writeAccessError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	if s == nil || s.accessMgr == nil || s.k8sClients == nil || s.k8sClients.Dynamic == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "kubernetes not available")
+		writeAccessError(w, http.StatusServiceUnavailable, "kubernetes not available")
 		return
 	}
 	var req adapterPreflightRequest
@@ -117,19 +117,19 @@ func (s *AccessService) HandleAdapterPreflight(w http.ResponseWriter, r *http.Re
 	req.Namespace = strings.TrimSpace(req.Namespace)
 	req.AgentID = strings.TrimSpace(req.AgentID)
 	if req.ServerName == "" || req.AgentID == "" {
-		writeAPIError(w, http.StatusBadRequest, "serverName and agentID are required")
+		writeAccessError(w, http.StatusBadRequest, "server_name and agent_id are required")
 		return
 	}
 	p, ok := principalFromContext(r.Context())
 	if !ok {
-		writeAPIError(w, http.StatusUnauthorized, "no principal on request")
+		writeAccessError(w, http.StatusUnauthorized, "no principal on request")
 		return
 	}
 	if req.Namespace == "" {
 		req.Namespace = strings.TrimSpace(p.Namespace)
 	}
 	if req.Namespace == "" {
-		writeAPIError(w, http.StatusBadRequest, "namespace is required")
+		writeAccessError(w, http.StatusBadRequest, "namespace is required")
 		return
 	}
 	humanID := strings.TrimSpace(p.Subject)
@@ -137,30 +137,30 @@ func (s *AccessService) HandleAdapterPreflight(w http.ResponseWriter, r *http.Re
 		humanID = strings.TrimSpace(p.Email)
 	}
 	if humanID == "" {
-		writeAPIError(w, http.StatusUnauthorized, "principal has no subject or email")
+		writeAccessError(w, http.StatusUnauthorized, "principal has no subject or email")
 		return
 	}
 	teams := adapterPrincipalTeamIDs(p)
 	if s.identity == nil || !s.identity.Configured() {
-		writeAPIError(w, http.StatusServiceUnavailable, "platform identity is unavailable for adapter validation")
+		writeAccessError(w, http.StatusServiceUnavailable, "platform identity is unavailable for adapter validation")
 		return
 	}
 	ctx := r.Context()
 	agent, found, err := s.identity.GetAgent(ctx, req.AgentID)
 	if err != nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "failed to validate adapter agent")
+		writeAccessError(w, http.StatusServiceUnavailable, "failed to validate adapter agent")
 		return
 	}
 	if !found || strings.TrimSpace(agent.ID) != req.AgentID || strings.TrimSpace(agent.Status) != "active" {
-		writeAPIError(w, http.StatusForbidden, "adapter agent is unknown or inactive")
+		writeAccessError(w, http.StatusForbidden, "adapter agent is unknown or inactive")
 		return
 	}
 	if !containsString(teams, strings.TrimSpace(agent.TeamID)) {
-		writeAPIError(w, http.StatusForbidden, "adapter agent does not belong to a caller team")
+		writeAccessError(w, http.StatusForbidden, "adapter agent does not belong to a caller team")
 		return
 	}
 	if _, _, err := s.selectAdapterGrant(ctx, req.Namespace, req.ServerName, humanID, req.AgentID, teams, defaultAdapterSessionTeamID(p, req.Namespace, teams), false); err != nil {
-		writeAPIError(w, http.StatusForbidden, err.Error())
+		writeAccessError(w, http.StatusForbidden, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, s.adapterCertificateReadiness(ctx, req.Namespace, req.ServerName))

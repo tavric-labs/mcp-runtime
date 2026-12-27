@@ -9,40 +9,69 @@ import (
 // ServerInfo is the control-plane projection of an MCPServer and its backing
 // workload status.
 type ServerInfo struct {
-	Name        string             `json:"name"`
-	Namespace   string             `json:"namespace"`
-	UID         string             `json:"uid,omitempty"`
-	TeamID      string             `json:"team_id,omitempty"`
-	Image       string             `json:"image,omitempty"`
-	ImageTag    string             `json:"imageTag,omitempty"`
-	Description string             `json:"description,omitempty"`
-	Ready       string             `json:"ready"`
-	Status      string             `json:"status"`
-	Message     string             `json:"message,omitempty"`
-	Conditions  []metav1.Condition `json:"conditions,omitempty"`
-	Labels      map[string]string  `json:"labels,omitempty"`
-	Age         string             `json:"age"`
-	Endpoint    string             `json:"endpoint,omitempty"`
+	Name        string            `json:"name"`
+	Namespace   string            `json:"namespace"`
+	UID         string            `json:"uid,omitempty"`
+	TeamID      string            `json:"team_id,omitempty"`
+	Image       string            `json:"image,omitempty"`
+	ImageTag    string            `json:"image_tag,omitempty"`
+	Description string            `json:"description,omitempty"`
+	Ready       string            `json:"ready"`
+	Status      string            `json:"status"`
+	Message     string            `json:"message,omitempty"`
+	Conditions  []ServerCondition `json:"conditions,omitempty"`
+	Labels      map[string]string `json:"labels,omitempty"`
+	CreatedAt   string            `json:"created_at"`
+	Endpoint    string            `json:"endpoint,omitempty"`
 	// AuthMode is "header" when the server delegates credential checks to
 	// upstream headers, or "oauth" when OAuth support is configured.
 	// Empty means authentication support is not reported.
-	AuthMode string `json:"authMode,omitempty"`
+	AuthMode string `json:"auth_mode,omitempty"`
 	// AuthHeaders are credential header names for header auth. Values are
 	// never copied onto this summary.
-	AuthHeaders []string `json:"authHeaders,omitempty"`
+	AuthHeaders []string `json:"auth_headers,omitempty"`
 	// CredentialPresence is "any" or "all" for header auth.
-	CredentialPresence string                      `json:"credentialPresence,omitempty"`
-	GatewayEnabled     bool                        `json:"gatewayEnabled"`
-	ServicePort        int32                       `json:"servicePort,omitempty"`
+	CredentialPresence string                      `json:"credential_presence,omitempty"`
+	GatewayEnabled     bool                        `json:"gateway_enabled"`
+	ServicePort        int32                       `json:"service_port,omitempty"`
 	Generation         int64                       `json:"generation,omitempty"`
-	Tools              []mcpv1alpha1.ToolConfig    `json:"tools,omitempty"`
+	Tools              []ServerTool                `json:"tools,omitempty"`
 	Prompts            []mcpv1alpha1.InventoryItem `json:"prompts"`
 	Resources          []mcpv1alpha1.InventoryItem `json:"resources"`
 	Tasks              []mcpv1alpha1.InventoryItem `json:"tasks"`
-	RuntimeStatus      ServerRuntimeStatus         `json:"runtimeStatus"`
+	RuntimeStatus      ServerRuntimeStatus         `json:"runtime_status"`
 	// Egress reports the declared external egress and whether an administrator
 	// approved it. Nil when the server declares none.
 	Egress *ServerEgressInfo `json:"egress,omitempty"`
+}
+
+// ServerTool is the API view of a declared tool. It carries the same values as
+// the MCPServer spec's ToolConfig with snake_case field names, because API
+// responses are snake_case while Kubernetes manifests keep their own style.
+type ServerTool struct {
+	Name          string                     `json:"name"`
+	Description   string                     `json:"description,omitempty"`
+	RequiredTrust mcpv1alpha1.TrustLevel     `json:"required_trust,omitempty"`
+	SideEffect    mcpv1alpha1.ToolSideEffect `json:"side_effect"`
+	RiskLevel     mcpv1alpha1.ToolRiskLevel  `json:"risk_level,omitempty"`
+	Labels        map[string]string          `json:"labels,omitempty"`
+}
+
+// ServerCondition is the API view of a Kubernetes status condition.
+type ServerCondition struct {
+	Type               string                 `json:"type"`
+	Status             metav1.ConditionStatus `json:"status"`
+	ObservedGeneration int64                  `json:"observed_generation,omitempty"`
+	LastTransitionTime metav1.Time            `json:"last_transition_time"`
+	Reason             string                 `json:"reason"`
+	Message            string                 `json:"message"`
+}
+
+// ServerErrorEvent is the API view of the last observed server error.
+type ServerErrorEvent struct {
+	Reason     string      `json:"reason"`
+	Message    string      `json:"message"`
+	ObservedAt metav1.Time `json:"observed_at"`
 }
 
 // ServerEgressInfo summarizes spec.egress and its admin approval.
@@ -56,13 +85,13 @@ type ServerEgressInfo struct {
 // available from the runtime API. Session details are populated only for
 // callers allowed to inspect server activity.
 type ServerRuntimeStatus struct {
-	Transport        string                           `json:"transport,omitempty"`
-	ConnectionState  string                           `json:"connectionState,omitempty"`
-	AuthSource       string                           `json:"authSource,omitempty"`
-	LastError        *mcpv1alpha1.MCPServerErrorEvent `json:"lastError,omitempty"`
-	LastProbeTime    string                           `json:"lastProbeTime,omitempty"`
-	LastSession      *ServerLastSession               `json:"lastSession,omitempty"`
-	LastSessionState string                           `json:"lastSessionState,omitempty"`
+	Transport        string             `json:"transport,omitempty"`
+	ConnectionState  string             `json:"connection_state,omitempty"`
+	AuthSource       string             `json:"auth_source,omitempty"`
+	LastError        *ServerErrorEvent  `json:"last_error,omitempty"`
+	LastProbeTime    string             `json:"last_probe_time,omitempty"`
+	LastSession      *ServerLastSession `json:"last_session,omitempty"`
+	LastSessionState string             `json:"last_session_state,omitempty"`
 }
 
 // ServerLastSession identifies the latest observed gateway call using an MCP
@@ -70,8 +99,8 @@ type ServerRuntimeStatus struct {
 type ServerLastSession struct {
 	ID        string `json:"id"`
 	Namespace string `json:"namespace,omitempty"`
-	UsedAt    string `json:"usedAt"`
-	ToolName  string `json:"toolName,omitempty"`
+	UsedAt    string `json:"used_at"`
+	ToolName  string `json:"tool_name,omitempty"`
 }
 
 // ServerDeploymentStatus summarizes readiness for the Deployment that backs an

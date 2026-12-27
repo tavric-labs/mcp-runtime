@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Button } from "../../ui/Button";
 import { StatusBadge } from "../../ui/Badge";
@@ -9,6 +9,7 @@ import type { GrantSummary, ServerSummary } from "../../api/types";
 import { expiryState } from "../../lib/format";
 import { useActiveAgents, useGrants, useTeamMembers, useTeams } from "../../hooks/useAdminData";
 import { DelegationRecipientFields } from "./DelegationRecipientFields";
+import { sideEffectSentence } from "../access/grantPermissions";
 
 export type GrantDraft = {
   mode?: "enforce" | "monitor";
@@ -104,7 +105,7 @@ function MemberPicker({
       <>
         <TextField
           label="Human ID"
-          hint="Enter the user ID exactly as it appears."
+          hint="Enter the user ID exactly as it appears in the team's member list, or in mcp-runtime team user list <team-slug>."
           value={value}
           data-testid={`${testPrefix}-human-custom`}
           onChange={(event) => onChange(event.target.value)}
@@ -365,7 +366,7 @@ function TeamSubjectFields({
         <>
           <TextField
             label="Team ID"
-            hint="Enter the team ID exactly as it appears."
+            hint="Enter the team ID exactly as it appears in mcp-runtime team list --output json (the id field, not the slug or name)."
             value={subject.teamID}
             data-testid={`${testPrefix}-team-custom`}
             onChange={(event) => onChange({ ...subject, agentID: "", teamID: event.target.value })}
@@ -543,6 +544,24 @@ export function withCrossTeamExpiry<T extends { namespace: string; server: strin
   return next;
 }
 
+// After a failed submit, put the keyboard and screen reader on the first thing
+// to fix instead of leaving focus on the submit button below the errors.
+function useFocusFirstError(errors: Record<string, string>, attempt: number) {
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!attempt || Object.keys(errors).length === 0) return;
+    const form = formRef.current;
+    if (!form) return;
+    const target = form.querySelector<HTMLElement>('[aria-invalid="true"]')
+      ?? (errors.subject || errors.grant ? form.querySelector<HTMLElement>("[data-subject-fields] select, [data-subject-fields] input") : null)
+      ?? (errors.effects ? form.querySelector<HTMLElement>('[data-testid^="grant-effect-"]') : null);
+    target?.focus();
+    // Only a new submit attempt should move focus, not every edit that follows.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attempt]);
+  return formRef;
+}
+
 type ServerChoiceProps = {
   servers: ServerSummary[];
   value: string;
@@ -612,6 +631,8 @@ export function GrantForm({
   fixedAgent,
 }: GrantFormProps) {
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [attempt, setAttempt] = useState(0);
+  const formRef = useFocusFirstError(errors, attempt);
   const [delegating, setDelegating] = useState(false);
   const [advanced, setAdvanced] = useState<GrantAdvancedMode>(() => grantAdvancedModeOf(draft));
   const [limitMember, setLimitMember] = useState(() => Boolean(draft.humanID && draft.agentID));
@@ -633,20 +654,23 @@ export function GrantForm({
     if (!draft.server.trim()) next.server = "Choose the server this grant applies to.";
     const subjectError = (fixedAgent || delegating ? "" : validateGrantSubjectMode(draft, advanced, limitMember)) || validateSubject(draft);
     if (subjectError) next.subject = subjectError;
-    if (draft.allowedSideEffects.length === 0) next.effects = "Allow at least one side effect.";
+    if (draft.allowedSideEffects.length === 0) next.effects = "Allow at least one side effect. Read is the narrowest.";
     if (crossTeam && !draft.expiresAt) next.expiresAt = "Cross-team access must expire.";
     if (draft.expiresAt && (!Number.isFinite(Date.parse(draft.expiresAt)) || Date.parse(draft.expiresAt) <= Date.now())) {
       next.expiresAt = "Choose a future expiry time.";
     }
     setErrors(next);
     if (Object.keys(next).length > 0) {
+      setAttempt((count) => count + 1);
       return;
     }
     onSubmit();
   }
 
+  const expiryMs = draft.expiresAt ? Date.parse(draft.expiresAt) : NaN;
+
   return (
-    <form className="form-panel" onSubmit={handleSubmit} data-testid="grant-create-form" noValidate>
+    <form ref={formRef} className="form-panel" onSubmit={handleSubmit} data-testid="grant-create-form" noValidate>
       <h3 className="form-panel-title">Create an access grant</h3>
 
       <fieldset className="form-fieldset">
@@ -694,7 +718,7 @@ export function GrantForm({
         <legend>Subject</legend>
         <p className="field-hint">Who gets this access.</p>
         {!fixedAgent ? <label className="inline-actions"><input type="checkbox" checked={delegating} onChange={(event) => { setDelegating(event.target.checked); setLimitMember(false); updateDraft({ ...draft, teamID: "", humanID: "", agentID: "" }); }} />Delegate to another team</label> : null}
-        <div className="form-grid">
+        <div className="form-grid" data-subject-fields>
           {fixedAgent ? <dl className="detail-grid" data-testid="grant-fixed-agent">
             <div><dt>Team</dt><dd>{fixedAgent.teamSlug}</dd></div>
             <div><dt>Agent ID</dt><dd>{fixedAgent.id}</dd></div>
@@ -788,6 +812,18 @@ export function GrantForm({
         </p>
       ) : null}
 
+      <div className="access-form-summary" data-testid="grant-summary">
+        <strong>What this grant will permit</strong>
+        <p>
+          {draft.mode === "monitor" ? "In monitor mode, nothing is blocked by this grant; it records calls that fall outside: " : "Calls to "}
+          every tool on {draft.server.trim() || "the selected server"} that needs up to {draft.maxTrust} trust.{" "}
+          {draft.allowedSideEffects.length ? sideEffectSentence(draft.allowedSideEffects) : "No side effect is allowed yet, so no tool call would pass."}{" "}
+          {draft.expiresAt
+            ? Number.isFinite(expiryMs) ? `It expires ${new Date(expiryMs).toLocaleString()}.` : "Its expiry time is not valid yet."
+            : "It does not expire."}
+        </p>
+      </div>
+
       <div className="form-footer">
         <span className="form-footer-note">
           This grant allows every tool within the trust and side-effect limits. To allow only named tools, use mcp-runtime access grant init --tool &lt;name&gt; ... then access grant apply.
@@ -806,8 +842,8 @@ export function GrantForm({
 // Disabled and expired grants stay visible, so a missing grant is explained
 // instead of looking absent, but cannot be chosen.
 function grantOption(grant: GrantSummary): { value: string; label: string; disabled?: boolean } {
-  const unusable = grant.disabled ? "disabled" : expiryState(grant.expiresAt) === "expired" ? "expired" : "";
-  const label = `${grant.name} — ${subjectLabel(grant.subject)} on ${grant.serverRef?.name || "unknown server"}`;
+  const unusable = grant.disabled ? "disabled" : expiryState(grant.expires_at) === "expired" ? "expired" : "";
+  const label = `${grant.name} — ${subjectLabel(grant.subject)} on ${grant.server_ref?.name || "unknown server"}`;
   return unusable ? { value: grant.name, label: `${label} — ${unusable}, unavailable`, disabled: true } : { value: grant.name, label };
 }
 
@@ -833,14 +869,16 @@ export function SessionForm({
   onSubmit,
 }: SessionFormProps) {
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [attempt, setAttempt] = useState(0);
+  const formRef = useFocusFirstError(errors, attempt);
   const [grantName, setGrantName] = useState("");
   const crossTeam = subjectIsCrossTeam(servers, draft);
   const updateDraft = (next: SessionDraft) => onChange(withCrossTeamExpiry(draft, next, servers));
   const grantsQuery = useGrants(true, draft.namespace);
-  const grants = (grantsQuery.data ?? []).filter((candidate) => !draft.server || candidate.serverRef?.name === draft.server);
+  const grants = (grantsQuery.data ?? []).filter((candidate) => !draft.server || candidate.server_ref?.name === draft.server);
   const grant = grants.find((candidate) => candidate.name === grantName);
   const teamsQuery = useTeams(true);
-  const grantTeamSlug = (teamsQuery.data ?? []).find((team) => team.id === grant?.subject?.teamID)?.slug ?? "";
+  const grantTeamSlug = (teamsQuery.data ?? []).find((team) => team.id === grant?.subject?.team_id)?.slug ?? "";
 
   // The subject is only ever the selected grant's subject. Changing the
   // namespace or the server away from that grant clears both together.
@@ -849,10 +887,10 @@ export function SessionForm({
     setGrantName(selected ? name : "");
     updateDraft({
       ...draft,
-      server: selected?.serverRef?.name || draft.server,
-      humanID: selected?.subject?.humanID ?? "",
-      agentID: selected?.subject?.agentID ?? "",
-      teamID: selected?.subject?.teamID ?? "",
+      server: selected?.server_ref?.name || draft.server,
+      humanID: selected?.subject?.human_id ?? "",
+      agentID: selected?.subject?.agent_id ?? "",
+      teamID: selected?.subject?.team_id ?? "",
     });
   }
   function clearGrant(next: SessionDraft) {
@@ -878,16 +916,19 @@ export function SessionForm({
     if (crossTeam && !draft.expiresAt) next.expiresAt = "Cross-team access must expire.";
     if (draft.expiresAt && Number.isNaN(Date.parse(draft.expiresAt))) {
       next.expiresAt = "Enter a valid date and time.";
+    } else if (draft.expiresAt && Date.parse(draft.expiresAt) <= Date.now()) {
+      next.expiresAt = "Choose a future expiry time.";
     }
     setErrors(next);
     if (Object.keys(next).length > 0) {
+      setAttempt((count) => count + 1);
       return;
     }
     onSubmit();
   }
 
   return (
-    <form className="form-panel" onSubmit={handleSubmit} data-testid="session-create-form" noValidate>
+    <form ref={formRef} className="form-panel" onSubmit={handleSubmit} data-testid="session-create-form" noValidate>
       <h3 className="form-panel-title">Create an agent session</h3>
       <p className="section-note" style={{ marginBottom: "var(--space-5)" }}>Agents usually get a session automatically through <code>mcp-runtime adapter proxy</code>. Create one by hand only when you need to. Choose the grant it runs under; the server and subject come from that grant.</p>
 
@@ -921,7 +962,7 @@ export function SessionForm({
             value={draft.server}
             namespace={draft.namespace}
             error={errors.server}
-            onChange={(value) => (grant && grant.serverRef?.name !== value ? clearGrant({ ...draft, server: value }) : updateDraft({ ...draft, server: value }))}
+            onChange={(value) => (grant && grant.server_ref?.name !== value ? clearGrant({ ...draft, server: value }) : updateDraft({ ...draft, server: value }))}
           />
         </div>
       </fieldset>
@@ -929,7 +970,7 @@ export function SessionForm({
       <fieldset className="form-fieldset">
         <legend>Grant</legend>
         <p className="field-hint">A session only works under a grant, so its subject is taken from the grant you choose.</p>
-        <div className="form-grid">
+        <div className="form-grid" data-subject-fields>
           {grantsQuery.error ? (
             <div className="field">
               <span className="field-label">Grant</span>
@@ -970,13 +1011,13 @@ export function SessionForm({
           )}
           {grant ? (
             <dl className="detail-grid" data-testid="session-grant-subject">
-              <div><dt>Server</dt><dd>{grant.serverRef?.name || "—"}</dd></div>
-              {grant.subject?.agentID ? <div><dt>Agent ID</dt><dd>{grant.subject.agentID}</dd></div> : null}
-              {grant.subject?.humanID ? <div><dt>Member</dt><dd>{grant.subject.humanID}</dd></div> : null}
-              {grant.subject?.teamID ? <div><dt>Team ID</dt><dd>{grant.subject.teamID}</dd></div> : null}
+              <div><dt>Server</dt><dd>{grant.server_ref?.name || "—"}</dd></div>
+              {grant.subject?.agent_id ? <div><dt>Agent ID</dt><dd>{grant.subject.agent_id}</dd></div> : null}
+              {grant.subject?.human_id ? <div><dt>Member</dt><dd>{grant.subject.human_id}</dd></div> : null}
+              {grant.subject?.team_id ? <div><dt>Team ID</dt><dd>{grant.subject.team_id}</dd></div> : null}
             </dl>
           ) : null}
-          {grant && !grant.subject?.humanID ? (
+          {grant && !grant.subject?.human_id ? (
             <MemberPicker
               key={`${grant.name}/${grantTeamSlug}`}
               testPrefix="session"

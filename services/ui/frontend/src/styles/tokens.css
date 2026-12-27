@@ -35,6 +35,9 @@
   /* Lines. */
   --border: #34343c;
   --border-strong: #464650;
+  /* The boundary of an editable control. Unlike the decorative lines above it
+     has to identify the control on its own, so it holds 3:1 on every surface. */
+  --border-control: #747482;
 
   /* Brand and interactive. */
   --accent: #74b9e8;
@@ -47,8 +50,10 @@
   /* Status. */
   --success: #4ade80;
   --success-soft: rgba(74, 222, 128, 0.14);
+  --success-line: rgba(74, 222, 128, 0.4);
   --warning: #fbbf24;
   --warning-soft: rgba(251, 191, 36, 0.14);
+  --warning-line: rgba(251, 191, 36, 0.42);
   --danger: #fb8a8a;
   --danger-soft: rgba(248, 113, 113, 0.14);
   --danger-line: rgba(248, 113, 113, 0.42);
@@ -56,6 +61,8 @@
   --neutral-soft: rgba(154, 170, 192, 0.14);
 
   --focus: #8bd3ff;
+  /* Text selection: strong enough to see, light enough to keep text at AA. */
+  --selection: rgba(116, 185, 232, 0.28);
   --backdrop: rgba(4, 8, 14, 0.66);
   --shadow-overlay: 0 26px 60px -22px rgba(0, 0, 0, 0.78);
   --shadow-sheet: 0 18px 44px -26px rgba(0, 0, 0, 0.8);
@@ -88,6 +95,7 @@
 
   --border: #dae4f0;
   --border-strong: #bfcedf;
+  --border-control: #78879b;
 
   --accent: #065f56;
   --accent-hover: #04524a;
@@ -98,8 +106,10 @@
 
   --success: #11603a;
   --success-soft: rgba(17, 96, 58, 0.11);
+  --success-line: rgba(17, 96, 58, 0.36);
   --warning: #845700;
   --warning-soft: rgba(132, 87, 0, 0.12);
+  --warning-line: rgba(132, 87, 0, 0.4);
   --danger: #a01d14;
   --danger-soft: rgba(160, 29, 20, 0.1);
   --danger-line: rgba(160, 29, 20, 0.34);
@@ -107,6 +117,7 @@
   --neutral-soft: rgba(83, 101, 123, 0.1);
 
   --focus: #1d5ca8;
+  --selection: rgba(6, 95, 86, 0.2);
   --backdrop: rgba(16, 32, 51, 0.38);
   --shadow-overlay: 0 24px 54px -24px rgba(16, 32, 51, 0.35);
   --shadow-sheet: 0 16px 40px -28px rgba(16, 32, 51, 0.4);
@@ -124,21 +135,38 @@
   --space-6: 32px;
   --space-7: 48px;
 
+  /* Controls and chips, cards and tables, then page-level panels. */
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 10px;
+  --radius-xl: 12px;
   --radius-pill: 999px;
 
   --control-h: 44px;
   --control-h-sm: 36px;
   --control-h-lg: 48px;
+  /* Smallest comfortable touch target (WCAG 2.5.5). Compact controls grow or
+     extend their hit area to this on touch-sized layouts. */
+  --hit-target: 44px;
+  --disabled-opacity: 0.6;
+  --focus-ring-width: 2px;
+  --focus-halo: 0 0 0 4px color-mix(in srgb, var(--focus) 22%, transparent);
   --topbar-h: 58px;
   --sidebar-w: 232px;
 
+  /* Type scale. 12px is the floor: nothing in the console is set smaller. */
   --fs-page: 28px;
+  --fs-title: 20px;
   --fs-section: 17px;
+  --fs-subsection: 15px;
   --fs-body: 14px;
   --fs-meta: 13px;
+  --fs-caption: 12px;
+
+  --lh-tight: 1.25;
+  --lh-snug: 1.5;
+  --lh-body: 1.6;
+  --lh-prose: 1.65;
 
   --font-sans: "Space Grotesk", "Helvetica Neue", Arial, sans-serif;
   --font-serif: "DM Serif Display", Georgia, serif;

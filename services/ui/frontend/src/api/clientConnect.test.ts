@@ -8,9 +8,9 @@ const headerServer = {
   ready: "1/1",
   status: "Ready",
   endpoint: "https://mcp.example.com/example/mcp",
-  authMode: "header",
-  authHeaders: ["X-Example-Credential", "Private-Token"],
-  credentialPresence: "any",
+  auth_mode: "header",
+  auth_headers: ["X-Example-Credential", "Private-Token"],
+  credential_presence: "any",
   access_json: {
     mcpServers: {
       example: {
@@ -47,7 +47,7 @@ describe("header auth connect config", () => {
   });
 
   it("keeps OAuth servers free of a header requirement", () => {
-    expect(serverAuthInfo({ authMode: "oauth" }).label).toBe("OAuth");
+    expect(serverAuthInfo({ auth_mode: "oauth" }).label).toBe("OAuth");
     expect(serverAuthInfo().label).toBe("");
   });
 });

@@ -1413,10 +1413,13 @@ qa_session_update() {
   python3 - "${current}" "${patch}" "${manifest}" <<'PY'
 import json, sys
 session = json.load(open(sys.argv[1]))
-spec = {k: session[k] for k in ("serverRef", "subject", "consentedTrust", "revoked", "expiresAt", "policyVersion") if k in session}
+# The CLI prints the API summary (snake_case); a manifest spec keeps Kubernetes names.
+spec = {manifest: session[api] for api, manifest in (("server_ref", "serverRef"), ("consented_trust", "consentedTrust"), ("revoked", "revoked"), ("expires_at", "expiresAt"), ("policy_version", "policyVersion")) if api in session}
+if "subject" in session:
+    spec["subject"] = {manifest: session["subject"][api] for api, manifest in (("human_id", "humanID"), ("agent_id", "agentID"), ("team_id", "teamID")) if session["subject"].get(api)}
 spec.update(json.loads(sys.argv[2]))
 annotations = {}
-for field, key in (("grantName", "mcpruntime.org/access-grant-name"), ("grantNamespace", "mcpruntime.org/access-grant-namespace"), ("serverUID", "mcpruntime.org/server-uid")):
+for field, key in (("grant_name", "mcpruntime.org/access-grant-name"), ("grant_namespace", "mcpruntime.org/access-grant-namespace"), ("server_uid", "mcpruntime.org/server-uid")):
     if session.get(field):
         annotations[key] = session[field]
 with open(sys.argv[3], "w") as output:
@@ -1458,7 +1461,7 @@ emit_cert_session_deny_reasons() {
   fi
 
   local expires_backup
-  expires_backup="$(qa_platform_cli access session get "${ADAPTER_SESSION_NAME}" --namespace mcp-servers-org | python3 -c 'import json,sys; print(json.load(sys.stdin).get("expiresAt") or "")')"
+  expires_backup="$(qa_platform_cli access session get "${ADAPTER_SESSION_NAME}" --namespace mcp-servers-org | python3 -c 'import json,sys; print(json.load(sys.stdin).get("expires_at") or "")')"
 
   log_line mcp "emitting session_revoked via adapter certificate"
   qa_platform_cli access session revoke "${ADAPTER_SESSION_NAME}" --namespace mcp-servers-org
@@ -1535,16 +1538,16 @@ ensure_trust_adapter_session() {
   ensure_adapter_agent_identity
   ensure_gateway_port_forward
   local session_body session_resp
-  session_body="$(printf '{"serverName":"%s","namespace":"mcp-servers-org","agentID":"%s"}' "${SERVER_NAME}" "${ADAPTER_AGENT_ID}")"
+  session_body="$(printf '{"server_name":"%s","namespace":"mcp-servers-org","agent_id":"%s"}' "${SERVER_NAME}" "${ADAPTER_AGENT_ID}")"
   session_resp="$(curl -fsS -X POST \
     -H "Authorization: Bearer ${ADAPTER_CALLER_TOKEN}" \
     -H "content-type: application/json" \
     --data "${session_body}" \
     "http://127.0.0.1:${PLATFORM_PORT}/api/v1/runtime/adapter/sessions")"
   ADAPTER_SESSION_NAME="$(printf '%s' "${session_resp}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["name"])')"
-  ADAPTER_HUMAN_ID="$(printf '%s' "${session_resp}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["humanID"])')"
+  ADAPTER_HUMAN_ID="$(printf '%s' "${session_resp}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["human_id"])')"
   if [[ -z "${ADAPTER_TEAM_ID:-}" ]]; then
-    ADAPTER_TEAM_ID="$(printf '%s' "${session_resp}" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("teamID") or "")')"
+    ADAPTER_TEAM_ID="$(printf '%s' "${session_resp}" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("team_id") or "")')"
   fi
   TRUST_SESSION_NAME="${ADAPTER_SESSION_NAME}"
   qa_platform_cli access session get "${ADAPTER_SESSION_NAME}" --namespace mcp-servers-org >/dev/null
@@ -4322,7 +4325,7 @@ if checkpoint_enabled "policy"; then
   qa_platform_cli access session apply --file "${WORKDIR}/access-session.yaml"
 
   qa_platform_cli access session get "${SESSION_ID}" --namespace mcp-servers-org >/dev/null
-  qa_session_assert_field "${SESSION_ID}" consentedTrust low
+  qa_session_assert_field "${SESSION_ID}" consented_trust low
   print_gateway_policy_debug
   ./bin/mcp-runtime server --use-kube policy inspect "${SERVER_NAME}" \
     --namespace mcp-servers-org >"${WORKDIR}/server-policy.json"
@@ -4337,7 +4340,7 @@ if checkpoint_enabled "policy"; then
     qa_platform_cli access session list --namespace mcp-servers-org >"${WORKDIR}/access-session-list.txt"
     assert_file_contains "${SESSION_ID}" "${WORKDIR}/access-session-list.txt"
     qa_platform_cli access session get "${SESSION_ID}" --namespace mcp-servers-org >"${WORKDIR}/access-session-get.yaml"
-    assert_file_contains '"consentedTrust": "low"' "${WORKDIR}/access-session-get.yaml"
+    assert_file_contains '"consented_trust": "low"' "${WORKDIR}/access-session-get.yaml"
 
     cat >"${WORKDIR}/access-temp.yaml" <<EOF
 apiVersion: mcpruntime.org/v1alpha1
@@ -4418,7 +4421,7 @@ EOF
     log_line policy "logging in team member for adapter-session test"
 
     log_line policy "adapter-session endpoint should issue a session for the team agent grant"
-    ADAPTER_SESSION_BODY="$(printf '{"serverName":"%s","namespace":"mcp-servers-org","agentID":"%s"}' "${SERVER_NAME}" "${ADAPTER_AGENT_ID}")"
+    ADAPTER_SESSION_BODY="$(printf '{"server_name":"%s","namespace":"mcp-servers-org","agent_id":"%s"}' "${SERVER_NAME}" "${ADAPTER_AGENT_ID}")"
     ADAPTER_SESSION_RESP="$(curl -fsS -X POST \
       -H "Authorization: Bearer ${ADAPTER_CALLER_TOKEN}" \
       -H "content-type: application/json" \
@@ -4428,12 +4431,12 @@ EOF
 import json, os, sys
 resp = json.load(sys.stdin)
 assert resp['namespace'] == 'mcp-servers-org', resp
-assert resp['serverName'] == '${SERVER_NAME}', resp
-assert resp['agentID'] == os.environ['ADAPTER_AGENT_ID'], resp
+assert resp['server_name'] == '${SERVER_NAME}', resp
+assert resp['agent_id'] == os.environ['ADAPTER_AGENT_ID'], resp
 assert resp['name'].startswith('adapter-'), resp
-assert resp['humanID'], 'humanID derived from principal must be non-empty: %r' % resp
-assert resp['consentedTrust'] in ('none','low','mid','high','full'), resp
-assert resp['expiresAt'], resp
+assert resp['human_id'], 'human_id derived from principal must be non-empty: %r' % resp
+assert resp['consented_trust'] in ('none','low','mid','high','full'), resp
+assert resp['expires_at'], resp
 print('adapter-session issued:', resp['name'], 'reused=', resp['reused'])
 "
     ADAPTER_SESSION_NAME="$(echo "${ADAPTER_SESSION_RESP}" | python3 -c 'import json,sys;print(json.load(sys.stdin)["name"])')"
@@ -4464,7 +4467,7 @@ print('adapter-session reused:', resp['name'])
     ADAPTER_SESSION_REJECT_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
       -H "Authorization: Bearer ${ADAPTER_CALLER_TOKEN}" \
       -H "content-type: application/json" \
-      --data "{\"serverName\":\"definitely-missing\",\"namespace\":\"mcp-servers-org\",\"agentID\":\"${ADAPTER_AGENT_ID}\"}" \
+      --data "{\"server_name\":\"definitely-missing\",\"namespace\":\"mcp-servers-org\",\"agent_id\":\"${ADAPTER_AGENT_ID}\"}" \
       "http://127.0.0.1:${PLATFORM_PORT}/api/v1/runtime/adapter/sessions")"
     if [[ "${ADAPTER_SESSION_REJECT_STATUS}" != "403" ]]; then
       echo "expected 403 when no grant matches, got ${ADAPTER_SESSION_REJECT_STATUS}" >&2
@@ -4500,7 +4503,7 @@ print(json.dumps({"email": os.environ["PLATFORM_ADMIN_EMAIL"], "password": os.en
     log_line policy "raising adapter consented trust to medium; upper should become allowed while add stays ungranted"
     qa_session_update "${ADAPTER_SESSION_NAME}" '{"consentedTrust":"medium"}'
 
-    qa_session_assert_field "${ADAPTER_SESSION_NAME}" consentedTrust medium
+    qa_session_assert_field "${ADAPTER_SESSION_NAME}" consented_trust medium
     print_gateway_policy_debug
     log_line mcp "waiting for updated consented trust to reach the gateway"
     wait_for_mcp_tool_result "${MCP_TRUST_SESSION_URL}" "upper" '{"message":"governance"}' 200 "GOVERNANCE"
@@ -5529,7 +5532,7 @@ for item in json.load(sys.stdin)["items"]:
 import json,sys
 name = sys.argv[1]
 for item in json.load(sys.stdin).get("sessions", []):
-    ref = item.get("serverRef", {})
+    ref = item["server_ref"]
     if (ref.get("namespace") or item["namespace"]) == "mcp-servers-org" and ref.get("name") == name:
         raise SystemExit("retirement left platform session: " + item["name"])
 ' "${OAUTH_SERVER_NAME}"
@@ -5585,7 +5588,7 @@ EOF
   log_line policy "logging in team member for adapter-session test"
 
   log_line policy "adapter-session endpoint should issue a session for the team agent grant"
-  ADAPTER_SESSION_BODY="$(printf '{"serverName":"%s","namespace":"mcp-servers-org","agentID":"%s"}' "${SERVER_NAME}" "${ADAPTER_AGENT_ID}")"
+  ADAPTER_SESSION_BODY="$(printf '{"server_name":"%s","namespace":"mcp-servers-org","agent_id":"%s"}' "${SERVER_NAME}" "${ADAPTER_AGENT_ID}")"
   ADAPTER_SESSION_RESP="$(curl -fsS -X POST \
     -H "Authorization: Bearer ${ADAPTER_CALLER_TOKEN}" \
     -H "content-type: application/json" \
@@ -5595,12 +5598,12 @@ EOF
 import json, os, sys
 resp = json.load(sys.stdin)
 assert resp['namespace'] == 'mcp-servers-org', resp
-assert resp['serverName'] == '${SERVER_NAME}', resp
-assert resp['agentID'] == os.environ['ADAPTER_AGENT_ID'], resp
+assert resp['server_name'] == '${SERVER_NAME}', resp
+assert resp['agent_id'] == os.environ['ADAPTER_AGENT_ID'], resp
 assert resp['name'].startswith('adapter-'), resp
-assert resp['humanID'], 'humanID derived from principal must be non-empty: %r' % resp
-assert resp['consentedTrust'] in ('none','low','mid','high','full'), resp
-assert resp['expiresAt'], resp
+assert resp['human_id'], 'human_id derived from principal must be non-empty: %r' % resp
+assert resp['consented_trust'] in ('none','low','mid','high','full'), resp
+assert resp['expires_at'], resp
 print('adapter-session issued:', resp['name'], 'reused=', resp['reused'])
 "
   ADAPTER_SESSION_NAME="$(echo "${ADAPTER_SESSION_RESP}" | python3 -c 'import json,sys;print(json.load(sys.stdin)["name"])')"
@@ -5631,7 +5634,7 @@ print('adapter-session reused:', resp['name'])
   ADAPTER_SESSION_REJECT_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
     -H "Authorization: Bearer ${ADAPTER_CALLER_TOKEN}" \
     -H "content-type: application/json" \
-    --data "{\"serverName\":\"definitely-missing\",\"namespace\":\"mcp-servers-org\",\"agentID\":\"${ADAPTER_AGENT_ID}\"}" \
+    --data "{\"server_name\":\"definitely-missing\",\"namespace\":\"mcp-servers-org\",\"agent_id\":\"${ADAPTER_AGENT_ID}\"}" \
     "http://127.0.0.1:${PLATFORM_PORT}/api/v1/runtime/adapter/sessions")"
   if [[ "${ADAPTER_SESSION_REJECT_STATUS}" != "403" ]]; then
     echo "expected 403 when no grant matches, got ${ADAPTER_SESSION_REJECT_STATUS}" >&2

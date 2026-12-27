@@ -13,7 +13,9 @@ type GrantSummary struct {
 	AllowedSideEffects []ToolSideEffect `json:"allowedSideEffects,omitempty"`
 	ExpiresAt          *Time            `json:"expiresAt,omitempty"`
 	Disabled           bool             `json:"disabled"`
-	Age                string           `json:"age"`
+	CreatedAt          string           `json:"created_at"`
+	PolicyVersion      string           `json:"policyVersion,omitempty"`
+	ToolRules          []ToolRule       `json:"toolRules,omitempty"`
 }
 
 // SessionSummary provides a simplified view of a session for UI display.
@@ -25,7 +27,7 @@ type SessionSummary struct {
 	ConsentedTrust  TrustLevel      `json:"consentedTrust"`
 	Revoked         bool            `json:"revoked"`
 	ExpiresAt       *Time           `json:"expiresAt,omitempty"`
-	Age             string          `json:"age"`
+	CreatedAt       string          `json:"created_at"`
 	PolicyVersion   string          `json:"policyVersion,omitempty"`
 	ServerUID       string          `json:"serverUID,omitempty"`
 	GrantName       string          `json:"grantName,omitempty"`

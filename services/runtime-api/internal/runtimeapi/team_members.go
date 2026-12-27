@@ -117,7 +117,7 @@ func (s *RuntimeServer) handleRuntimeTeamMemberList(w http.ResponseWriter, r *ht
 }
 
 type teamMemberUpsertRequest struct {
-	UserID string `json:"userID"`
+	UserID string `json:"user_id"`
 	Role   string `json:"role"`
 }
 
@@ -133,7 +133,7 @@ func (s *RuntimeServer) handleRuntimeTeamMemberUpsert(w http.ResponseWriter, r *
 		return
 	}
 	if strings.TrimSpace(req.UserID) != "" && strings.TrimSpace(userID) != "" && strings.TrimSpace(req.UserID) != strings.TrimSpace(userID) {
-		writeAPIError(w, http.StatusBadRequest, "userID must match the path")
+		writeAPIError(w, http.StatusBadRequest, "user_id must match the path")
 		return
 	}
 	if strings.TrimSpace(userID) == "" {
@@ -189,7 +189,7 @@ func (s *RuntimeServer) handleRuntimeTeamMemberDelete(w http.ResponseWriter, r *
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"team":    teamSlug,
-		"userID":  userID,
+		"user_id": userID,
 	})
 }
 

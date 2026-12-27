@@ -111,9 +111,9 @@ func (c *Control) addProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"profile":    created,
-		"localUrl":   created.LocalURL(c.Daemon.ListenAddr),
-		"localToken": token,
+		"profile":     created,
+		"local_url":   created.LocalURL(c.Daemon.ListenAddr),
+		"local_token": token,
 	})
 }
 
@@ -135,8 +135,8 @@ func (c *Control) updateProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"profile":  updated,
-		"localUrl": updated.LocalURL(c.Daemon.ListenAddr),
+		"profile":   updated,
+		"local_url": updated.LocalURL(c.Daemon.ListenAddr),
 	})
 }
 

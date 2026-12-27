@@ -151,6 +151,22 @@ func TestHandleAuthMe(t *testing.T) {
 			t.Fatalf("status=%d body=%s", rec.Code, rec.Body)
 		}
 	})
+	t.Run("principal fields are snake_case", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		p := &apiauth.Principal{Role: "user", Subject: "user-1", AllowedNamespaces: []string{"mcp-team-a"}}
+		identity.HandleAuthMe(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil), deps{principal: p}.build())
+		var body struct {
+			Principal struct {
+				AllowedNamespaces []string `json:"allowed_namespaces"`
+			} `json:"principal"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if len(body.Principal.AllowedNamespaces) != 1 || body.Principal.AllowedNamespaces[0] != "mcp-team-a" || strings.Contains(rec.Body.String(), "allowedNamespaces") {
+			t.Fatalf("body=%s, want allowed_namespaces", rec.Body)
+		}
+	})
 }
 
 func postUsers(d identity.Dependencies, body string) *httptest.ResponseRecorder {

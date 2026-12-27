@@ -324,7 +324,7 @@ func TestServerInfoProjectsGatewayEnabled(t *testing.T) {
 			if err := json.Unmarshal(encoded, &payload); err != nil {
 				t.Fatal(err)
 			}
-			if enabled, exists := payload["gatewayEnabled"]; !exists || enabled != tt.want {
+			if enabled, exists := payload["gateway_enabled"]; !exists || enabled != tt.want {
 				t.Fatalf("JSON must report gateway state, including false: %s", encoded)
 			}
 		})

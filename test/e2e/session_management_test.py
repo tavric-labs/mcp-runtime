@@ -19,11 +19,11 @@ class SessionManagementTest(unittest.TestCase):
             root = Path(directory)
             session = {
                 "name": "adapter-test", "namespace": "team-a",
-                "serverRef": {"name": "demo", "namespace": "team-a"},
-                "subject": {"humanID": "member", "agentID": "agt_test", "teamID": "team-a"},
-                "consentedTrust": "low", "revoked": False,
-                "expiresAt": "2099-01-01T00:00:00Z", "policyVersion": "v1",
-                "serverUID": "server-uid", "grantName": "delegated", "grantNamespace": "team-b",
+                "server_ref": {"name": "demo", "namespace": "team-a"},
+                "subject": {"human_id": "member", "agent_id": "agt_test", "team_id": "team-a"},
+                "consented_trust": "low", "revoked": False,
+                "expires_at": "2099-01-01T00:00:00Z", "policy_version": "v1",
+                "server_uid": "server-uid", "grant_name": "delegated", "grant_namespace": "team-b",
             }
             (root / "current.json").write_text(json.dumps(session))
             script = """set -euo pipefail

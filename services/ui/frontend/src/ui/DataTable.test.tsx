@@ -50,4 +50,35 @@ describe("DataTable column layout", () => {
     expect(screen.getByRole("table")).not.toHaveClass("data-table-fixed");
     expect(screen.getByText("No grants")).toHaveAttribute("colspan", "1");
   });
+
+  // Phones show each row as a card, so every cell needs its column name, and
+  // table roles are explicit because the card layout drops the native ones.
+  // The Actions column is marked so wide screens can pin it in view.
+  it("labels cells, marks the actions column and keeps explicit table roles", () => {
+    render(<DataTable
+      columns={buildColumns<typeof rows[number]>([
+        { id: "name", header: "Grant", rowHeader: true, sortValue: r => r.name, cell: r => r.name },
+        { id: "subject", header: "Subject", cell: r => r.subject },
+        { id: "actions", header: "Actions", cell: () => <button type="button">Revoke</button> },
+      ])}
+      rows={rows}
+      rowKey={r => r.name}
+      caption="Access grants"
+      regionLabel="Access grants"
+      emptyMessage="No grants"
+      testId="card-table"
+    />);
+    const table = screen.getByTestId("card-table");
+    expect(table).toHaveAttribute("role", "table");
+    const row = screen.getAllByTestId("card-table-row")[0];
+    expect(row).toHaveAttribute("role", "row");
+    const cells = [...row.children] as HTMLElement[];
+    expect(cells.map(cell => cell.getAttribute("data-label"))).toEqual(["Grant", "Subject", "Actions"]);
+    expect(cells.map(cell => cell.getAttribute("role"))).toEqual(["rowheader", "cell", "cell"]);
+    expect(cells[2]).toHaveClass("col-actions");
+    expect(cells[1]).not.toHaveClass("col-actions");
+    expect(screen.getByRole("columnheader", { name: "Actions" })).toHaveClass("col-actions");
+    expect(screen.getByRole("columnheader", { name: /Grant/ })).toHaveAttribute("data-sortable", "true");
+    expect(screen.getByRole("columnheader", { name: "Subject" })).not.toHaveAttribute("data-sortable");
+  });
 });

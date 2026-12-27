@@ -368,7 +368,7 @@ func TestServerManager_ListServersModeSelection(t *testing.T) {
 				t.Fatalf("unfiltered list unexpectedly sends query %q", r.URL.RawQuery)
 			}
 			w.Header().Set("content-type", "application/json")
-			_, _ = w.Write([]byte(`{"servers":[{"name":"oauth-example-go-2025-11-25","namespace":"mcp-team-acme","ready":"True","status":"Ready","age":"1m"}]}`))
+			_, _ = w.Write([]byte(`{"servers":[{"name":"oauth-example-go-2025-11-25","namespace":"mcp-team-acme","ready":"True","status":"Ready","created_at":"1m"}]}`))
 		}))
 		defer api.Close()
 		t.Setenv(authfile.EnvAPIToken, "token-1")
@@ -1130,18 +1130,18 @@ func TestDeployServerWaitsForReadyStatus(t *testing.T) {
 			_, _ = w.Write([]byte(`{"team":{"slug":"core","name":"Core","namespace":"mcp-team-core"}}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/runtime/servers":
 			w.Header().Set("content-type", "application/json")
-			_, _ = w.Write([]byte(`{"server":{"name":"data-utility","namespace":"mcp-team-core","ready":"False","status":"PartiallyReady","age":"0s"}}`))
+			_, _ = w.Write([]byte(`{"server":{"name":"data-utility","namespace":"mcp-team-core","ready":"False","status":"PartiallyReady","created_at":"0s"}}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/runtime/servers":
 			w.Header().Set("content-type", "application/json")
 			mu.Lock()
 			defer mu.Unlock()
 			if !pendingServed {
 				pendingServed = true
-				_, _ = w.Write([]byte(`{"servers":[{"name":"data-utility","namespace":"mcp-team-core","ready":"False","status":"PartiallyReady","age":"1s"}]}`))
+				_, _ = w.Write([]byte(`{"servers":[{"name":"data-utility","namespace":"mcp-team-core","ready":"False","status":"PartiallyReady","created_at":"1s"}]}`))
 				return
 			}
 			readyServed = true
-			_, _ = w.Write([]byte(`{"servers":[{"name":"data-utility","namespace":"mcp-team-core","ready":"True","status":"Ready","age":"3s"}]}`))
+			_, _ = w.Write([]byte(`{"servers":[{"name":"data-utility","namespace":"mcp-team-core","ready":"True","status":"Ready","created_at":"3s"}]}`))
 		default:
 			t.Fatalf("unexpected %s %s", r.Method, r.URL.Path)
 		}
@@ -1203,10 +1203,10 @@ servers:
 			}
 			appliedNamespace = payload.Namespace
 			w.Header().Set("content-type", "application/json")
-			_, _ = w.Write([]byte(`{"server":{"name":"data-utility","namespace":"mcp-team-core","ready":"True","status":"Ready","age":"0s"}}`))
+			_, _ = w.Write([]byte(`{"server":{"name":"data-utility","namespace":"mcp-team-core","ready":"True","status":"Ready","created_at":"0s"}}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/runtime/servers":
 			w.Header().Set("content-type", "application/json")
-			_, _ = w.Write([]byte(`{"servers":[{"name":"data-utility","namespace":"mcp-team-core","ready":"True","status":"Ready","age":"1s"}]}`))
+			_, _ = w.Write([]byte(`{"servers":[{"name":"data-utility","namespace":"mcp-team-core","ready":"True","status":"Ready","created_at":"1s"}]}`))
 		default:
 			t.Fatalf("unexpected %s %s", r.Method, r.URL.Path)
 		}
@@ -1283,10 +1283,10 @@ servers:
 					}
 					appliedImage = payload.Spec.Image
 					w.Header().Set("content-type", "application/json")
-					_, _ = w.Write([]byte(`{"server":{"name":"data-utility","namespace":"mcp-team-core","ready":"True","status":"Ready","age":"0s"}}`))
+					_, _ = w.Write([]byte(`{"server":{"name":"data-utility","namespace":"mcp-team-core","ready":"True","status":"Ready","created_at":"0s"}}`))
 				case r.Method == http.MethodGet && r.URL.Path == "/api/v1/runtime/servers":
 					w.Header().Set("content-type", "application/json")
-					_, _ = w.Write([]byte(`{"servers":[{"name":"data-utility","namespace":"mcp-team-core","ready":"True","status":"Ready","age":"1s"}]}`))
+					_, _ = w.Write([]byte(`{"servers":[{"name":"data-utility","namespace":"mcp-team-core","ready":"True","status":"Ready","created_at":"1s"}]}`))
 				default:
 					t.Fatalf("unexpected %s %s", r.Method, r.URL.Path)
 				}
@@ -1350,10 +1350,10 @@ func TestDeployServerFailsWhenServerDoesNotBecomeReady(t *testing.T) {
 			_, _ = w.Write([]byte(`{"team":{"slug":"core","name":"Core","namespace":"mcp-team-core"}}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/runtime/servers":
 			w.Header().Set("content-type", "application/json")
-			_, _ = w.Write([]byte(`{"server":{"name":"data-utility","namespace":"mcp-team-core","ready":"False","status":"PartiallyReady","age":"0s"}}`))
+			_, _ = w.Write([]byte(`{"server":{"name":"data-utility","namespace":"mcp-team-core","ready":"False","status":"PartiallyReady","created_at":"0s"}}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/runtime/servers":
 			w.Header().Set("content-type", "application/json")
-			_, _ = w.Write([]byte(`{"servers":[{"name":"data-utility","namespace":"mcp-team-core","ready":"False","status":"PartiallyReady","message":"waiting for deployment","conditions":[{"type":"DeploymentReady","status":"False","reason":"ReplicasPending","message":"0 of 1 replicas ready","lastTransitionTime":"2026-10-06T22:08:44Z"}],"age":"1s"}]}`))
+			_, _ = w.Write([]byte(`{"servers":[{"name":"data-utility","namespace":"mcp-team-core","ready":"False","status":"PartiallyReady","message":"waiting for deployment","conditions":[{"type":"DeploymentReady","status":"False","reason":"ReplicasPending","message":"0 of 1 replicas ready","last_transition_time":"2026-10-06T22:08:44Z"}],"created_at":"1s"}]}`))
 		default:
 			t.Fatalf("unexpected %s %s", r.Method, r.URL.Path)
 		}
@@ -1392,7 +1392,7 @@ func TestDeployServerReportsOperatorErrorImmediately(t *testing.T) {
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/runtime/servers":
 			_, _ = w.Write([]byte(`{"server":{"name":"data-utility","namespace":"mcp-team-core","ready":"False","status":"Pending","generation":1}}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/runtime/servers":
-			_, _ = w.Write([]byte(`{"servers":[{"name":"data-utility","namespace":"mcp-team-core","ready":"1/1","status":"Error","generation":1,"message":"analytics.ingestURL is required when spec.analytics is set","conditions":[{"type":"DeploymentReady","status":"False","reason":"InvalidConfiguration","message":"analytics.ingestURL is required when spec.analytics is set","observedGeneration":1,"lastTransitionTime":"2026-10-06T22:08:44Z"}],"spec":{"analytics":{"apiKey":"private-value"}}}]}`))
+			_, _ = w.Write([]byte(`{"servers":[{"name":"data-utility","namespace":"mcp-team-core","ready":"1/1","status":"Error","generation":1,"message":"analytics.ingestURL is required when spec.analytics is set","conditions":[{"type":"DeploymentReady","status":"False","reason":"InvalidConfiguration","message":"analytics.ingestURL is required when spec.analytics is set","observed_generation":1,"last_transition_time":"2026-10-06T22:08:44Z"}],"spec":{"analytics":{"apiKey":"private-value"}}}]}`))
 		default:
 			t.Fatalf("unexpected %s %s", r.Method, r.URL.Path)
 		}
@@ -1437,10 +1437,10 @@ func TestWaitForDeployedServerIgnoresPreviousGenerationError(t *testing.T) {
 		defer mu.Unlock()
 		if !staleServed {
 			staleServed = true
-			_, _ = w.Write([]byte(`{"servers":[{"name":"data-utility","namespace":"mcp-team-core","ready":"1/1","status":"Error","generation":2,"message":"old validation error","conditions":[{"type":"DeploymentReady","status":"False","reason":"Error","message":"old validation error","observedGeneration":1,"lastTransitionTime":"2026-10-06T22:08:44Z"}]}]}`))
+			_, _ = w.Write([]byte(`{"servers":[{"name":"data-utility","namespace":"mcp-team-core","ready":"1/1","status":"Error","generation":2,"message":"old validation error","conditions":[{"type":"DeploymentReady","status":"False","reason":"Error","message":"old validation error","observed_generation":1,"last_transition_time":"2026-10-06T22:08:44Z"}]}]}`))
 			return
 		}
-		_, _ = w.Write([]byte(`{"servers":[{"name":"data-utility","namespace":"mcp-team-core","ready":"1/1","status":"Ready","generation":2,"conditions":[{"type":"DeploymentReady","status":"True","reason":"Ready","message":"all resources reconciled","observedGeneration":2,"lastTransitionTime":"2026-10-06T22:08:46Z"}]}]}`))
+		_, _ = w.Write([]byte(`{"servers":[{"name":"data-utility","namespace":"mcp-team-core","ready":"1/1","status":"Ready","generation":2,"conditions":[{"type":"DeploymentReady","status":"True","reason":"Ready","message":"all resources reconciled","observed_generation":2,"last_transition_time":"2026-10-06T22:08:46Z"}]}]}`))
 	}))
 	defer api.Close()
 	t.Setenv(authfile.EnvAPIURL, api.URL)

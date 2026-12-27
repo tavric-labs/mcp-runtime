@@ -528,11 +528,11 @@ exclusive.
 readiness, endpoint, authentication configuration, and declared tools, it
 includes the most recently probed live tools, prompts, and resources when a
 probe has completed. When the server advertises protocol extensions,
-`liveInventory.extensions` lists each identifier with its settings unchanged.
-`runtimeStatus` reports transport, connection readiness,
+`live_inventory.extensions` lists each identifier with its settings unchanged.
+`runtime_status` reports transport, connection readiness,
 authentication source, the last observed error, and the most recent probe time.
 For viewers allowed to inspect server activity, it also reports the latest
-observed session and tool call. `liveInventoryError` explains why a live
+observed session and tool call. `live_inventory_error` explains why a live
 inventory is not available; it can be empty while the first probe is still
 running. Credential values and request payloads are never included.
 

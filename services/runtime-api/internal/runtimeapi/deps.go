@@ -76,6 +76,18 @@ func writeBodyDecodeError(w http.ResponseWriter, err error) {
 	apikit.WriteBodyDecodeError(w, err)
 }
 
+// writeAccessBodyDecodeError names an unknown field instead of the generic
+// decode failure. Grant and session bodies reject unknown fields, and a caller
+// needs to know which name the API does not accept.
+func writeAccessBodyDecodeError(w http.ResponseWriter, err error) {
+	const prefix = "json: unknown field "
+	if err != nil && strings.HasPrefix(err.Error(), prefix) {
+		writeAPIError(w, http.StatusBadRequest, "unknown field "+strings.TrimPrefix(err.Error(), prefix)+" in request body; field names are snake_case")
+		return
+	}
+	writeBodyDecodeError(w, err)
+}
+
 func writeAPIError(w http.ResponseWriter, status int, message string, cause ...error) {
 	writeAPIErrorCode(w, status, stableCodeForStatus(status), message, cause...)
 }

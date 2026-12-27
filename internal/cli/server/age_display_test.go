@@ -30,7 +30,7 @@ func TestHumanAge(t *testing.T) {
 }
 
 func TestPrintNamedAPIServerStatusIsAlignedAndHasNoTabs(t *testing.T) {
-	item := platformapi.ServerListItem{Name: "cully", Namespace: "mcp-servers-org", Ready: "1/1", Status: "Ready", Age: "2026-11-11T15:28:50Z"}
+	item := platformapi.ServerListItem{Name: "cully", Namespace: "mcp-servers-org", Ready: "1/1", Status: "Ready", CreatedAt: "2026-11-11T15:28:50Z"}
 	item.RuntimeStatus.ConnectionState = "ready"
 	item.RuntimeStatus.LastSessionState = "observed"
 	var buf bytes.Buffer
@@ -51,5 +51,15 @@ func TestPrintNamedAPIServerStatusIsAlignedAndHasNoTabs(t *testing.T) {
 		if strings.Contains(l, "\t") {
 			t.Errorf("raw tab in detail line %q", l)
 		}
+	}
+}
+
+func TestFormatMetricWithUnitOmitsUnitWhenUnavailable(t *testing.T) {
+	v := 1.25
+	if got := formatMetricWithUnit(&v, "seconds"); got != "1.25 seconds" {
+		t.Errorf("got %q, want 1.25 seconds", got)
+	}
+	if got := formatMetricWithUnit(nil, "seconds"); got != "unavailable" {
+		t.Errorf("got %q, want bare unavailable with no unit", got)
 	}
 }

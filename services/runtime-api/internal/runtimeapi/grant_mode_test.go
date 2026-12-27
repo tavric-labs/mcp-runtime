@@ -16,7 +16,7 @@ func TestRuntimeGrantModeManagement(t *testing.T) {
 	s := (&RuntimeServer{accessMgr: mgr}).Access()
 	apply := func(mode string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/runtime/grants", strings.NewReader(`{"name":"monitor-grant","namespace":"mcp-servers-org","serverRef":{"name":"demo"},"subject":{"humanID":"user-1"},"maxTrust":"low","allowedSideEffects":["read"],"toolRules":[{"name":"echo","decision":"deny"}]`+mode+`}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/runtime/grants", strings.NewReader(`{"name":"monitor-grant","namespace":"mcp-servers-org","server_ref":{"name":"demo"},"subject":{"human_id":"user-1"},"max_trust":"low","allowed_side_effects":["read"],"tool_rules":[{"name":"echo","decision":"deny"}]`+mode+`}`))
 		s.handleRuntimeGrantApply(w, r)
 		return w
 	}
@@ -66,7 +66,7 @@ func TestRuntimeGrantModePatchRejectsNonOwner(t *testing.T) {
 	mgr := newTestAccessManager(t)
 	s := (&RuntimeServer{accessMgr: mgr}).Access()
 	apply := httptest.NewRecorder()
-	s.handleRuntimeGrantApply(apply, httptest.NewRequest(http.MethodPost, "/api/runtime/grants", strings.NewReader(`{"name":"monitor-grant","namespace":"mcp-servers-org","serverRef":{"name":"demo"},"subject":{"humanID":"user-1"},"maxTrust":"low","allowedSideEffects":["read"],"mode":"enforce"}`)))
+	s.handleRuntimeGrantApply(apply, httptest.NewRequest(http.MethodPost, "/api/runtime/grants", strings.NewReader(`{"name":"monitor-grant","namespace":"mcp-servers-org","server_ref":{"name":"demo"},"subject":{"human_id":"user-1"},"max_trust":"low","allowed_side_effects":["read"],"mode":"enforce"}`)))
 	if apply.Code != http.StatusOK {
 		t.Fatalf("apply=%d %s", apply.Code, apply.Body.String())
 	}

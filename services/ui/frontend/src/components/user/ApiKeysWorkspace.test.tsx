@@ -267,10 +267,61 @@ describe("ApiKeysWorkspace", () => {
     expect(within(notice).getByTestId("one-time-key-copy")).toHaveClass("btn-primary");
     expect(within(notice).getByTestId("one-time-key-dismiss")).not.toHaveClass("btn-primary");
 
+    // Closing before using Copy asks once more, because the key cannot be shown again.
+    await user.click(screen.getByTestId("one-time-key-dismiss"));
+    expect(screen.getByTestId("one-time-key-unsaved")).toHaveTextContent("cannot be shown again");
+    expect(within(notice).getByTestId("one-time-key-value")).toHaveTextContent("mcpu_supersecret");
+    expect(screen.getByTestId("one-time-key-dismiss")).toHaveTextContent("Close without copying");
+
     // Dismissing destroys the only copy.
     await user.click(screen.getByTestId("one-time-key-dismiss"));
     expect(screen.queryByTestId("one-time-key")).not.toBeInTheDocument();
     expect(document.body.innerHTML).not.toContain("mcpu_supersecret");
+  });
+
+  it("confirms a copy and then closes on the first acknowledgement", async () => {
+    const user = userEvent.setup();
+    stub((url, init) =>
+      init.method === "POST"
+        ? { status: 200, body: { key: { id: "uk_3", name: "ci", prefix: "mcpu_new", revoked: false }, api_key: "mcpu_supersecret" } }
+        : { status: 200, body: KEYS }
+    );
+
+    renderKeys();
+    await screen.findByTestId("api-keys-table");
+    await user.type(screen.getByTestId("create-key-name"), "ci");
+    await user.click(screen.getByTestId("create-key-submit"));
+
+    const notice = await screen.findByTestId("one-time-key");
+    expect(notice).toHaveTextContent("only time");
+    await user.click(within(notice).getByRole("button", { name: "Copy key" }));
+    expect(await within(notice).findByRole("button", { name: "Copied" })).toBeInTheDocument();
+    expect(within(notice).getByText(/Copied to the clipboard\./)).toBeInTheDocument();
+    expect(await navigator.clipboard.readText()).toBe("mcpu_supersecret");
+
+    await user.click(screen.getByTestId("one-time-key-dismiss"));
+    expect(screen.queryByTestId("one-time-key")).not.toBeInTheDocument();
+  });
+
+  it("says what a key is for and that it does not work on the console sign-in page", async () => {
+    stub(listOnly());
+    renderKeys();
+    await screen.findByTestId("api-keys-table");
+
+    const help = screen.getByTestId("keys-usage-help");
+    expect(help).toHaveTextContent("CLI, agents and CI jobs");
+    expect(help).toHaveTextContent("does not work on the console sign-in page");
+    expect(help).toHaveTextContent(`mcp-runtime auth login --api-url ${window.location.origin}`);
+    expect(within(help).getByRole("button", { name: "Copy the sign-in command" })).toBeInTheDocument();
+    // Someone who already has an active key does not need the steps expanded.
+    expect(help).not.toHaveAttribute("open");
+  });
+
+  it("opens the usage steps for someone with no keys yet", async () => {
+    stub(() => ({ status: 200, body: { keys: [] } }));
+    renderKeys();
+    await screen.findByTestId("api-keys-empty");
+    expect(screen.getByTestId("keys-usage-help")).toHaveAttribute("open");
   });
 
   it("does not retain one-time key material across a remount", async () => {
@@ -397,6 +448,11 @@ describe("ApiKeysWorkspace", () => {
     const confirm = screen.getByTestId("revoke-confirm");
     // Confirmation names the affected key.
     expect(confirm).toHaveTextContent("Revoke laptop?");
+    // It says what breaks, and how to recognise the key.
+    expect(confirm).toHaveTextContent("mcpu_abc…");
+    expect(confirm).toHaveTextContent("CLI sign-in, agent or CI job");
+    expect(confirm).toHaveTextContent("cannot be undone");
+    expect(screen.getByRole("button", { name: "Revoke laptop", hidden: true })).toBeInTheDocument();
     expect(calls.some((call) => call.init.method === "DELETE")).toBe(false);
 
     await user.click(screen.getByTestId("revoke-confirm-cancel"));

@@ -7,8 +7,8 @@ type RowActionsProps = {
   children: ReactNode;
 };
 
-// Disclosure menu for per-row actions. It closes after an action is chosen,
-// on Escape (returning focus to the toggle) and on a click outside, so a row
+// Disclosure menu for per-row actions. It closes after an action is chosen
+// (keeping focus on the toggle), on Escape (returning focus to the toggle) and on a click outside, so a row
 // never keeps a stale open menu while its confirmation dialog is showing.
 export function RowActions({ label, children }: RowActionsProps) {
   const ref = useRef<HTMLDetailsElement>(null);
@@ -36,7 +36,11 @@ export function RowActions({ label, children }: RowActionsProps) {
       <summary aria-label={label}>Actions <Icon name="chevronDown" size={14} /></summary>
       <div
         onClick={(event) => {
-          if (event.target instanceof Element && event.target.closest("button") && ref.current) ref.current.open = false;
+          if (!(event.target instanceof Element) || !event.target.closest("button") || !ref.current) return;
+          ref.current.open = false;
+          // The chosen button is hidden with the menu. Focus moves to the toggle
+          // so it is not dropped, and so a dialog the action opened returns here.
+          ref.current.querySelector("summary")?.focus();
         }}
       >
         {children}

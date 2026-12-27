@@ -25,11 +25,11 @@ const OPS_AGENT = "agt_01arz3ndektsv4rrffq69g5fav";
 const GLOBEX_AGENT = "agt_01arz3ndektsv4rrffq69g5fax";
 
 const GRANTS = [
-  { name: "ops-agent", namespace: "mcp-servers-org", serverRef: { name: "demo" }, subject: { agentID: OPS_AGENT, teamID: "team-acme" }, disabled: false },
-  { name: "alice-ops", namespace: "mcp-servers-org", serverRef: { name: "demo" }, subject: { humanID: "user-alice", agentID: OPS_AGENT, teamID: "team-acme" }, disabled: false },
-  { name: "globex-team", namespace: "mcp-servers-org", serverRef: { name: "demo" }, subject: { teamID: "team-globex" }, disabled: false },
-  { name: "other-server", namespace: "mcp-servers-org", serverRef: { name: "billing" }, subject: { teamID: "team-acme" }, disabled: false },
-  { name: "switched-off", namespace: "mcp-servers-org", serverRef: { name: "demo" }, subject: { teamID: "team-acme" }, disabled: true },
+  { name: "ops-agent", namespace: "mcp-servers-org", server_ref: { name: "demo" }, subject: { agent_id: OPS_AGENT, team_id: "team-acme" }, disabled: false },
+  { name: "alice-ops", namespace: "mcp-servers-org", server_ref: { name: "demo" }, subject: { human_id: "user-alice", agent_id: OPS_AGENT, team_id: "team-acme" }, disabled: false },
+  { name: "globex-team", namespace: "mcp-servers-org", server_ref: { name: "demo" }, subject: { team_id: "team-globex" }, disabled: false },
+  { name: "other-server", namespace: "mcp-servers-org", server_ref: { name: "billing" }, subject: { team_id: "team-acme" }, disabled: false },
+  { name: "switched-off", namespace: "mcp-servers-org", server_ref: { name: "demo" }, subject: { team_id: "team-acme" }, disabled: true },
 ];
 
 const SERVERS = [
@@ -715,5 +715,58 @@ describe("access form accessibility", () => {
     await user.selectOptions(await screen.findByTestId("session-grant-select"), "ops-agent");
     await screen.findByTestId("session-human-select");
     expect(await axe(session.container, AXE_OPTIONS)).toHaveNoViolations();
+  });
+  it("summarises what the grant will permit before it is created", async () => {
+    const user = userEvent.setup();
+    stubIdentityApi();
+    render(<FormHarness />);
+    const summary = screen.getByTestId("grant-summary");
+    expect(summary).toHaveTextContent("every tool on demo that needs up to low trust");
+    expect(summary).toHaveTextContent("Tools may read data.");
+    expect(summary).toHaveTextContent("It does not expire.");
+    await user.click(screen.getByTestId("grant-effect-destructive"));
+    await user.selectOptions(screen.getByTestId("grant-trust"), "high");
+    expect(summary).toHaveTextContent("up to high trust");
+    expect(summary).toHaveTextContent("delete data or make changes that cannot be undone");
+  });
+
+  it("moves focus to the first field that needs fixing when validation fails", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    stubIdentityApi();
+    render(<FormHarness onSubmit={onSubmit} />);
+    await user.clear(screen.getByTestId("grant-name"));
+    await user.click(screen.getByTestId("grant-create-submit"));
+    expect(onSubmit).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByTestId("grant-name")).toHaveFocus());
+    await user.type(screen.getByTestId("grant-name"), "ok-name");
+    await user.click(screen.getByTestId("grant-create-submit"));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByTestId("grant-subject-error")).toHaveTextContent("Choose an agent");
+    await waitFor(() => expect(screen.getByTestId("grant-agent-select")).toHaveFocus());
+  });
+
+  it("refuses a session expiry that has already passed", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    stubIdentityApi();
+    render(<SessionFormHarness onSubmit={onSubmit} />);
+    await user.selectOptions(await screen.findByTestId("session-grant-select"), "ops-agent");
+    await user.type(screen.getByTestId("session-expires"), "2020-01-01T00:00");
+    await user.click(screen.getByTestId("session-create-submit"));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByText("Choose a future expiry time.")).toBeInTheDocument();
+  });
+
+  it("says where to find an ID that has to be typed", async () => {
+    const user = userEvent.setup();
+    stubIdentityApi();
+    render(<FormHarness />);
+    await openAdvanced(user, "human");
+    await user.selectOptions(await screen.findByTestId("grant-team-select"), "acme");
+    await user.click(await screen.findByRole("button", { name: "Enter a custom human ID" }));
+    expect(screen.getByText(/mcp-runtime team user list <team-slug>/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Enter a custom team ID" }));
+    expect(screen.getByText(/mcp-runtime team list --output json/)).toBeInTheDocument();
   });
 });

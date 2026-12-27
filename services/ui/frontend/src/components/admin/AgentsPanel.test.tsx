@@ -178,8 +178,8 @@ describe("AgentsPanel", () => {
   it("fills the connect commands from the single usable grant and explains the client step", async () => {
     const user = userEvent.setup();
     setup({ grants: [
-      { name: "g1", namespace: "mcp-team-acme", serverRef: { name: "demo" }, disabled: false },
-      { name: "old", namespace: "mcp-team-acme", serverRef: { name: "stale" }, disabled: false, expiresAt: "2000-01-01T00:00:00Z" },
+      { name: "g1", namespace: "mcp-team-acme", server_ref: { name: "demo" }, disabled: false },
+      { name: "old", namespace: "mcp-team-acme", server_ref: { name: "stale" }, disabled: false, expires_at: "2000-01-01T00:00:00Z" },
     ] });
     await user.click(await screen.findByTestId("agent-open"));
     expect(await screen.findByText("Expired")).toBeInTheDocument();
@@ -194,5 +194,93 @@ describe("AgentsPanel", () => {
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     await user.click(screen.getAllByRole("button", { name: "Revoke sessions" })[0]!);
     expect(screen.getByRole("alertdialog")).toHaveTextContent(/for every agent this grant covers.*reconnect.*grant stays enabled/);
+  });
+});
+
+describe("agent list with many inactive agents", () => {
+  function setupMany() {
+    const agents = [
+      { id: "agt_audit1", team_id: "team-acme", team_slug: "acme", name: "qa-audit-1", status: "inactive", created_at: "2026-03-03T00:00:00Z" },
+      { id: "agt_live", team_id: "team-acme", team_slug: "acme", name: "Ops Agent", status: "active", created_at: "2026-01-01T00:00:00Z" },
+      { id: "agt_audit2", team_id: "team-acme", team_slug: "acme", name: "qa-audit-2", status: "inactive", created_at: "2026-03-02T00:00:00Z" },
+    ];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/runtime/teams")) return { ok: true, status: 200, json: async () => ({ teams: [{ id: "team-acme", slug: "acme", name: "Acme", namespace: "mcp-team-acme", role: "owner" }] }) } as unknown as Response;
+      if (url.includes("/runtime/teams/acme/agents")) {
+        const status = new URL(url, "http://localhost").searchParams.get("status");
+        return { ok: true, status: 200, json: async () => ({ agents: agents.filter((agent) => !status || agent.status === status) }) } as unknown as Response;
+      }
+      throw new Error(`unexpected request: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const auth = { authenticated: true, principal: { role: "user", subject: "user-one" } } as const;
+    render(<AppProviders><AgentsPanel auth={auth} initialTeam="acme" onSignIn={() => {}} /></AppProviders>);
+    return { fetchMock };
+  }
+
+  it("lists active agents first and marks inactive ones as quieter rows", async () => {
+    setupMany();
+    await screen.findByText("Ops Agent");
+    const names = screen.getAllByTestId("agent-open").map((button) => button.textContent);
+    expect(names).toEqual(["Ops Agent", "qa-audit-1", "qa-audit-2"]);
+    const rows = screen.getAllByTestId("agents-table-row");
+    expect(rows[0].querySelector(".agent-row-quiet")).toBeNull();
+    expect(rows[1].querySelector(".agent-row-quiet")).not.toBeNull();
+    expect(within(rows[1]).getByText("Inactive")).toBeInTheDocument();
+  });
+
+  it("counts active and inactive agents and hides inactive ones in one step", async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = setupMany();
+    const summary = await screen.findByTestId("agents-summary");
+    expect(summary).toHaveTextContent("1 active, 2 inactive");
+    await user.click(within(summary).getByRole("button", { name: "Hide inactive agents" }));
+    expect(screen.getByTestId("agent-status-filter")).toHaveValue("active");
+    await waitFor(() => expect(screen.getAllByTestId("agent-open")).toHaveLength(1));
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("status=active"), expect.anything());
+    await user.click(within(screen.getByTestId("agents-summary")).getByRole("button", { name: "Show inactive agents too" }));
+    expect(screen.getByTestId("agent-status-filter")).toHaveValue("");
+  });
+
+  it("says what an agent ID is for next to the list", async () => {
+    setupMany();
+    await screen.findByText("Ops Agent");
+    expect(screen.getByTestId("agent-id-help")).toHaveTextContent(/access grants/);
+    expect(screen.getByTestId("agent-id-help")).toHaveTextContent("--agent");
+  });
+
+  it("cancels an inline rename with Escape", async () => {
+    const user = userEvent.setup();
+    setupMany();
+    await screen.findByText("Ops Agent");
+    await user.click(screen.getAllByTestId("agent-rename")[0]);
+    const input = screen.getByTestId("agent-rename-input");
+    expect(input).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByTestId("agent-rename-input")).not.toBeInTheDocument();
+  });
+});
+
+describe("agent detail identifiers", () => {
+  it("offers the agent ID and team ID to copy and says where each is used", async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(await screen.findByTestId("agent-open"));
+    const identity = await screen.findByRole("region", { name: "Agent identity" });
+    expect(identity).toHaveTextContent("access grants");
+    expect(within(identity).getByRole("button", { name: "Copy agent ID" })).toBeInTheDocument();
+    expect(within(identity).getByRole("button", { name: "Copy team ID" })).toBeInTheDocument();
+    expect(within(identity).getByRole("button", { name: "Copy team slug" })).toBeInTheDocument();
+    expect(identity).toHaveTextContent("team-acme");
+  });
+
+  it("says deactivation can be undone and lists the reactivate command", async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(await screen.findByTestId("agent-open"));
+    await screen.findByTestId("agent-detail");
+    expect(screen.getByText(/You can reactivate it later/)).toBeInTheDocument();
+    expect(screen.getByTestId("agent-cli-help")).toHaveTextContent("mcp-runtime agent reactivate agt_01arz3ndektsv4rrffq69g5fav");
   });
 });

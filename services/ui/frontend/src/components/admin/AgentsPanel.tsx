@@ -19,6 +19,10 @@ import { EmptyState, ErrorState, LoadingState } from "../../ui/States";
 
 type AgentsPanelProps = { onSignIn: () => void; auth: AuthStatus; initialTeam?: string; initialAgent?: string; onTeamChange?: (team: string) => void; onAgentChange?: (agent: string) => void; initialView?: string; onViewChange?: (view: string) => void };
 
+function activeFirst(a: AgentRecord, b: AgentRecord) {
+  return Number(b.status === "active") - Number(a.status === "active");
+}
+
 export function AgentsPanel({ onSignIn, auth, initialTeam, initialAgent, onTeamChange, onAgentChange, initialView, onViewChange }: AgentsPanelProps) {
   const platformAdmin = isAdmin(auth);
   const reload = useAdminReload();
@@ -75,11 +79,16 @@ export function AgentsPanel({ onSignIn, auth, initialTeam, initialAgent, onTeamC
         }
         throw new Error(`Agent directory for ${team.slug} exceeds the supported page window.`);
       }));
-      return pages.flat().sort((a, b) => (b.created_at || "").localeCompare(a.created_at || "") || b.id.localeCompare(a.id));
+      // Active agents first, then newest first, so a long tail of inactive
+      // identities never pushes the usable ones off the first page.
+      return pages.flat().sort((a, b) => activeFirst(a, b) || (b.created_at || "").localeCompare(a.created_at || "") || b.id.localeCompare(a.id));
     },
   });
   const allAgents = allAgentsQuery.data ?? [];
-  const agents = teamSlug === "*" ? allAgents.slice(allPage * 100, (allPage + 1) * 100) : agentsQuery.data?.agents ?? [];
+  const teamPage = agentsQuery.data?.agents;
+  // A team page is ordered by the API; keep that order within each status.
+  const teamAgents = useMemo(() => [...(teamPage ?? [])].sort(activeFirst), [teamPage]);
+  const agents = teamSlug === "*" ? allAgents.slice(allPage * 100, (allPage + 1) * 100) : teamAgents;
   const selectedTeam = teams.find((team) => team.slug === teamSlug);
   const manageableTeams = teams.filter(team => platformAdmin || team.role === "owner");
 
@@ -160,12 +169,12 @@ export function AgentsPanel({ onSignIn, auth, initialTeam, initialAgent, onTeamC
       rowHeader: true,
       sortValue: (agent) => agent.name.toLocaleLowerCase(),
       cell: (agent) => editing?.id === agent.id ? (
-        <form className="inline-actions" onSubmit={submitRename}>
-          <TextField label="New agent name" value={editing.name} data-testid="agent-rename-input" onChange={(event) => setEditing({ ...editing, name: event.target.value })} />
+        <form className="inline-actions agent-rename-form" onSubmit={submitRename} onKeyDown={(event) => { if (event.key === "Escape" && !busy) { event.stopPropagation(); setEditing(null); setError(""); } }}>
+          <TextField label="New agent name" value={editing.name} autoFocus maxLength={64} hint="1–64 characters. The agent ID does not change." data-testid="agent-rename-input" onChange={(event) => setEditing({ ...editing, name: event.target.value })} />
           <Button type="submit" size="sm" busy={busy} data-testid="agent-rename-save">Save</Button>
-          <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(null)}>Cancel</Button>
+          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { setEditing(null); setError(""); }}>Cancel</Button>
         </form>
-      ) : <><button type="button" className="link-button" data-testid="agent-open" onClick={() => { setSelectedAgent(agent.id); onAgentChange?.(agent.id); }}>{agent.name}</button><span className="cell-detail">{agent.team_slug}</span></>,
+      ) : <><button type="button" className={agent.status === "active" ? "link-button" : "link-button agent-row-quiet"} data-testid="agent-open" onClick={() => { setSelectedAgent(agent.id); onAgentChange?.(agent.id); }}>{agent.name}</button><span className="cell-detail">{agent.team_slug}</span></>,
     },
     {
       id: "id",
@@ -175,7 +184,7 @@ export function AgentsPanel({ onSignIn, auth, initialTeam, initialAgent, onTeamC
     {
       id: "status",
       header: "Status",
-      cell: (agent) => <StatusBadge tone={agent.status === "active" ? "ready" : "attention"}>{agent.status === "active" ? "Active" : "Inactive"}</StatusBadge>,
+      cell: (agent) => <StatusBadge tone={agent.status === "active" ? "ready" : "neutral"}>{agent.status === "active" ? "Active" : "Inactive"}</StatusBadge>,
     },
     {
       id: "actions",
@@ -203,6 +212,14 @@ export function AgentsPanel({ onSignIn, auth, initialTeam, initialAgent, onTeamC
   const emptyMessage = filtered ? "No agents match this team and filter." : canCreateHere
     ? "No agents yet. An agent is a team-owned identity your MCP client uses. Choose Create agent identity, then grant it access to a server."
     : "No agents yet. Ask a team owner or administrator to create one.";
+
+  // The all-teams directory is loaded whole, so its counts are complete. A team
+  // list is read one page at a time, so its counts describe that page only.
+  const counted = teamSlug === "*" ? allAgents : agents;
+  const activeCount = counted.filter((agent) => agent.status === "active").length;
+  const inactiveCount = counted.length - activeCount;
+  const pageScoped = teamSlug !== "*" && (hasNext || hasPrevious);
+  function filterStatus(next: string) { setStatus(next); setCursors([]); setAllPage(0); }
 
   const createDisabledReason = teamsQuery.isPending ? "Loading teams…" : teamsQuery.error ? "Teams could not be loaded." : manageableTeams.length === 0 ? "Create a team first." : "";
   if (selectedAgent) return <AgentDetailPanel key={selectedAgent} initialView={initialView} onViewChange={onViewChange} id={selectedAgent} platformAdmin={platformAdmin} onBack={() => { setSelectedAgent(""); onAgentChange?.(""); }} />;
@@ -248,16 +265,24 @@ export function AgentsPanel({ onSignIn, auth, initialTeam, initialAgent, onTeamC
             label="Status"
             value={status}
             data-testid="agent-status-filter"
-            options={[{ value: "", label: "All agents" }, { value: "active", label: "Active" }, { value: "inactive", label: "Inactive" }]}
-            onChange={(event) => { setStatus(event.target.value); setCursors([]); setAllPage(0); }}
+            options={[{ value: "", label: "Active and inactive" }, { value: "active", label: "Active" }, { value: "inactive", label: "Inactive" }]}
+            onChange={(event) => filterStatus(event.target.value)}
           />
-          <TextField label="Search agents" type="search" value={search} data-testid="agent-search" onChange={(event) => { setSearch(event.target.value); setCursors([]); setAllPage(0); }} />
+          <TextField label="Search agents" type="search" value={search} data-testid="agent-search" hint="Matches the agent name." onChange={(event) => { setSearch(event.target.value); setCursors([]); setAllPage(0); }} />
         </div>
+        <p className="section-note" data-testid="agent-id-help">An agent ID (<code translate="no">agt_…</code>) never changes, even when the agent is renamed. Copy it to name the agent in access grants and in CLI commands such as <code translate="no">mcp-runtime adapter proxy --agent &lt;agent-id&gt;</code>.</p>
       </section>
 
       <section className="section" aria-label="Agents">
         {teamsQuery.isPending ? <LoadingState label="Loading teams…" testId="agents-teams-loading" /> : teamsQuery.error ? <ErrorState title="Teams could not be loaded." detail={readableError(teamsQuery.error, "Retry the request before viewing agents.")} onRetry={() => void teamsQuery.refetch()} testId="agents-teams-error" /> : !teamSlug ? <EmptyState title="No teams are available." detail={platformAdmin ? <>Agents belong to teams. Create a team under Administration &gt; <a href="#/admin/teams">Teams</a>, then create an agent for it.</> : "Agents belong to teams. Ask a team owner or platform administrator to add you to a team."} testId="agents-no-team" /> : (
           <AsyncSection query={teamSlug === "*" ? allAgentsQuery : agentsQuery} loadingLabel="Loading agents…" errorTitle="Agents could not be loaded." onRetry={() => void (teamSlug === "*" ? allAgentsQuery.refetch() : agentsQuery.refetch())} onSignIn={onSignIn} testId="agents">
+            {counted.length > 0 ? <p className="agents-summary" data-testid="agents-summary">
+              <span role="status">{status === "active" ? `Showing active agents only: ${activeCount.toLocaleString()}${pageScoped ? " on this page" : ""}.`
+                : status === "inactive" ? `Showing inactive agents only: ${inactiveCount.toLocaleString()}${pageScoped ? " on this page" : ""}.`
+                : `${counted.length.toLocaleString()} ${counted.length === 1 ? "agent" : "agents"}${pageScoped ? " on this page" : ""}: ${activeCount.toLocaleString()} active, ${inactiveCount.toLocaleString()} inactive.${inactiveCount > 0 ? " Active agents are listed first." : ""}`}</span>
+              {status === "" && inactiveCount > 0 ? <Button variant="ghost" size="sm" data-testid="agents-hide-inactive" onClick={() => filterStatus("active")}>Hide inactive agents</Button> : null}
+              {status === "active" ? <Button variant="ghost" size="sm" data-testid="agents-show-inactive" onClick={() => filterStatus("")}>Show inactive agents too</Button> : null}
+            </p> : null}
             <DataTable columns={columns} rows={agents} rowKey={(agent) => agent.id} caption="Team agents with their agent ID, status and actions." regionLabel="Team agents" testId="agents-table" emptyMessage={emptyMessage} />
             {hasPrevious || hasNext ? <div className="inline-actions agents-pagination" aria-label="Agent directory pagination">
               <Button variant="secondary" disabled={!hasPrevious} data-testid="agents-previous" onClick={() => teamSlug === "*" ? setAllPage((current) => current - 1) : setCursors((current) => current.slice(0, -1))}>Previous</Button>
