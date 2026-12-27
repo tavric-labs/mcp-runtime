@@ -28,6 +28,7 @@ configmaps="$(namespace_placement_configmaps)"
 envs="$(namespace_placement_env)"
 
 require_line "platform api workload" "${workloads}" "deployment|mcp-platform|mcp-platform-api"
+require_line "central gateway workload" "${workloads}" "deployment|mcp-platform|mcp-central-gateway"
 require_line "analytics workload" "${workloads}" "deployment|mcp-observability|mcp-analytics-api"
 require_line "promtail workload" "${workloads}" "daemonset|mcp-log-collector|promtail"
 require_line "postgres workload" "${workloads}" "statefulset|mcp-platform|mcp-postgres"
@@ -86,6 +87,9 @@ install_fake_kubectl() {
     if [[ "${FAKE_KUBECTL_MODE}" == "missing-ingest" && "$*" == "get deployment mcp-ingest -n mcp-observability" ]]; then
       return 1
     fi
+    if [[ "${FAKE_KUBECTL_MODE}" == "missing-central-gateway" && "$*" == "get deployment mcp-central-gateway -n mcp-platform" ]]; then
+      return 1
+    fi
     return 0
   }
 }
@@ -110,6 +114,7 @@ FAKE_CLICKHOUSE_PORT=9000 NAMESPACE_PLACEMENT_CLICKHOUSE_PORT=9440 run_mode "str
 FAKE_CLICKHOUSE_PORT=9440 run_mode "test-mode install refuses the TLS port" clean no
 run_mode "refuses a second platform certificate" tls-in-observability no
 run_mode "refuses a missing observability workload" missing-ingest no
+run_mode "refuses a missing central gateway" missing-central-gateway no
 run_mode "accepts k3s Traefik watching every namespace" k3s-traefik yes
 run_mode "refuses a scoped Traefik missing mcp-servers-org" traefik-missing-servers no
 

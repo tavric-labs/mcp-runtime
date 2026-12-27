@@ -208,6 +208,8 @@ run_matrix() {
   local IN=system:serviceaccount:default:intruder
   local SESS=spiffe://mcpruntime.org/ns/team-a/session/adapter-1
   local TRAEFIK=spiffe://mcpruntime.org/ns/kube-system/sa/traefik
+  local CENTRAL=spiffe://mcpruntime.org/ns/mcp-platform/sa/mcp-central-gateway
+  local CENTRAL_USAGES='["digital signature","key encipherment","server auth","client auth"]'
   local SESSION_USAGES='["digital signature","client auth"]'
   local SERVER_USAGES='["digital signature","key encipherment","server auth"]'
 
@@ -231,6 +233,16 @@ run_matrix() {
   check "T23 session certs cannot hide a directoryName SAN"     Denied  "$(cr t23 $RA mcp-runtime-ca "$SESSION_USAGES" "$SESS" '' false directoryName)"
   check "T24 session certs cannot hide an otherName SAN"         Denied  "$(cr t24 $RA mcp-runtime-ca "$SESSION_USAGES" "$SESS" '' false otherName)"
   check "T25 a tenant cannot impersonate Traefik"                 Pending "$(cr t25 $IN mcp-runtime-ca '["digital signature","client auth"]' "$TRAEFIK" '')"
+  # mcp-workload-tls pins the two proxy URIs exactly and selects by issuer and
+  # requester only: it does not look at the namespace a request is made in
+  # (every request here is in "default", as for T9 and T18).
+  check "T26 cert-manager gets the central gateway identity"      Ready   "$(cr t26 $CM mcp-runtime-ca "$CENTRAL_USAGES" "$CENTRAL" '')"
+  check "T27 another platform ServiceAccount name is refused"     Denied  "$(cr t27 $CM mcp-runtime-ca "$CENTRAL_USAGES" 'spiffe://mcpruntime.org/ns/mcp-platform/sa/mcp-runtime-api' '')"
+  check "T28 the gateway name in another namespace is refused"    Denied  "$(cr t28 $CM mcp-runtime-ca "$CENTRAL_USAGES" 'spiffe://mcpruntime.org/ns/default/sa/mcp-central-gateway' '')"
+  check "T29 the gateway name in another trust domain is refused" Denied  "$(cr t29 $CM mcp-runtime-ca "$CENTRAL_USAGES" 'spiffe://evil.example/ns/mcp-platform/sa/mcp-central-gateway' '')"
+  check "T30 a tenant cannot impersonate the central gateway"     Pending "$(cr t30 $IN mcp-runtime-ca "$CENTRAL_USAGES" "$CENTRAL" '')"
+  check "T31 runtime-api cannot get the central gateway identity" Denied  "$(cr t31 $RA mcp-runtime-ca "$SESSION_USAGES" "$CENTRAL" '')"
+  check "T32 the central gateway identity cannot be a CA"         Denied  "$(cr t32 $CM mcp-runtime-ca "$CENTRAL_USAGES" "$CENTRAL" '' true)"
 
   step "Certificate resources, as the operator creates them"
   check "T17 gateway server certificate is issued"              Ready    "$(cert gw mcp-runtime-ca 'cully, cully.mcp-servers-org, cully.mcp-servers-org.svc, mcp.mcpruntime.org' '' '[digital signature, key encipherment, server auth]')"
@@ -238,6 +250,9 @@ run_matrix() {
   check "T19 a forged session identity is NOT issued"           NotReady "$(cert forged mcp-runtime-ca '' "$SESS" '[digital signature, client auth]')"
   check "T20 a public host is issued"                           Ready    "$(cert pub letsencrypt-prod 'docs.mcpruntime.org' '' '[digital signature, key encipherment]')"
   check "T21 a foreign domain is NOT issued"                    NotReady "$(cert evil letsencrypt-prod 'evil.example' '' '[digital signature, key encipherment]')"
+
+  check "T33 central gateway certificate is issued"             Ready    "$(cert cg mcp-runtime-ca '' "$CENTRAL" '[digital signature, key encipherment, server auth, client auth]')"
+  check "T34 a look-alike gateway identity is NOT issued"       NotReady "$(cert cgforged mcp-runtime-ca '' 'spiffe://mcpruntime.org/ns/mcp-platform/sa/mcp-central-gateway-2' '[digital signature, key encipherment, server auth, client auth]')"
 
   step "renewal"
   kubectl -n default delete secret gw-tls >/dev/null

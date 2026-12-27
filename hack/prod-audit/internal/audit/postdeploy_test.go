@@ -61,6 +61,7 @@ func TestReleaseInventoryRequiresAllPinnedImages(t *testing.T) {
 		{"processor", "mcp-observability", "mcp-processor", "mcp-processor", "v0.17.0-gsource"},
 		{"ui", "mcp-platform", "mcp-ui", "mcp-ui", "v0.17.0-gsource"},
 		{"gateway", "mcp-platform", "mcp-platform-gateway", "traefik", "v3.7.14"},
+		{"mcp-central-gateway", "mcp-platform", "mcp-central-gateway", "mcp-central-gateway", "v0.17.0-gsource"},
 	}
 	items := []map[string]any{}
 	deployment := func(ns, name, image string) map[string]any {
@@ -98,6 +99,19 @@ func TestReleaseInventoryRequiresAllPinnedImages(t *testing.T) {
 	}
 	if err := checkProductionInventory(raw, manifestPath, "v0.16.0", "https://registry.example.test", ""); err == nil {
 		t.Fatal("wrong release manifest passed")
+	}
+	// An install that has not deployed the central gateway fails the audit.
+	withoutCentral := []map[string]any{}
+	for _, item := range items[1:] {
+		if item["metadata"].(map[string]any)["name"] != "mcp-central-gateway" {
+			withoutCentral = append(withoutCentral, item)
+		}
+	}
+	withoutCentral = append(withoutCentral, deployment(targets[0].namespace, targets[0].deployment, "registry.example.test/mcp-runtime-operator:v0.17.0-gsource"))
+	raw, _ = json.Marshal(map[string]any{"items": withoutCentral})
+	err := checkProductionInventory(raw, manifestPath, "v0.17.0", "https://registry.example.test", "")
+	if err == nil || !strings.Contains(err.Error(), "mcp-platform/mcp-central-gateway") {
+		t.Fatalf("install without the central gateway: %v", err)
 	}
 }
 
