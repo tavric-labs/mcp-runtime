@@ -524,6 +524,8 @@ source "${PROJECT_ROOT}/test/e2e/lib/rollout-diagnostics.sh"
 # shellcheck source=lib/poll.sh
 source "${PROJECT_ROOT}/test/e2e/lib/poll.sh"
 source "${PROJECT_ROOT}/test/e2e/lib/k8s-wait.sh"
+# shellcheck source=lib/image-pull-watchdog.sh
+source "${PROJECT_ROOT}/test/e2e/lib/image-pull-watchdog.sh"
 KIND_CONFIG="$(mktemp)"
 KUBECONFIG_FILE="$(mktemp)"
 KUBECONFIG_BACKUP_FILE="$(mktemp)"
@@ -3887,7 +3889,10 @@ else
   # Kind's IfNotPresent policy can otherwise keep using an older node-local tag
   # even after setup has pushed the new image for this checkout.
   prune_kind_platform_images
-  run_logged_stage "setup test mode" \
+  # Setup waits out its whole rollout deadline on a pod in ImagePullBackOff.
+  # The watchdog stops it once a rate-limited, unauthorized or missing image
+  # has failed for E2E_IMAGE_PULL_FAIL_POLLS consecutive polls.
+  run_logged_stage "setup test mode" e2e_run_with_image_pull_watchdog \
     env MCP_RUNTIME_REGISTRY_IMAGE_OVERRIDE="${TEST_MODE_REGISTRY_IMAGE}" \
     ./bin/mcp-runtime setup --test-mode ${TEST_MODE_REPLICA_ARGS[@]+"${TEST_MODE_REPLICA_ARGS[@]}"} --parallel-builds --platform-mode "${E2E_PLATFORM_MODE}" --ingress-manifest config/ingress/overlays/http --kubeconfig "${KUBECONFIG_FILE}"
   restart_kind_platform_deployments
