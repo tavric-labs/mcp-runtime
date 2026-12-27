@@ -88,12 +88,14 @@ Optional environment:
   MCP_RUNTIME_CONFIG_DIR    override the config directory (default ~/.mcpruntime)`,
 		Example: `  mcp-runtime auth login --api-url <platform-url>
   mcp-runtime auth status
-  mcp-runtime auth use <profile>`,
+  mcp-runtime auth use <profile>
+  mcp-runtime auth remove <profile>`,
 	}
 
 	cmd.AddCommand(m.NewLoginCmd())
 	cmd.AddCommand(m.NewLogoutCmd())
 	cmd.AddCommand(m.NewUseCmd())
+	cmd.AddCommand(m.NewRemoveCmd())
 	cmd.AddCommand(m.NewStatusCmd())
 	cmd.AddCommand(newProviderCheckCmd())
 	return cmd
@@ -338,13 +340,18 @@ This does not revoke API keys on the platform, and it does not unset ` + authfil
 }
 
 func (m *manager) NewUseCmd() *cobra.Command {
-	return &cobra.Command{
+	var check bool
+	cmd := &cobra.Command{
 		Use:   "use <profile>",
 		Short: "Switch to another saved platform profile",
 		Long: `Make a saved profile the current one. Later commands use its platform URL and API key.
-To list saved profiles, run: mcp-runtime auth status`,
-		Example: `  mcp-runtime auth use admin`,
-		Args:    cobra.ExactArgs(1),
+To list saved profiles, run: mcp-runtime auth status
+
+By default this only edits local settings. With --check, the profile's API key is first
+verified with its platform, and the current profile is left unchanged if it is rejected.`,
+		Example: `  mcp-runtime auth use admin
+  mcp-runtime auth use admin --check`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path, err := authfile.FilePath()
 			if err != nil {
@@ -354,10 +361,55 @@ To list saved profiles, run: mcp-runtime auth status`,
 			if profile == "" {
 				return errors.New("profile is required")
 			}
+			if check {
+				c, err := authfile.Load(path)
+				if err != nil {
+					return err
+				}
+				account, resolved, err := c.SelectedAccount(profile)
+				if err != nil {
+					return err
+				}
+				ctx := cmd.Context()
+				if ctx == nil {
+					ctx = context.Background()
+				}
+				if err := verifyPlatformAPIToken(ctx, account.APIBaseURL, account.Token); err != nil {
+					return fmt.Errorf("profile %q was not selected: %w", resolved, err)
+				}
+			}
 			if err := authfile.SelectProfile(path, profile); err != nil {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Current platform profile: %s\n", profile)
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&check, "check", false, "Verify the profile's API key with the platform before switching")
+	return cmd
+}
+
+func (m *manager) NewRemoveCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "remove <profile>",
+		Short: "Delete one saved platform profile",
+		Long: `Delete one saved profile from this machine and leave the others in place.
+The current profile cannot be removed while others exist: switch first with
+mcp-runtime auth use <profile>. Removing the only profile deletes the credentials file.
+
+This does not revoke the API key on the platform.`,
+		Example: `  mcp-runtime auth remove old-profile`,
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			path, err := authfile.FilePath()
+			if err != nil {
+				return err
+			}
+			profile := authfile.NormalizeProfileName(args[0])
+			if err := authfile.RemoveProfile(path, profile); err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "Removed platform profile: %s (the API key was not revoked on the platform)\n", profile)
 			return nil
 		},
 	}

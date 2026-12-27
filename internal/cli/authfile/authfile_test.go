@@ -252,3 +252,62 @@ func TestSelectedAccountErrorsListSavedProfiles(t *testing.T) {
 		t.Fatalf("no-current error = %v", err)
 	}
 }
+
+func seedProfiles(t *testing.T, names ...string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "config.json")
+	for _, n := range names {
+		if err := SaveProfile(p, n, CredentialAccount{APIBaseURL: "https://p.example.com", Token: "tok-" + n}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return p
+}
+
+func TestRemoveProfile_DeletesNonCurrentAndKeepsCurrent(t *testing.T) {
+	p := seedProfiles(t, "old", "keep") // keep is current
+	if err := RemoveProfile(p, "old"); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names := c.ProfileNames(); len(names) != 1 || names[0] != "keep" || c.Current != "keep" || c.Token != "tok-keep" {
+		t.Fatalf("names=%v current=%q token=%q", names, c.Current, c.Token)
+	}
+	if b, _ := os.ReadFile(p); strings.Contains(string(b), "tok-old") {
+		t.Fatal("removed profile's token still in file")
+	}
+}
+
+func TestRemoveProfile_RefusesCurrentWhenOthersExist(t *testing.T) {
+	p := seedProfiles(t, "a", "b") // b is current
+	err := RemoveProfile(p, "b")
+	if err == nil || !strings.Contains(err.Error(), "auth use") {
+		t.Fatalf("err = %v, want guidance to run auth use first", err)
+	}
+	if c, _ := Load(p); len(c.ProfileNames()) != 2 {
+		t.Fatal("profile removed despite refusal")
+	}
+}
+
+func TestRemoveProfile_LastProfileRemovesFile(t *testing.T) {
+	p := seedProfiles(t, "only")
+	if err := RemoveProfile(p, "only"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(p); !os.IsNotExist(err) {
+		t.Fatalf("file should be gone, stat err = %v", err)
+	}
+}
+
+func TestRemoveProfile_UnknownProfileErrorsAndNormalizesName(t *testing.T) {
+	p := seedProfiles(t, "a", "b")
+	if err := RemoveProfile(p, "nope"); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("err = %v", err)
+	}
+	if err := RemoveProfile(p, "  A "); err != nil {
+		t.Fatalf("normalized name should match: %v", err)
+	}
+}

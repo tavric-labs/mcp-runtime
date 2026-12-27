@@ -202,6 +202,28 @@ func SelectProfile(path, profile string) error {
 	return Save(path, c)
 }
 
+// RemoveProfile deletes one saved identity. It refuses to remove the current
+// profile while others exist, so the CLI never switches identity silently;
+// removing the only profile deletes the credentials file.
+func RemoveProfile(path, profile string) error {
+	c, err := Load(path)
+	if err != nil {
+		return err
+	}
+	profile = NormalizeProfileName(profile)
+	if _, ok := c.Accounts[profile]; profile == "" || !ok {
+		return fmt.Errorf("profile %q not found; saved profiles: %s", profile, strings.Join(c.ProfileNames(), ", "))
+	}
+	if len(c.Accounts) == 1 {
+		return Remove(path)
+	}
+	if NormalizeProfileName(c.Current) == profile {
+		return fmt.Errorf("profile %q is the current profile; switch first with: mcp-runtime auth use <profile>", profile)
+	}
+	delete(c.Accounts, profile)
+	return Save(path, c)
+}
+
 // SelectedAccount returns the requested saved identity, or the current identity
 // when profile is empty.
 func (c *Credentials) SelectedAccount(profile string) (CredentialAccount, string, error) {

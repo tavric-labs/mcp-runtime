@@ -296,3 +296,81 @@ func TestAuthStatusShowsAccount(t *testing.T) {
 		t.Fatalf("output = %q", out.String())
 	}
 }
+
+func saveTestProfiles(t *testing.T, names ...string) string {
+	t.Helper()
+	t.Setenv("MCP_RUNTIME_CONFIG_DIR", t.TempDir())
+	t.Setenv(authfile.EnvAPIToken, "")
+	t.Setenv(authfile.EnvAPIURL, "")
+	t.Setenv(authfile.EnvAPIProfile, "")
+	path, err := authfile.FilePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range names {
+		if err := authfile.SaveProfile(path, n, authfile.CredentialAccount{APIBaseURL: "https://p.example.com", Token: "tok-" + n}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return path
+}
+
+func TestAuthRemoveDeletesOneProfile(t *testing.T) {
+	path := saveTestProfiles(t, "stale", "good")
+	cmd := (&manager{}).NewRemoveCmd()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	if err := cmd.RunE(cmd, []string{"stale"}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := authfile.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names := c.ProfileNames(); len(names) != 1 || names[0] != "good" {
+		t.Fatalf("profiles = %v", names)
+	}
+	if !strings.Contains(out.String(), "stale") {
+		t.Fatalf("output = %q", out.String())
+	}
+}
+
+func TestAuthRemoveCurrentProfileIsRefused(t *testing.T) {
+	saveTestProfiles(t, "a", "b")
+	cmd := (&manager{}).NewRemoveCmd()
+	if err := cmd.RunE(cmd, []string{"b"}); err == nil {
+		t.Fatal("expected refusal when removing the current profile")
+	}
+}
+
+func TestAuthUseCheckVerifiesAgainstPlatform(t *testing.T) {
+	path := saveTestProfiles(t, "stale", "good") // good is current
+	prev := httpDoHook
+	defer func() { httpDoHook = prev }()
+	httpDoHook = func(r *http.Request) (*http.Response, error) {
+		code := http.StatusOK
+		if r.Header.Get("x-api-key") == "tok-stale" {
+			code = http.StatusUnauthorized
+		}
+		return &http.Response{StatusCode: code, Body: io.NopCloser(bytes.NewReader(nil))}, nil
+	}
+
+	cmd := (&manager{}).NewUseCmd()
+	cmd.SetOut(io.Discard)
+	_ = cmd.Flags().Set("check", "true")
+	if err := cmd.RunE(cmd, []string{"stale"}); err == nil {
+		t.Fatal("--check should fail for a rejected key")
+	}
+	if c, _ := authfile.Load(path); c.Current != "good" {
+		t.Fatalf("current = %q; a failed check must not switch profiles", c.Current)
+	}
+
+	cmd = (&manager{}).NewUseCmd()
+	cmd.SetOut(io.Discard)
+	if err := cmd.RunE(cmd, []string{"stale"}); err != nil {
+		t.Fatalf("without --check use stays offline: %v", err)
+	}
+	if c, _ := authfile.Load(path); c.Current != "stale" {
+		t.Fatalf("current = %q, want stale", c.Current)
+	}
+}

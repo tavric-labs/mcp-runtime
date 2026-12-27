@@ -1,0 +1,17 @@
+Delete one saved profile from this machine and leave the others in place.
+The current profile cannot be removed while others exist: switch first with
+mcp-runtime auth use <profile>. Removing the only profile deletes the credentials file.
+
+This does not revoke the API key on the platform.
+
+Usage:
+  mcp-runtime auth remove <profile> [flags]
+
+Examples:
+  mcp-runtime auth remove old-profile
+
+Flags:
+  -h, --help   help for remove
+
+Global Flags:
+      --debug   Enable debug mode with structured error logging

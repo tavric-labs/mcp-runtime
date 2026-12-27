@@ -19,11 +19,13 @@ Examples:
   mcp-runtime auth login --api-url <platform-url>
   mcp-runtime auth status
   mcp-runtime auth use <profile>
+  mcp-runtime auth remove <profile>
 
 Available Commands:
   login          Sign in to the platform and save a profile
   logout         Delete all saved platform profiles on this machine
   provider-check Check an OIDC provider before mcp-auth setup
+  remove         Delete one saved platform profile
   status         Show saved sign-in details without contacting the platform
   use            Switch to another saved platform profile
 

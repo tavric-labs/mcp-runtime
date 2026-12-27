@@ -1,0 +1,19 @@
+Make a saved profile the current one. Later commands use its platform URL and API key.
+To list saved profiles, run: mcp-runtime auth status
+
+By default this only edits local settings. With --check, the profile's API key is first
+verified with its platform, and the current profile is left unchanged if it is rejected.
+
+Usage:
+  mcp-runtime auth use <profile> [flags]
+
+Examples:
+  mcp-runtime auth use admin
+  mcp-runtime auth use admin --check
+
+Flags:
+      --check   Verify the profile's API key with the platform before switching
+  -h, --help    help for use
+
+Global Flags:
+      --debug   Enable debug mode with structured error logging
