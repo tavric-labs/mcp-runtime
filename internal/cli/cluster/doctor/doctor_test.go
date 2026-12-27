@@ -2993,3 +2993,71 @@ func TestPrintDoctorReportFooterSummarisesFailures(t *testing.T) {
 		t.Fatalf("passing report printed a footer: %q", buf.String())
 	}
 }
+
+func b64(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+
+func TestCheckPlatformSecretsVerdicts(t *testing.T) {
+	ns := kubectlReply{match: "get namespace", out: "mcp-platform"}
+	keys := func(api, admin, ingest, ui string) []kubectlReply {
+		return []kubectlReply{
+			ns,
+			{match: "{.data.API_KEYS}", out: b64(api)},
+			{match: "{.data.ADMIN_API_KEYS}", out: b64(admin)},
+			{match: "{.data.INGEST_API_KEYS}", out: b64(ingest)},
+			{match: "{.data.UI_API_KEY}", out: b64(ui)},
+		}
+	}
+	missing := func(key string) []kubectlReply {
+		replies := keys("ui-key,other", "ui-key", "ingest", "ui-key")
+		return append([]kubectlReply{{match: "{.data." + key + "}", err: errors.New("NotFound")}}, replies...)
+	}
+	cases := []struct {
+		name      string
+		replies   []kubectlReply
+		wantOK    bool
+		detailHas string
+		remedyHas string
+	}{
+		{"namespace absent skips", []kubectlReply{{match: "get namespace", err: errors.New("NotFound")}}, true, "skipping platform secret checks", ""},
+		{"API_KEYS unreadable", missing("API_KEYS"), false, "missing or API_KEYS key absent", "rerun setup"},
+		{"ADMIN_API_KEYS unreadable", missing("ADMIN_API_KEYS"), false, "missing ADMIN_API_KEYS key", "ADMIN_API_KEYS and UI_API_KEY"},
+		{"INGEST_API_KEYS unreadable", missing("INGEST_API_KEYS"), false, "missing INGEST_API_KEYS key", "INGEST_API_KEYS"},
+		{"UI_API_KEY unreadable", missing("UI_API_KEY"), false, "missing UI_API_KEY key", "UI_API_KEY"},
+		{"empty ingest key", keys("ui-key", "ui-key", "", "ui-key"), false, "is empty", "non-empty API_KEYS"},
+		{"UI key absent from API_KEYS", keys("a,b", "ui-key", "ingest", "ui-key"), false, "UI_API_KEY not present in API_KEYS", "align API_KEYS"},
+		{"UI key absent from ADMIN_API_KEYS", keys("ui-key", "admin-only", "ingest", "ui-key"), false, "UI_API_KEY not present in ADMIN_API_KEYS", "include UI_API_KEY in ADMIN_API_KEYS"},
+		{"aligned keys with spaces around commas", keys("a, ui-key ,b", "x , ui-key", "ingest", "ui-key"), true, "UI_API_KEY is present in API_KEYS and ADMIN_API_KEYS", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertVerdict(t, checkPlatformSecrets(scriptedKubectl(tc.replies...)), "platform secrets", tc.wantOK, tc.detailHas, tc.remedyHas)
+		})
+	}
+}
+
+func TestCheckPlatformPostgresCredentialDriftVerdicts(t *testing.T) {
+	ns := kubectlReply{match: "get namespace", out: "mcp-platform"}
+	pw := kubectlReply{match: "{.data.POSTGRES_PASSWORD}", out: b64("s3cret")}
+	pod := kubectlReply{match: "get pods", out: "mcp-postgres-0"}
+	cases := []struct {
+		name      string
+		replies   []kubectlReply
+		wantOK    bool
+		detailHas string
+		remedyHas string
+	}{
+		{"namespace absent skips", []kubectlReply{{match: "get namespace", err: errors.New("NotFound")}}, true, "skipping database credential check", ""},
+		{"password secret unreadable", []kubectlReply{ns, {match: "{.data.POSTGRES_PASSWORD}", err: errors.New("NotFound")}}, false, "POSTGRES_PASSWORD is missing from", "managed database Secret"},
+		{"password empty", []kubectlReply{ns, {match: "{.data.POSTGRES_PASSWORD}", out: ""}}, false, "is empty or invalid in", "non-empty POSTGRES_PASSWORD"},
+		{"password not base64", []kubectlReply{ns, {match: "{.data.POSTGRES_PASSWORD}", out: "***"}}, false, "is empty or invalid in", "non-empty POSTGRES_PASSWORD"},
+		{"no postgres pod", []kubectlReply{ns, pw, {match: "get pods", out: ""}}, false, "no running Postgres pod was found", "app=mcp-postgres"},
+		{"authentication probe fails", []kubectlReply{ns, pw, pod, {match: "exec -i", err: errors.New("exit status 2"), out: "FATAL: password authentication failed"}}, false, "failed a TCP authentication probe", "ALTER USER"},
+		{"probe returns unexpected output", []kubectlReply{ns, pw, pod, {match: "exec -i", out: "0\n"}}, false, `returned "0" instead of 1`, "ALTER USER"},
+		{"probe succeeds", []kubectlReply{ns, pw, pod, {match: "exec -i", out: "1\n"}}, true, "matches the live database container credential", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertVerdict(t, checkPlatformPostgresCredentialDrift(scriptedKubectl(tc.replies...)), "platform Postgres credential drift", tc.wantOK, tc.detailHas, tc.remedyHas)
+		})
+	}
+}
