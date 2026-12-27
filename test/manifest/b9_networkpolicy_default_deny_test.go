@@ -97,6 +97,7 @@ var b9ReviewedNetworkPolicyFiles = []string{
 	"k8s/23-mcp-auth-server.yaml",
 	"k8s/23-scoped-observability-networkpolicy.yaml",
 	"k8s/24-resource-history-networkpolicy.yaml",
+	"k8s/25-mcp-central-gateway.yaml",
 }
 
 func TestB9NetworkPolicyCoverageIsExplicit(t *testing.T) {

@@ -82,6 +82,25 @@ func podDependencyReferences(spec corev1.PodSpec) []dependencyReference {
 	return refs
 }
 
+// liveReloadedDependencies are mounted files their consumer re-reads while
+// running. A content change must not restart the pod: the central gateway
+// carries every MCP server stream, and both its route table (rewritten by the
+// operator) and its certificate (rotated by cert-manager) change routinely.
+var liveReloadedDependencies = map[string]bool{
+	"ConfigMap/" + centralGatewayRoutesConfigMap: true,
+	"Secret/" + centralGatewayTLSSecret:          true,
+}
+
+func restartRequiringDependencies(refs []dependencyReference) []dependencyReference {
+	kept := refs[:0:0]
+	for _, ref := range refs {
+		if !liveReloadedDependencies[ref.Kind+"/"+ref.Name] {
+			kept = append(kept, ref)
+		}
+	}
+	return kept
+}
+
 // Hash exact consumed keys. JSON frames identity/value boundaries and sorts map
 // keys, avoiding delimiter ambiguity and map iteration dependent rollouts.
 func dependencyRevision(namespace string, refs []dependencyReference, read dependencyReader) (string, error) {
@@ -206,7 +225,7 @@ func stampDependencyRevisions(content string, read dependencyReader) (string, er
 		if err := sigsyaml.Unmarshal(data, &pod); err != nil {
 			return "", err
 		}
-		refs := podDependencyReferences(pod)
+		refs := restartRequiringDependencies(podDependencyReferences(pod))
 		if len(refs) == 0 {
 			continue
 		}

@@ -103,6 +103,9 @@ jobs:
           - image: mcp-gateway
             dockerfile: services/mcp-gateway/Dockerfile
             tag: mcp-gateway:ci
+          - image: mcp-central-gateway
+            dockerfile: services/mcp-central-gateway/Dockerfile
+            tag: mcp-central-gateway:ci
           - image: doctor-smoke
             dockerfile: services/doctor-smoke/Dockerfile
             tag: mcp-runtime-doctor-smoke:ci

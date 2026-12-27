@@ -1,0 +1,289 @@
+# Central MCP gateway: the data path between Traefik and every MCPServer's
+# gateway sidecar (docs/internals/central-gateway-design.md). It is not the
+# platform gateway (mcp-platform-gateway) or the credential gateway.
+#
+# The route table ConfigMap (mcp-central-gateway-routes) is deliberately not
+# defined here: the operator owns its content, and setup creates it only when
+# it is absent, so re-applying this file never resets live routes.
+#
+# With adapter certificates, setup adds the TLS settings, the certificate
+# volume and the pinned ingress identity to the Deployment. Without them the
+# gateway runs in plain mode and none of those settings are present.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mcp-central-gateway
+  namespace: mcp-platform
+# The gateway has no Kubernetes API access: it reads routes from a mounted file.
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp-central-gateway
+  namespace: mcp-platform
+spec:
+  selector:
+    app: mcp-central-gateway
+  ports:
+    - name: http
+      port: 8092
+      targetPort: 8092
+    - name: metrics
+      port: 9104
+      targetPort: 9104
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: mcp-central-gateway
+  namespace: mcp-platform
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: mcp-central-gateway
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp-central-gateway
+  namespace: mcp-platform
+spec:
+  # Keep REPLICA_COUNT below equal to this value: each replica enforces
+  # ceil(tenant limit / REPLICA_COUNT) because there is no shared counter.
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # All MCP server traffic passes through here; never drop below the
+      # declared capacity during a rollout.
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: mcp-central-gateway
+  template:
+    metadata:
+      labels:
+        app: mcp-central-gateway
+    spec:
+      priorityClassName: mcp-shared-services
+      serviceAccountName: mcp-central-gateway
+      automountServiceAccountToken: false
+      # Route targets are <server>.<namespace>.svc.cluster.local (4 dots). With
+      # the default ndots:5 every lookup first walks the search domains;
+      # ndots:3 resolves cluster FQDNs directly.
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "3"
+      # SHUTDOWN_GRACE defaults to 25s so open streams can drain.
+      terminationGracePeriodSeconds: 30
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: mcp-central-gateway
+                topologyKey: kubernetes.io/hostname
+      securityContext:
+        fsGroup: 65532
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: central-gateway
+          image: mcp-central-gateway:latest
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+          ports:
+            - name: http
+              containerPort: 8092
+            - name: metrics
+              containerPort: 9104
+          env:
+            - name: PORT
+              value: "8092"
+            - name: METRICS_PORT
+              value: "9104"
+            - name: ROUTES_FILE
+              value: /etc/mcp-central-gateway/routes/routes.json
+            - name: REPLICA_COUNT
+              value: "2"
+            # Per-tenant limits across all of a tenant's servers, before the
+            # division by REPLICA_COUNT.
+            - name: TENANT_MAX_IN_FLIGHT
+              value: "256"
+            - name: TENANT_RATE_PER_SECOND
+              value: "200"
+            - name: TENANT_RATE_BURST
+              value: "400"
+            - name: OTEL_SERVICE_NAME
+              value: mcp-central-gateway
+            # Only the collector endpoint is taken from the shared config; the
+            # gateway needs none of the other platform settings.
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              valueFrom:
+                configMapKeyRef:
+                  name: mcp-shared-config
+                  key: OTEL_EXPORTER_OTLP_ENDPOINT
+                  optional: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+              ephemeral-storage: 64Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          # Probes use the metrics port: it serves /health and /ready in plain
+          # HTTP in both modes, while the data port requires a client
+          # certificate when adapter certificates are enabled.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 9104
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 9104
+            periodSeconds: 5
+            timeoutSeconds: 2
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 9104
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          volumeMounts:
+            # A directory mount (never subPath) so the kubelet refreshes
+            # routes.json when the operator rewrites the ConfigMap.
+            - name: routes
+              mountPath: /etc/mcp-central-gateway/routes
+              readOnly: true
+      volumes:
+        - name: routes
+          configMap:
+            name: mcp-central-gateway-routes
+---
+# Default deny for the gateway pods in both directions, with the ingress
+# allowances below and the egress allowances in the next policy.
+#
+# Both ingress namespaces are listed because the ingress controller is
+# repo-managed Traefik in `traefik` on Kind and k3s's own Traefik in
+# `kube-system`; bundled Traefik uses app=traefik and Helm/k3s uses the
+# standard name label. Setup adds a separate policy when the live Traefik
+# identity is neither.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mcp-central-gateway-ingress
+  namespace: mcp-platform
+spec:
+  podSelector:
+    matchLabels:
+      app: mcp-central-gateway
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+          podSelector:
+            matchLabels:
+              app: traefik
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app: traefik
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - protocol: TCP
+          port: 8092
+    # Prometheus scrapes metrics; the operator reads /routes/status to confirm
+    # every replica serves a route table before it switches a public route.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: mcp-observability
+          podSelector:
+            matchLabels:
+              app: prometheus
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: mcp-runtime
+          podSelector:
+            matchLabels:
+              control-plane: controller-manager
+      ports:
+        - protocol: TCP
+          port: 9104
+---
+# Egress to MCPServer sidecars is not listed here: the operator manages one
+# narrow NetworkPolicy per server in this namespace
+# (mcp-central-egress-<namespace>-<name>-<hash>) that allows only that
+# server's pods on the port its Service routes to.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mcp-central-gateway-egress
+  namespace: mcp-platform
+spec:
+  podSelector:
+    matchLabels:
+      app: mcp-central-gateway
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Export traces only to the managed collector.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: mcp-observability
+          podSelector:
+            matchLabels:
+              app: otel-collector
+      ports:
+        - protocol: TCP
+          port: 4318
+        - protocol: TCP
+          port: 4317

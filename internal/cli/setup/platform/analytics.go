@@ -96,6 +96,7 @@ func analyticsServiceManifests(postgresManifest string) []string {
 		"k8s/22-split-api-networkpolicy.yaml",
 		"k8s/23-scoped-observability-networkpolicy.yaml",
 		"k8s/24-resource-history-networkpolicy.yaml",
+		centralGatewayManifestPath,
 		"k8s/09-ui.yaml",
 		"k8s/10-gateway.yaml",
 		"k8s/11-prometheus.yaml",
@@ -108,6 +109,28 @@ func analyticsServiceManifests(postgresManifest string) []string {
 		"k8s/12-grafana.yaml",
 	}
 	return manifests
+}
+
+// analyticsRolloutTargets are the workloads setup waits for after applying the
+// platform manifests.
+func analyticsRolloutTargets() []analyticsRolloutTarget {
+	return []analyticsRolloutTarget{
+		{kind: "statefulset", name: "mcp-postgres"},
+		{kind: "deployment", name: "mcp-ingest"},
+		{kind: "deployment", name: "mcp-processor"},
+		{kind: "deployment", name: "mcp-platform-api"},
+		{kind: "deployment", name: "mcp-runtime-api"},
+		{kind: "deployment", name: "mcp-analytics-api"},
+		{kind: "deployment", name: centralGatewayName},
+		{kind: "deployment", name: "mcp-ui"},
+		{kind: "deployment", name: "mcp-platform-gateway"},
+		{kind: "deployment", name: "prometheus"},
+		{kind: "deployment", name: "grafana"},
+		{kind: "deployment", name: "otel-collector"},
+		{kind: "statefulset", name: "tempo"},
+		{kind: "statefulset", name: "loki"},
+		{kind: "daemonset", name: "promtail", namespace: core.LogCollectorNamespace},
+	}
 }
 
 // analyticsMessagingManifests applies the broker policy before Kafka is
@@ -251,6 +274,9 @@ func deployAnalyticsManifestsClientGo(logger *zap.Logger, images AnalyticsImageS
 	if err := provisionResourceHistoryTrust(); err != nil {
 		return err
 	}
+	if err := prepareCentralGatewayClientGo(); err != nil {
+		return err
+	}
 	for _, manifest := range analyticsServiceManifests(postgresManifest) {
 		if manifest == "k8s/23-scoped-observability-networkpolicy.yaml" {
 			if supported, _ := scopedGrafanaPolicyCapability(); !supported {
@@ -277,22 +303,7 @@ func deployAnalyticsManifestsClientGo(logger *zap.Logger, images AnalyticsImageS
 	}
 
 	core.Info(fmt.Sprintf("Waiting for platform workload rollouts (per-resource timeout %s; override with MCP_DEPLOYMENT_TIMEOUT)", rolloutTimeout))
-	targets := []analyticsRolloutTarget{
-		{kind: "statefulset", name: "mcp-postgres"},
-		{kind: "deployment", name: "mcp-ingest"},
-		{kind: "deployment", name: "mcp-processor"},
-		{kind: "deployment", name: "mcp-platform-api"},
-		{kind: "deployment", name: "mcp-runtime-api"},
-		{kind: "deployment", name: "mcp-analytics-api"},
-		{kind: "deployment", name: "mcp-ui"},
-		{kind: "deployment", name: "mcp-platform-gateway"},
-		{kind: "deployment", name: "prometheus"},
-		{kind: "deployment", name: "grafana"},
-		{kind: "deployment", name: "otel-collector"},
-		{kind: "statefulset", name: "tempo"},
-		{kind: "statefulset", name: "loki"},
-		{kind: "daemonset", name: "promtail", namespace: core.LogCollectorNamespace},
-	}
+	targets := analyticsRolloutTargets()
 	rolloutFailures, failedForDebug := waitForAnalyticsTargetsClientGo(targets, rolloutTimeoutDuration)
 	if len(rolloutFailures) == 0 {
 		if err := enableScopedGrafanaClientGo(); err != nil {
@@ -420,6 +431,9 @@ func deployAnalyticsManifestsWithKubectl(kubectl core.KubectlRunner, logger *zap
 	if err := provisionResourceHistoryTrust(); err != nil {
 		return err
 	}
+	if err := prepareCentralGatewayClientGo(); err != nil {
+		return err
+	}
 	for _, manifest := range analyticsServiceManifests(postgresManifest) {
 		if manifest == "k8s/23-scoped-observability-networkpolicy.yaml" {
 			if supported, _ := scopedGrafanaPolicyCapability(); !supported {
@@ -445,22 +459,7 @@ func deployAnalyticsManifestsWithKubectl(kubectl core.KubectlRunner, logger *zap
 	}
 
 	core.Info(fmt.Sprintf("Waiting for platform workload rollouts (per-resource timeout %s; override with MCP_DEPLOYMENT_TIMEOUT)", rolloutTimeout))
-	targets := []analyticsRolloutTarget{
-		{kind: "statefulset", name: "mcp-postgres"},
-		{kind: "deployment", name: "mcp-ingest"},
-		{kind: "deployment", name: "mcp-processor"},
-		{kind: "deployment", name: "mcp-platform-api"},
-		{kind: "deployment", name: "mcp-runtime-api"},
-		{kind: "deployment", name: "mcp-analytics-api"},
-		{kind: "deployment", name: "mcp-ui"},
-		{kind: "deployment", name: "mcp-platform-gateway"},
-		{kind: "deployment", name: "prometheus"},
-		{kind: "deployment", name: "grafana"},
-		{kind: "deployment", name: "otel-collector"},
-		{kind: "statefulset", name: "tempo"},
-		{kind: "statefulset", name: "loki"},
-		{kind: "daemonset", name: "promtail", namespace: core.LogCollectorNamespace},
-	}
+	targets := analyticsRolloutTargets()
 	rolloutFailures, failedForDebug := waitForAnalyticsTargetsWithKubectl(kubectl, targets, rolloutTimeout)
 	if len(rolloutFailures) == 0 {
 		if err := enableScopedGrafanaClientGo(); err != nil {
@@ -978,6 +977,9 @@ func renderAnalyticsManifest(content string, images AnalyticsImageSet, imagePull
 	if strings.TrimSpace(images.UI) != "" {
 		replacements["image: mcp-ui:latest"] = "image: " + images.UI
 	}
+	if strings.TrimSpace(images.CentralGateway) != "" {
+		replacements["image: mcp-central-gateway:latest"] = "image: " + images.CentralGateway
+	}
 	if strings.TrimSpace(images.Traefik) != "" {
 		replacements["image: traefik:v3.7.14"] = "image: " + images.Traefik
 	}
@@ -1048,7 +1050,7 @@ func renderAnalyticsManifest(content string, images AnalyticsImageSet, imagePull
 	// Kind node may already cache that tag, so those workloads must pull it
 	// again when their pod template changes. Keep pinned release images on the
 	// manifest's IfNotPresent policy.
-	for _, image := range []string{images.Ingest, images.PlatformAPI, images.RuntimeAPI, images.AnalyticsAPI, images.Processor, images.UI} {
+	for _, image := range []string{images.Ingest, images.PlatformAPI, images.RuntimeAPI, images.AnalyticsAPI, images.Processor, images.UI, images.CentralGateway} {
 		if !strings.HasSuffix(strings.TrimSpace(image), ":latest") {
 			continue
 		}
@@ -1056,15 +1058,15 @@ func renderAnalyticsManifest(content string, images AnalyticsImageSet, imagePull
 		newValue := "image: " + image + "\n          imagePullPolicy: Always"
 		rendered = strings.ReplaceAll(rendered, oldValue, newValue)
 	}
-	if strings.TrimSpace(imagePullSecretName) == "" {
-		return rendered, nil
+	if strings.TrimSpace(imagePullSecretName) != "" {
+		rendered, err = injectImagePullSecretsIntoManifest(rendered, imagePullSecretName)
+		if err != nil {
+			return "", err
+		}
 	}
-
-	rendered, err = injectImagePullSecretsIntoManifest(rendered, imagePullSecretName)
-	if err != nil {
-		return "", err
-	}
-	return rendered, nil
+	// Last, because it re-encodes the documents and the textual image
+	// replacements above no longer match afterwards.
+	return renderCentralGatewayManifest(rendered)
 }
 
 func applyPodEgressManifestValues(content string) (string, error) {
@@ -1848,6 +1850,7 @@ func analyticsImagePullSecretCandidates(images AnalyticsImageSet) []string {
 		images.AnalyticsAPI,
 		images.Processor,
 		images.UI,
+		images.CentralGateway,
 	}
 }
 

@@ -44,19 +44,21 @@ func TestPrepareAnalyticsImagesUsesTestModeImageSet(t *testing.T) {
 	}
 
 	want := AnalyticsImageSet{
-		Ingest:       "registry.example.com/mcp-ingest:latest",
-		PlatformAPI:  "registry.example.com/mcp-platform-api:latest",
-		RuntimeAPI:   "registry.example.com/mcp-runtime-api:latest",
-		AnalyticsAPI: "registry.example.com/mcp-analytics-api:latest",
-		Processor:    "registry.example.com/mcp-processor:latest",
-		UI:           "registry.example.com/mcp-ui:latest",
-		DoctorSmoke:  "registry.example.com/mcp-runtime-doctor-smoke:latest",
+		Ingest:         "registry.example.com/mcp-ingest:latest",
+		PlatformAPI:    "registry.example.com/mcp-platform-api:latest",
+		RuntimeAPI:     "registry.example.com/mcp-runtime-api:latest",
+		AnalyticsAPI:   "registry.example.com/mcp-analytics-api:latest",
+		Processor:      "registry.example.com/mcp-processor:latest",
+		UI:             "registry.example.com/mcp-ui:latest",
+		DoctorSmoke:    "registry.example.com/mcp-runtime-doctor-smoke:latest",
+		CentralGateway: "registry.example.com/mcp-central-gateway:latest",
 	}
 	if got != want {
 		t.Fatalf("prepareAnalyticsImages() = %+v, want %+v", got, want)
 	}
 	wantImages := []string{
 		"registry.example.com/mcp-analytics-api:latest",
+		"registry.example.com/mcp-central-gateway:latest",
 		"registry.example.com/mcp-ingest:latest",
 		"registry.example.com/mcp-platform-api:latest",
 		"registry.example.com/mcp-processor:latest",
@@ -73,7 +75,7 @@ func TestPrepareAnalyticsImagesUsesTestModeImageSet(t *testing.T) {
 		t.Errorf("pushed images = %v, want %v", pushedImages, wantImages)
 	}
 	// Platform service Dockerfiles need the repo root context for shared packages and service modules.
-	wantBuildContexts := []string{".", ".", ".", ".", ".", ".", "."}
+	wantBuildContexts := []string{".", ".", ".", ".", ".", ".", ".", "."}
 	if !slices.Equal(buildContexts, wantBuildContexts) {
 		t.Errorf("build contexts = %v, want %v", buildContexts, wantBuildContexts)
 	}
@@ -147,19 +149,21 @@ func TestPrepareAnalyticsImagesParallelBuildsPushesEveryImageToReadyInternalRegi
 	}
 
 	want := AnalyticsImageSet{
-		Ingest:       "registry.local:5000/mcp-ingest:latest",
-		PlatformAPI:  "registry.local:5000/mcp-platform-api:latest",
-		RuntimeAPI:   "registry.local:5000/mcp-runtime-api:latest",
-		AnalyticsAPI: "registry.local:5000/mcp-analytics-api:latest",
-		Processor:    "registry.local:5000/mcp-processor:latest",
-		UI:           "registry.local:5000/mcp-ui:latest",
-		DoctorSmoke:  "registry.local:5000/mcp-runtime-doctor-smoke:latest",
+		Ingest:         "registry.local:5000/mcp-ingest:latest",
+		PlatformAPI:    "registry.local:5000/mcp-platform-api:latest",
+		RuntimeAPI:     "registry.local:5000/mcp-runtime-api:latest",
+		AnalyticsAPI:   "registry.local:5000/mcp-analytics-api:latest",
+		Processor:      "registry.local:5000/mcp-processor:latest",
+		UI:             "registry.local:5000/mcp-ui:latest",
+		DoctorSmoke:    "registry.local:5000/mcp-runtime-doctor-smoke:latest",
+		CentralGateway: "registry.local:5000/mcp-central-gateway:latest",
 	}
 	if got != want {
 		t.Fatalf("prepareAnalyticsImages() = %+v, want %+v", got, want)
 	}
 	wantPushed := []string{
 		"registry.local:5000/mcp-analytics-api:latest",
+		"registry.local:5000/mcp-central-gateway:latest",
 		"registry.local:5000/mcp-ingest:latest",
 		"registry.local:5000/mcp-platform-api:latest",
 		"registry.local:5000/mcp-processor:latest",
@@ -220,6 +224,7 @@ func TestDeployAnalyticsManifestsWithKubectl_RecreatesInitializationJobs(t *test
 		"22-split-api-networkpolicy.yaml",
 		"23-scoped-observability-networkpolicy.yaml",
 		"24-resource-history-networkpolicy.yaml",
+		"25-mcp-central-gateway.yaml",
 		"09-ui.yaml",
 		"10-gateway.yaml",
 		"11-prometheus.yaml",
@@ -353,6 +358,7 @@ func TestDeployAnalyticsManifestsReturnsRolloutFailures(t *testing.T) {
 		"22-split-api-networkpolicy.yaml",
 		"23-scoped-observability-networkpolicy.yaml",
 		"24-resource-history-networkpolicy.yaml",
+		"25-mcp-central-gateway.yaml",
 		"09-ui.yaml",
 		"10-gateway.yaml",
 		"11-prometheus.yaml",
@@ -528,6 +534,7 @@ func TestDeployAnalyticsManifestsWithKubectl_WaitsForPostgresStatefulSet(t *test
 		"22-split-api-networkpolicy.yaml",
 		"23-scoped-observability-networkpolicy.yaml",
 		"24-resource-history-networkpolicy.yaml",
+		"25-mcp-central-gateway.yaml",
 		"09-ui.yaml",
 		"10-gateway.yaml",
 		"11-prometheus.yaml",

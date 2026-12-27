@@ -1,6 +1,6 @@
 # mcp-central-gateway
 
-An opt-in central MCP gateway that sits between the ingress proxy (Traefik) and
+The central MCP gateway that sits between the ingress proxy (Traefik) and
 the per-server `mcp-gateway` sidecars. It adds edge concerns only: route lookup
 from a rendered route table, per-tenant admission, per-target health isolation
 and header hygiene. Authentication, authorization and policy stay in the

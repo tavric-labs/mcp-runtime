@@ -150,7 +150,11 @@ var platformObjectKinds = map[string]bool{
 // Keep network changes limited to the platform policies explicitly supported
 // by setup and update. Tenant and operator-created policies remain untouched.
 var platformNetworkPolicies = map[string]bool{
-	"mcp-observability/kafka-client-ingress":               true,
+	"mcp-observability/kafka-client-ingress": true,
+	// Static central gateway isolation only. The per-server
+	// mcp-central-egress-* policies belong to the operator.
+	"mcp-platform/mcp-central-gateway-egress":              true,
+	"mcp-platform/mcp-central-gateway-ingress":             true,
 	"mcp-observability/mcp-scoped-observability-ingress":   true,
 	"mcp-platform/mcp-runtime-api-grafana-egress":          true,
 	"mcp-platform/mcp-runtime-api-resource-history-egress": true,
@@ -418,6 +422,7 @@ func BundlePlatformObjects(dir string, keys []string, extraDirs ...string) (stri
 type ReleaseWiring struct {
 	RequiresAudienceExchange bool `json:"requiresAudienceExchange"`
 	RequiresAnalyticsTLS     bool `json:"requiresAnalyticsTLS"`
+	RequiresCentralGateway   bool `json:"requiresCentralGateway"`
 	// PlatformObjects are keys of the k8s/ objects update manages.
 	PlatformObjects []string                    `json:"platformObjects"`
 	ConfigMaps      []ConfigMapSpec             `json:"configMaps"`
@@ -447,6 +452,7 @@ func LoadWiring(path string) (ReleaseWiring, error) {
 type ReleaseExtras struct {
 	RequiresAudienceExchange bool
 	RequiresAnalyticsTLS     bool
+	RequiresCentralGateway   bool
 	PlatformObjects          string
 	ConfigMaps               []ManifestConfigMap
 	Wiring                   map[string]*ComponentWiring
@@ -458,6 +464,7 @@ type ReleaseExtras struct {
 func (m *Manifest) ApplyReleaseExtras(extras ReleaseExtras) error {
 	m.RequiresAudienceExchange = extras.RequiresAudienceExchange
 	m.RequiresAnalyticsTLS = extras.RequiresAnalyticsTLS
+	m.RequiresCentralGateway = extras.RequiresCentralGateway
 	m.PlatformObjects = strings.TrimSpace(extras.PlatformObjects)
 	m.ConfigMaps = extras.ConfigMaps
 	for _, name := range extras.ConfigOnly {

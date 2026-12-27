@@ -51,6 +51,10 @@ type Manifest struct {
 	// RequiresAnalyticsTLS refuses image updates behind legacy plaintext
 	// analytics wiring. Explicit local test-mode installations are exempt.
 	RequiresAnalyticsTLS bool `json:"requiresAnalyticsTLS,omitempty"`
+	// RequiresCentralGateway refuses updates of a platform install on which
+	// setup has not deployed the central MCP gateway. update never creates
+	// that Deployment, its route table or its certificates.
+	RequiresCentralGateway bool `json:"requiresCentralGateway,omitempty"`
 	// CRDChange reports that this release changes CustomResourceDefinitions.
 	// When true, update applies CRDs from CRDs (or --crds / platform-crds.yaml)
 	// before patching component images.

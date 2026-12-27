@@ -42,15 +42,16 @@ type imageBuildSpec struct {
 // builtImageSpecs maps catalog Built component names to Docker/make build inputs.
 // Aligns with setup's analyticsComponents + operator/gateway paths.
 var builtImageSpecs = map[string]imageBuildSpec{
-	"operator":      {Component: "operator", UseMake: true},
-	"gateway-proxy": {Component: "gateway-proxy", Dockerfile: "services/mcp-gateway/Dockerfile", Context: "."},
-	"platform-api":  {Component: "platform-api", Dockerfile: "services/platform-api/Dockerfile", Context: "."},
-	"runtime-api":   {Component: "runtime-api", Dockerfile: "services/runtime-api/Dockerfile", Context: "."},
-	"analytics-api": {Component: "analytics-api", Dockerfile: "services/analytics-api/Dockerfile", Context: "."},
-	"ingest":        {Component: "ingest", Dockerfile: "services/ingest/Dockerfile", Context: "."},
-	"processor":     {Component: "processor", Dockerfile: "services/processor/Dockerfile", Context: "."},
-	"ui":            {Component: "ui", Dockerfile: "services/ui/Dockerfile", Context: "."},
-	"doctor-smoke":  {Component: "doctor-smoke", Dockerfile: "services/doctor-smoke/Dockerfile", Context: "."},
+	"operator":            {Component: "operator", UseMake: true},
+	"gateway-proxy":       {Component: "gateway-proxy", Dockerfile: "services/mcp-gateway/Dockerfile", Context: "."},
+	"mcp-central-gateway": {Component: "mcp-central-gateway", Dockerfile: "services/mcp-central-gateway/Dockerfile", Context: "."},
+	"platform-api":        {Component: "platform-api", Dockerfile: "services/platform-api/Dockerfile", Context: "."},
+	"runtime-api":         {Component: "runtime-api", Dockerfile: "services/runtime-api/Dockerfile", Context: "."},
+	"analytics-api":       {Component: "analytics-api", Dockerfile: "services/analytics-api/Dockerfile", Context: "."},
+	"ingest":              {Component: "ingest", Dockerfile: "services/ingest/Dockerfile", Context: "."},
+	"processor":           {Component: "processor", Dockerfile: "services/processor/Dockerfile", Context: "."},
+	"ui":                  {Component: "ui", Dockerfile: "services/ui/Dockerfile", Context: "."},
+	"doctor-smoke":        {Component: "doctor-smoke", Dockerfile: "services/doctor-smoke/Dockerfile", Context: "."},
 }
 
 // ImageBuildAction is one unique image the update may build or reuse.

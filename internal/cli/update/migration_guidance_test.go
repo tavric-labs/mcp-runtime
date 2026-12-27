@@ -13,6 +13,7 @@ func TestMigrationGuardsSayWhatToRunNext(t *testing.T) {
 		pointer string
 	}{
 		{"audience", audienceMigrationRequired("route lacks exchange"), []string{"`mcp-runtime setup`", "`mcp-runtime update`", "setup first, then update"}, "docs/troubleshooting.md#update-refuses-token-audience-setup-migration-required"},
+		{"central gateway", centralGatewayRequired("deployment not found"), []string{"`mcp-runtime setup`", "`mcp-runtime update`", "setup first, then update"}, "docs/internals/central-gateway-design.md"},
 		{"analytics", analyticsMigrationRequired("plaintext kafka"), []string{"`mcp-runtime setup`", "`mcp-runtime update`", "encrypted CA/certificate backups"}, "docs/platform-services.md#analytics-transport-security"},
 	}
 	for _, tt := range tests {

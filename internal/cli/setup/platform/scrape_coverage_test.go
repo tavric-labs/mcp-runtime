@@ -19,6 +19,7 @@ var requiredScrapeJobs = []string{
 	"mcp-analytics-api",
 	"mcp-ingest",
 	"mcp-processor",
+	"mcp-central-gateway",
 	"clickhouse",
 	"prometheus",
 	"otel-collector",
