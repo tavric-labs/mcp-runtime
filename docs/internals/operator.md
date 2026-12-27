@@ -90,6 +90,82 @@ When no pod matching the Traefik labels exists in the configured namespace,
 the condition is `False` with reason `TraefikPodsNotFound`, the operator emits
 a Warning event, and `mcp-runtime cluster doctor` fails the
 `MCPServer Traefik egress` check.
+Servers routed through the central gateway report reason
+`RoutedThroughCentralGateway`; their route is covered by the
+`MCPServer central routes` check.
+
+## Central Gateway
+
+`MCP_CENTRAL_GATEWAY=true` on the operator routes every Traefik-routed server
+that has the gateway sidecar through the central MCP gateway
+([design](central-gateway-design.md)). Unset or `false` keeps direct
+Traefik-to-sidecar routing and is the rollback: the operator then restores the
+direct objects described below and removes the central ones. Setup writes
+`true` after it has installed the gateway. Servers on another ingress class,
+without the sidecar, or on a path the gateway reserves (`/health`, `/ready`,
+`/.well-known`) always keep the direct route.
+
+With the setting on, the operator (`internal/operator/central_*.go`):
+
+- Rebuilds ConfigMap `mcp-central-gateway-routes` (key `routes.json`) in the
+  platform namespace from a full list of `MCPServer` objects on every server
+  reconcile, with deterministic bytes and the annotation
+  `mcpruntime.org/routes-revision: sha256:<hex>`. A server that lost a public
+  route conflict or is being deleted has no entry. A separate controller
+  repairs the ConfigMap when something else changes it. With the setting off
+  the table is emptied, and never created.
+- Pins the sidecar to the central gateway identity
+  (`spiffe://<trust domain>/ns/mcp-platform/sa/mcp-central-gateway`) instead of
+  Traefik's when adapter certificates are enabled.
+- Admits the central gateway pods (`app=mcp-central-gateway`) instead of Traefik
+  in the server's ingress NetworkPolicy, and keeps
+  `mcp-central-egress-<namespace>-<name>-<hash>` in the platform namespace with
+  the same port-transition and orphan-sweep rules as the Traefik egress policy.
+- Replaces the per-server Ingress (or adapter-certificate IngressRoute, its
+  Middleware, ServersTransport, TLSOption and the Traefik client certificate)
+  with one IngressRoute `mcp-route-<namespace>-<name>-<hash>` in the platform
+  namespace, labelled `mcpruntime.org/central-route=true` and
+  `mcpruntime.org/server-name`, `-namespace` and `-uid`. Host, path prefix, the
+  protected-resource metadata route, entry points and TLS are unchanged; the
+  backend is Service `mcp-central-gateway:8092`. `spec.ingressAnnotations` do
+  not apply to it. With adapter certificates the route uses the shared
+  Middleware `mcp-central-spiffe-identity` and ServersTransport
+  `mcp-central-gateway`, which reference the setup-issued Secret
+  `mcp-central-gateway-traefik-client-mtls`.
+
+A switch never leaves a server without a working route:
+
+- The central route is written only after every Ready gateway pod reports the
+  current table revision on `GET http://<pod IP>:9104/routes/status`. After a
+  table change the operator stamps the revision on the gateway pods so the
+  kubelet re-projects the ConfigMap volume at once. With adapter certificates
+  a first route also waits for the server's Deployment to roll out with the
+  new pin. While waiting the operator requeues every 2 seconds and the direct
+  route stays; with no Ready gateway pod it stays indefinitely (rechecked
+  every 10 seconds).
+- The direct objects are deleted only after the central route exists. Switching
+  off restores the direct route first, then deletes the central route and its
+  table entry.
+- Both proxies stay admitted (ingress NetworkPolicy peer and egress policy)
+  until the next reconcile after the switch, 5 seconds later.
+
+Each server reports a `CentralRouteReady` condition:
+
+| Reason | Status | Meaning |
+| --- | --- | --- |
+| `RouteServed` | `True` | The central route exists. |
+| `WaitingForRouteTable` | `False` | A gateway pod does not serve the current table yet. |
+| `WaitingForSidecarRollout` | `False` | Adapter certificates: the pods have not rolled out with the central gateway pin. |
+| `GatewayUnavailable` | `False` | No Ready `mcp-central-gateway` pod; the server stays on its direct route. |
+| `Disabled` | `False` | The setting is off, or the server cannot be carried (the message says why). |
+
+An install that never turned the setting on reports no `CentralRouteReady`
+condition. `IngressReady` is true when the central route exists.
+`TraefikEgressReady` then has reason `RoutedThroughCentralGateway`.
+
+Operator-facing guidance (the gateway's responses, metrics, tenant limits and
+the rollback steps) is in
+[Central MCP gateway](../platform-services.md#central-mcp-gateway).
 
 ## Defaults
 

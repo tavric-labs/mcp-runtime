@@ -12,6 +12,7 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -109,6 +110,15 @@ type MCPServerReconciler struct {
 	IngressControllerServiceAccount string
 	IngressControllerPodLabels      map[string]string
 
+	// CentralGatewayEnabled routes every Traefik-routed server that has the
+	// gateway sidecar through the central MCP gateway (MCP_CENTRAL_GATEWAY).
+	// False keeps, and restores, direct Traefik-to-sidecar routing.
+	CentralGatewayEnabled bool
+
+	// CentralGatewayProbe reads the route table revision a central gateway
+	// pod serves. Nil uses HTTP GET /routes/status on the pod.
+	CentralGatewayProbe CentralGatewayStatusProbe
+
 	// Recorder emits Warning events (for example when Traefik egress cannot
 	// be managed). Nil disables events.
 	Recorder events.EventRecorder
@@ -165,15 +175,14 @@ type resourceReadiness = ResourceReadiness
 // Reconcile is part of the main kubernetes reconciliation loop
 func (r *MCPServerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	logger := log.FromContext(ctx)
+	ctx, pass := withReconcilePass(ctx)
 
 	mcpServer, found, err := r.fetchMCPServer(ctx, req)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
 	if !found {
-		// The Traefik egress policy lives outside the server namespace and
-		// cannot be garbage-collected through an owner reference.
-		return ctrl.Result{}, r.deleteTraefikEgressPolicy(ctx, req.NamespacedName)
+		return ctrl.Result{}, r.cleanupDeletedServer(ctx, req.NamespacedName)
 	}
 
 	logger.Info("Reconciling MCPServer", "name", mcpServer.Name, "namespace", mcpServer.Namespace)
@@ -218,9 +227,25 @@ func (r *MCPServerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 
 	// If not all resources are ready, requeue with a short delay to check again
 	if !allReady {
-		return ctrl.Result{RequeueAfter: 10 * time.Second}, nil
+		return pass.result(ctrl.Result{RequeueAfter: 10 * time.Second}), nil
 	}
-	return ctrl.Result{}, nil
+	return pass.result(ctrl.Result{}), nil
+}
+
+// cleanupDeletedServer removes what a deleted server leaves outside its own
+// namespace, where owner references cannot garbage-collect it: the proxy
+// egress policies, the central route and its route table entry.
+func (r *MCPServerReconciler) cleanupDeletedServer(ctx context.Context, server types.NamespacedName) error {
+	if err := r.deleteTraefikEgressPolicy(ctx, server); err != nil {
+		return err
+	}
+	if err := r.deleteCentralRoute(ctx, server); err != nil {
+		return err
+	}
+	if err := r.reconcileCentralRouteTable(ctx); err != nil {
+		return err
+	}
+	return r.deleteCentralEgressPolicy(ctx, server)
 }
 
 func (r *MCPServerReconciler) fetchMCPServer(ctx context.Context, req ctrl.Request) (*mcpv1alpha1.MCPServer, bool, error) {
@@ -311,6 +336,14 @@ func (r *MCPServerReconciler) reconcileResources(ctx context.Context, mcpServer 
 		"namespace": mcpServer.Namespace,
 	}
 
+	// The central gateway must know a server before its route can point there.
+	if err := r.reconcileCentralRouteTable(ctx); err != nil {
+		contextMap["resource"] = "central-route-table"
+		wrappedErr := wrapOperatorError(err, "Failed to reconcile central gateway route table", contextMap)
+		logOperatorError(logger, wrappedErr, "Failed to reconcile central gateway route table")
+		r.updateStatus(ctx, mcpServer, "Error", fmt.Sprintf("Failed to reconcile central gateway route table: %v", err), resourceReadiness{})
+		return wrappedErr
+	}
 	if err := r.reconcilePolicyConfigMap(ctx, mcpServer); err != nil {
 		contextMap["resource"] = "configmap"
 		wrappedErr := wrapOperatorError(err, "Failed to reconcile policy ConfigMap", contextMap)
@@ -473,6 +506,9 @@ func (r *MCPServerReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		return err
 	}
 	if err := r.setupBundledOAuthResourcesController(mgr); err != nil {
+		return err
+	}
+	if err := r.setupCentralRouteTableController(mgr); err != nil {
 		return err
 	}
 	if err := mgr.Add(r.traefikEgressSweeper()); err != nil {

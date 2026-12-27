@@ -32,6 +32,7 @@ managed cluster.
 | Component | Reference placement | Public endpoint / responsibility |
 |---|---|---|
 | Runtime operator, APIs, UI, MCP servers, and telemetry | Kubernetes cluster using K3s | `platform.mcpruntime.org` and `mcp.mcpruntime.org` |
+| Central MCP gateway (`mcp-central-gateway`, 2 replicas) | Runtime cluster, `mcp-platform` | No public endpoint of its own; carries `mcp.mcpruntime.org` traffic from Traefik to each server's gateway sidecar |
 | Registry, Traefik, and cert-manager | Runtime cluster | `registry.mcpruntime.org`; Runtime ingress and TLS |
 | Optional MCP authorization server (`mcp-auth`) | Runtime cluster, separate release track | `auth.mcpruntime.org/mcp-auth`; MCP OAuth issuance |
 | External identity provider (Keycloak) | Docker service on the Buddy VM | `keycloak.mcpruntime.org`; users, realm data, and upstream login |
@@ -399,6 +400,19 @@ certificate issuance use `mcp-runtime setup` with the reviewed issuance flags.
 MCP Auth image updates are a separate release track using an explicit component
 manifest and `mcp-runtime update --only mcp-auth`; do not rebuild a sibling repo
 as a side effect of a Runtime release.
+
+The release that introduces the
+[central MCP gateway](platform-services.md#central-mcp-gateway) needs a
+`setup` rerun before `update`: `update` to it stops with `central MCP gateway setup required` until
+`setup` from that release has deployed the gateway, its route table and, with
+adapter certificates, its certificates. Run `setup` with the existing profile
+first, then `update`
+([steps](troubleshooting.md#update-refuses-central-mcp-gateway-setup-required)).
+No data reset or restore is involved. With adapter certificates, expect a short
+period of denied MCP requests per server while its Pods restart to accept the
+central gateway as their peer. After setup, confirm that each server's
+`CentralRouteReady` condition is `True` and repeat the allowed and denied
+tool-call checks.
 
 Before a breaking release reset, follow the backup, fresh-install and recovery
 procedure below, including disposable rehearsal and database-native recovery.

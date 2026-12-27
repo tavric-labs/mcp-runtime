@@ -215,13 +215,14 @@ func prepareAnalyticsImages(logger *zap.Logger, extRegistry *config.ExternalRegi
 	components := analyticsComponentsForSetup(testMode)
 
 	images := AnalyticsImageSet{
-		Ingest:       analyticsImageFor(extRegistry, analyticsComponents[0].Repository),
-		PlatformAPI:  analyticsImageFor(extRegistry, analyticsComponents[1].Repository),
-		RuntimeAPI:   analyticsImageFor(extRegistry, analyticsComponents[2].Repository),
-		AnalyticsAPI: analyticsImageFor(extRegistry, analyticsComponents[3].Repository),
-		Processor:    analyticsImageFor(extRegistry, analyticsComponents[4].Repository),
-		UI:           analyticsImageFor(extRegistry, analyticsComponents[5].Repository),
-		DoctorSmoke:  analyticsImageFor(extRegistry, analyticsComponents[6].Repository),
+		Ingest:         analyticsImageFor(extRegistry, analyticsComponents[0].Repository),
+		PlatformAPI:    analyticsImageFor(extRegistry, analyticsComponents[1].Repository),
+		RuntimeAPI:     analyticsImageFor(extRegistry, analyticsComponents[2].Repository),
+		AnalyticsAPI:   analyticsImageFor(extRegistry, analyticsComponents[3].Repository),
+		Processor:      analyticsImageFor(extRegistry, analyticsComponents[4].Repository),
+		UI:             analyticsImageFor(extRegistry, analyticsComponents[5].Repository),
+		DoctorSmoke:    analyticsImageFor(extRegistry, analyticsComponents[6].Repository),
+		CentralGateway: analyticsImageFor(extRegistry, analyticsComponents[7].Repository),
 	}
 	if !testMode {
 	}
@@ -381,6 +382,8 @@ func assignAnalyticsImage(images *AnalyticsImageSet, repository, image string) {
 		images.UI = image
 	case "mcp-runtime-doctor-smoke":
 		images.DoctorSmoke = image
+	case "mcp-central-gateway":
+		images.CentralGateway = image
 	}
 }
 

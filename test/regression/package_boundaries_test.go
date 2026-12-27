@@ -80,6 +80,22 @@ func TestSharedInfrastructureDependencyBoundaries(t *testing.T) {
 				"mcp-runtime/pkg/resourcehistory",
 			},
 		},
+		{
+			// The central gateway only forwards requests from a mounted route
+			// table: no Kubernetes API, no Kafka, no database, and nothing from
+			// the root module beyond its shared pkg/ helpers.
+			name:     "central gateway does not depend on Kubernetes clients, Kafka, databases or root internals",
+			dir:      filepath.Join(root, "services/mcp-central-gateway"),
+			packages: []string{"."},
+			forbidden: []string{
+				"github.com/segmentio/kafka-go", "k8s.io/", "sigs.k8s.io/",
+				"github.com/lib/pq", "github.com/jackc/", "github.com/ClickHouse/", "github.com/riverqueue/",
+				"mcp-runtime/internal/", "mcp-runtime/api/", "mcp-runtime/cmd/",
+				"mcp-runtime/pkg/controlplane", "mcp-runtime/pkg/k8sclient", "mcp-runtime/pkg/kubeworkload",
+				"mcp-runtime/pkg/registrypush",
+				"mcp-runtime/pkg/resourcehistory",
+			},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			args := append([]string{"list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}"}, tc.packages...)

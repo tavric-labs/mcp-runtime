@@ -257,6 +257,42 @@ and persisted actor-B/resource-A audit fields. It runs only on its explicit Kind
 target. The offline helper checks are `python3 test/e2e/cross_team_assertions_test.py`;
 they verify assertions and timing logic without replacing the live journey.
 
+The `central-gateway` scenario (`test/e2e/scenarios/central-gateway.sh`) reuses
+the primary and OAuth servers, or deploys a second server through the CLI, and
+checks central routing, one tenant limit shared by two servers, isolation of an
+unavailable target, a forged identity header, trace correlation, a held event
+stream and the `MCP_CENTRAL_GATEWAY` rollback switch. It changes the gateway's
+tenant limit and the operator switch with `kubectl set env` and scales one
+server to zero; these are test-only mutations on the explicit Kind target,
+restored on exit, and are not CLI validation. The two-replica assertion needs
+`E2E_TEST_MULTI_REPLICA=1`. PRs that touch `services/mcp-central-gateway/`,
+`internal/operator/central_*.go` or `k8s/25-mcp-central-gateway.yaml` select
+it. The offline helper checks are `python3 test/e2e/central_gateway_assertions_test.py`.
+
+The same scenario records a measurement on the Kind cluster it runs on. It
+times sequential `initialize` requests on the primary server through the central
+route just before the rollback switch, repeats them on the direct route inside
+the rollback window, and holds a number of event streams open together through
+the central route while the tenant limit is at its restored value. It writes
+`central-gateway/measurement.json` in the run's work directory (copied to
+`E2E_ARTIFACT_DIR` when that is set) with the environment, sample counts, p50,
+p95 and p99 of both routes, their difference, the streams held and the raw
+samples, and logs one summary line. Every request must be a relayed `200`; one
+failed request or stream fails the scenario, and nothing is dropped or retried.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `CENTRAL_GATEWAY_LATENCY_SAMPLES` | `200` | Requests per route; fewer than 100 is refused. |
+| `CENTRAL_GATEWAY_STREAMS` | `20` | Event streams held together for 5 seconds; refused above one replica's share of `TENANT_MAX_IN_FLIGHT`. |
+| `CENTRAL_GATEWAY_MAX_P50_DELTA_MS` | `100` | Ceiling for central p50 minus direct p50. This is the only latency gate; p95 and p99 are recorded and never fail the run. |
+
+These numbers are recorded on Kind in CI and are not a capacity result. The
+requests travel through `kubectl port-forward` with a new connection each, and
+the two routes are measured minutes apart, either side of an operator rollout,
+on a shared runner. The ceiling exists to catch a broken forwarding path, not to
+hold a latency target; do not derive staging or production latency or
+concurrency from this file.
+
 `test/e2e/qa-e2e.sh` creates a Kind cluster, configures a local registry mirror,
 builds and publishes runtime images, runs `setup --test-mode`, deploys example
 servers, exercises MCP requests, and verifies governance/observability paths.
@@ -312,8 +348,8 @@ E2E_CACHE_MODE=1 E2E_SCENARIOS=smoke-auth bash test/e2e/qa-e2e.sh
 Supported scenario selectors are `all`, `smoke-auth`, `governance`, `trust`,
 `oauth`, `observability`, `multitenancy`, `api-platform`, `ui-auth`,
 `adapter-proxy`, `adapter-certificates`, `cli-platform`, `platform-update`,
-and `credential-broker` (the last needs `E2E_CREDENTIAL_BROKER_URL` and skips
-loudly without it). `observability` requires the traffic scenarios `smoke-auth`,
+`central-gateway`, and `credential-broker` (the last needs
+`E2E_CREDENTIAL_BROKER_URL` and skips loudly without it). `observability` requires the traffic scenarios `smoke-auth`,
 `governance`, `trust` and `oauth`. The targeted PR-only selectors map to
 request-path surfaces: `api-platform` covers platform API auth, user, registry,
 team, runtime, deployment, and admin routes; `ui-auth` covers direct UI and

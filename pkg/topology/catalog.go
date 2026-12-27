@@ -210,6 +210,19 @@ var catalog = []Component{
 		Label:        "mcp-platform-gateway",
 	},
 	{
+		// The data path for every MCP server route. It is not the platform
+		// gateway (console/API Traefik) and holds no Kubernetes API access.
+		Key:   "mcp-central-gateway",
+		Owner: Platform, Managed: true,
+		Capabilities: []Capability{Routing},
+		Display:      "Central MCP Gateway",
+		Namespace:    "",
+		Kind:         "deployment",
+		Resource:     "mcp-central-gateway",
+		Label:        "mcp-central-gateway",
+		Aliases:      []string{"central-gateway"},
+	},
+	{
 		Key:   "prometheus",
 		Owner: Observability, Managed: true,
 		Capabilities: []Capability{Telemetry},

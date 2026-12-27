@@ -88,8 +88,11 @@ staging_check_identity_diagnostics() (
   [[ -n "${secret_uid}" ]]
   # Reuse the live route's actual TLSOption and service; a reserved .invalid
   # hostname prevents any conflict with real traffic. No ACME resolver/domain
-  # declaration is copied into this diagnostic-only IngressRoute.
-  kubectl -n "${ns}" get ingressroute.traefik.io "${live}" -o json |
+  # declaration is copied into this diagnostic-only IngressRoute. With the
+  # central gateway on, the live route is the server's central route in the
+  # platform namespace; the copy stays a per-server route of the probe, which
+  # is the shape the diagnostic falls back to for a server without one.
+  staging_server_route_json "${ns}" "${live}" |
     jq --arg probe "${probe}" --arg ns "${ns}" \
       '{apiVersion:.apiVersion,kind:.kind,metadata:{name:$probe,namespace:$ns},spec:{entryPoints:.spec.entryPoints,tls:(.spec.tls | {options,secretName} | with_entries(select(.value != null))),routes:[(.spec.routes[0] | .match=("Host(`"+$probe+".invalid`)") | .kind="Rule")]}}' \
       >"${scratch}/route.json"

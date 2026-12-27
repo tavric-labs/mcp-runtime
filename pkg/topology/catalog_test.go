@@ -54,7 +54,7 @@ func TestCatalogCopiesNestedMetadata(t *testing.T) {
 }
 
 func TestPlatformManagementSurfaceIsStable(t *testing.T) {
-	want := []string{"clickhouse", "kafka", "ingest", "platform-api", "runtime-api", "analytics-api", "processor", "ui", "gateway", "prometheus", "grafana", "otel-collector", "tempo", "loki", "promtail"}
+	want := []string{"clickhouse", "kafka", "ingest", "platform-api", "runtime-api", "analytics-api", "processor", "ui", "gateway", "mcp-central-gateway", "prometheus", "grafana", "otel-collector", "tempo", "loki", "promtail"}
 	var got []string
 	for _, c := range PlatformComponents(false) {
 		got = append(got, c.Key)
@@ -66,7 +66,7 @@ func TestPlatformManagementSurfaceIsStable(t *testing.T) {
 		t.Fatalf("management surface changed: %v", got)
 	}
 	withOperator := PlatformComponents(true)
-	if len(withOperator) != 16 || withOperator[0].Key != "operator" {
+	if len(withOperator) != 17 || withOperator[0].Key != "operator" {
 		t.Fatalf("public status surface changed: %+v", withOperator)
 	}
 }

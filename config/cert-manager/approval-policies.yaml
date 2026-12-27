@@ -10,7 +10,8 @@
 #   mcp-public-acme           requester: cert-manager      issuer: letsencrypt-prod
 #
 # The trust domain (mcpruntime.org) and Traefik identity (kube-system/traefik)
-# must match MCP_TRUST_DOMAIN and MCP_INGRESS_CONTROLLER_* on the operator.
+# must match MCP_TRUST_DOMAIN and MCP_INGRESS_CONTROLLER_* on the operator. The
+# central gateway identity is fixed: /ns/mcp-platform/sa/mcp-central-gateway.
 ---
 apiVersion: policy.cert-manager.io/v1alpha1
 kind: CertificateRequestPolicy
@@ -42,10 +43,12 @@ spec:
     # Gateway server certificates and registry-internal TLS carry DNS names.
     dnsNames:
       values: ["*"]
-    # The only URI cert-manager may request on its own is the Traefik proxy
-    # identity. Session URIs are deliberately not allowed here.
+    # The only URIs cert-manager may request on its own are the two pinned
+    # proxy identities: Traefik and the central MCP gateway (setup issues the
+    # latter in the platform namespace). Session URIs are deliberately not
+    # allowed here.
     uris:
-      values: ["spiffe://mcpruntime.org/ns/kube-system/sa/traefik"]
+      values: ["spiffe://mcpruntime.org/ns/kube-system/sa/traefik", "spiffe://mcpruntime.org/ns/mcp-platform/sa/mcp-central-gateway"]
   selector:
     issuerRef:
       group: cert-manager.io

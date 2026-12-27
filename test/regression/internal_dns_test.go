@@ -20,6 +20,7 @@ func TestInternalServiceDeploymentsLowerNdots(t *testing.T) {
 		"k8s/08-runtime-api.yaml",
 		"k8s/08-analytics-api.yaml",
 		"k8s/09-ui.yaml",
+		"k8s/25-mcp-central-gateway.yaml",
 	} {
 		t.Run(path, func(t *testing.T) {
 			file, err := os.Open(filepath.Join(root, path))

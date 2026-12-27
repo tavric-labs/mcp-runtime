@@ -66,6 +66,7 @@ func GenerateReleaseManifest(opts ReleaseOptions) (*Manifest, error) {
 	if err := m.ApplyReleaseExtras(ReleaseExtras{
 		RequiresAudienceExchange: release.RequiresAudienceExchange,
 		RequiresAnalyticsTLS:     release.RequiresAnalyticsTLS,
+		RequiresCentralGateway:   release.RequiresCentralGateway,
 		PlatformObjects:          objects,
 		ConfigMaps:               configMaps,
 		Wiring:                   release.Components,

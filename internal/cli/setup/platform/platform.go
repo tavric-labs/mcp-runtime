@@ -103,22 +103,24 @@ type analyticsComponent struct {
 }
 
 type AnalyticsImageSet struct {
-	Ingest        string
-	PlatformAPI   string
-	RuntimeAPI    string
-	AnalyticsAPI  string
-	Processor     string
-	UI            string
-	DoctorSmoke   string
-	Traefik       string
-	ClickHouse    string
-	Kafka         string
-	Prometheus    string
-	OTelCollector string
-	Tempo         string
-	Loki          string
-	Promtail      string
-	Grafana       string
+	Ingest       string
+	PlatformAPI  string
+	RuntimeAPI   string
+	AnalyticsAPI string
+	Processor    string
+	UI           string
+	DoctorSmoke  string
+	// CentralGateway is the mcp-central-gateway data-path image.
+	CentralGateway string
+	Traefik        string
+	ClickHouse     string
+	Kafka          string
+	Prometheus     string
+	OTelCollector  string
+	Tempo          string
+	Loki           string
+	Promtail       string
+	Grafana        string
 }
 
 var analyticsComponents = []analyticsComponent{
@@ -162,6 +164,12 @@ var analyticsComponents = []analyticsComponent{
 		Name:         "doctor-smoke",
 		Repository:   "mcp-runtime-doctor-smoke",
 		Dockerfile:   "services/doctor-smoke/Dockerfile",
+		BuildContext: ".",
+	},
+	{
+		Name:         "mcp-central-gateway",
+		Repository:   "mcp-central-gateway",
+		Dockerfile:   "services/mcp-central-gateway/Dockerfile",
 		BuildContext: ".",
 	},
 }

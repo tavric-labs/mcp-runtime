@@ -27,6 +27,7 @@ Install placement, Service DNS, and credential Secret names are in
 | Service | Role |
 |---|---|
 | **mcp-gateway** | Transparent sidecar. Extracts identity, evaluates tool-level policy, emits allow/deny audit events, forwards traffic upstream. |
+| **mcp-central-gateway** | Shared Deployment between Traefik and the sidecars. Selects the server for each MCP request, applies a limit per tenant across that tenant's servers and a circuit breaker per server. It does not authenticate callers or evaluate policy. See [Central MCP gateway](#central-mcp-gateway). |
 | **mcp-auth-server (opt-in)** | Bundled OAuth authorization server. Setup deploys it only with `--with-mcp-auth-server`. It issues tokens; governance stays in `mcp-gateway`. |
 | **ingest** | Receives `POST /events`, validates ingest-scoped API keys or optional JWTs, writes to Kafka. |
 | **processor** | Consumes Kafka, batches, writes into ClickHouse with indexed audit fields. |
@@ -49,6 +50,7 @@ use HTTP, Kafka, ClickHouse, Postgres, or local files.
 | **analytics-api** | ClickHouse-only; `automountServiceAccountToken: false`. | Events, stats, usage queries; resolves display names via platform-api `/internal/*`. | No Kubernetes RBAC. NetworkPolicy egress to platform-api:8080. |
 | **gateway** | Kubernetes-aware Traefik ingress controller. | Watches Ingress, Service, Endpoint, Secret, and IngressClass resources for the namespaces it serves. The shared ingress overlays watch `registry`, `mcp-platform`, `mcp-observability`, `mcp-log-collector`, `mcp-servers-org` and the org catalog. | Keep watched namespaces explicit, avoid cluster-wide ingress watches unless required, route Grafana through the platform session and runtime query boundary, do not expose Prometheus directly on public hosts, and keep redaction middleware limited to routes that need it. |
 | **mcp-gateway** | Kubernetes-integrated but Kubernetes API-agnostic. It is injected into MCP server pods and reads operator-rendered policy from mounted files and env vars. | Does not need a Kubernetes client or API access. It forwards MCP traffic to the local server container and emits audit events to ingest, authenticating with a short-lived projected ServiceAccount token (audience `mcp-ingest`) that ingest validates via TokenReview. | Keep `automountServiceAccountToken: false`, read-only policy mounts, `readOnlyRootFilesystem`, dropped capabilities, and non-root execution. The projected token is only valid for ingest; ingest accepts it only from a Pod-bound `mcp-workload` token and derives the audit server, namespace and MCPServer UID from the Pod's UID-checked ReplicaSet, Deployment and MCPServer controller chain. Events whose `server`, `namespace` or `server_uid` disagree are rejected with `403 attribution_mismatch`; absent fields are filled from the verified identity. An optional `ANALYTICS_API_KEY` is ingest-scoped, not an admin API key. |
+| **mcp-central-gateway** | Kubernetes API-agnostic; `automountServiceAccountToken: false`. It reads its routes from a mounted ConfigMap that the operator writes. | Forwards MCP requests from Traefik to the server's sidecar Service. Holds no tenant, database or registry credentials; with adapter certificates it holds only its own workload certificate. | Keep the default-deny NetworkPolicies: ingress from Traefik on 8092 and from Prometheus and the operator on 9104; egress to DNS, the OTel collector and, through one operator-managed policy per server, that server's pods. Do not expose port 9104 through ingress. |
 | **ui** | Kubernetes API-agnostic. | Serves the browser UI and proxies allowlisted read-only `GET /api/ui/v1/*` dashboard paths to runtime-api (`RUNTIME_UPSTREAM`) or analytics-api (`ANALYTICS_UPSTREAM`) using the server-held UI session credential. Login still uses `API_UPSTREAM` against platform-api. All other `/api/v1/*` traffic stays on Traefik split-API ingress. | Keep it behind TLS for public hosts, retain the security headers in `services/ui`, set `UI_REQUIRE_HTTPS=false` for deliberate local HTTP or a secured external TLS terminator, set `UI_FORCE_SECURE_COOKIE=true` when a TLS-terminating proxy does not send `X-Forwarded-Proto: https`, and do not grant it Kubernetes RBAC. The shipped Deployment runs two replicas with `UI_SESSION_STORE=postgres`. Session rows live in the shared `ui_sessions` table, encrypted with `UI_SESSION_ENCRYPTION_KEY` from `mcp-ui-credentials`. Rotating that key forces re-login. The gateway does not hold the cookie, so it can scale with the UI. |
 | **ingest** | Uses the Kubernetes TokenReview API and read-only `get` on Pods, ReplicaSets, Deployments and MCPServers when projected-token authentication is configured. | Authenticates `/events`, validates request size and event shape, and writes to Kafka. | Require `INGEST_API_KEYS`, complete OIDC authentication, or `INGEST_SA_TOKEN_AUDIENCE`; startup refuses an unconfigured authentication boundary. Use ingest-only keys, restrict network access to proxy/gateway callers, and keep the public `/ingest` route off production hosts unless intentionally exposed. |
 | **processor** | Kubernetes API-agnostic. | Consumes Kafka and writes ClickHouse. It only exposes health and metrics. | Do not expose it through ingress. Restrict network access to Kafka, ClickHouse, metrics scraping, and tracing endpoints. |
@@ -305,13 +307,16 @@ functional concurrency coverage, not a staging load test or production sizing.
 
 ### Follow one MCP request
 
-The synchronous path is **Traefik → MCP gateway → MCP server → external API**.
+The synchronous path is **Traefik → central gateway → MCP gateway → MCP server →
+external API**. A server on another ingress class or without the sidecar has no
+central gateway hop.
 The console path is separate: Traefik → UI / Platform API / Runtime API. Do not
 add control-plane services to a tool-call trace when that request never calls them.
 
 | Hop | Instrumentation | Evidence |
 |---|---|---|
 | Bundled Traefik 3 | OTLP HTTP exporter and JSON access logs | Routing duration and status; headers are dropped from access logs |
+| Central gateway | W3C `traceparent` passed on to the sidecar; one structured log line with `trace_id` for each request it rejects | Whether the request was rejected before the sidecar, and why. Its denials are not audit events |
 | Gateway | Incoming HTTP span; `gateway.inspect`, `gateway.policy`, `gateway.auth`, `gateway.authz`, `gateway.upstream` | Time spent at each executed stage; denials stop before upstream |
 | Outgoing HTTP | W3C `traceparent`; DNS/connect/TLS/first-byte events | Connection reuse and cold-connection delays without recording credentials |
 | Instrumented MCP server | Incoming HTTP plus MCP method/tool spans | Execution inside the server rather than only the gateway's localhost wait |
@@ -921,6 +926,257 @@ query or mutation API.
 | `GET` | `/health` | Simple health check on `METRICS_PORT` (default `9102`). |
 | `GET` | `/metrics` | Prometheus metrics, including processor intake pause gauges/counters. |
 
+### Central MCP gateway
+
+`services/mcp-central-gateway` is one shared Deployment that every MCP request
+passes on its way from Traefik to a server's `mcp-gateway` sidecar. It exists
+because a sidecar sees only its own Pod and cannot enforce a limit across all
+of a tenant's servers. A *tenant* here is the server's team (`spec.teamID`), or
+the server's namespace when no team is set.
+
+It is not the platform gateway (`mcp-platform-gateway`, the Traefik instance in
+front of the console and APIs) and not the credential gateway
+(`mcp-runtime gateway apply`). The
+[design record](internals/central-gateway-design.md) explains the decisions.
+
+What each hop decides:
+
+| Hop | Decides |
+|---|---|
+| Traefik | TLS, host and path. |
+| Central gateway | Which server the request is for (by namespace and UID, from its route table), whether the tenant is within its in-flight cap and rate limit, and whether the server's circuit breaker is closed. It forwards each request once and never retries. |
+| `mcp-gateway` sidecar | Caller identity, tool authorization, session revocation, credential injection and audit. None of this moved. |
+
+Which servers use it: every server that has the sidecar
+(`spec.gateway.enabled: true`) and a Traefik ingress class. There is no
+per-server setting. A server on another ingress class, a server without the
+sidecar, and a server whose public path is `/health`, `/ready`, `/.well-known`
+or below one of them keep a direct Traefik route and have no route-table
+entry. `spec.ingressAnnotations` are not applied to a route served through the
+central gateway.
+
+| Property | Value |
+|---|---|
+| Deployment, Service, ServiceAccount | `mcp-central-gateway` in `mcp-platform`; Pod label `app: mcp-central-gateway` |
+| Replicas | 2, with a PodDisruptionBudget of `minAvailable: 1` and a rolling update that adds a Pod before removing one |
+| Data port | `8092` (`http`). Traefik is the only admitted caller |
+| Ops port | `9104` (`metrics`), plain HTTP: `/metrics`, `/health`, `/ready` and `GET /routes/status`. Admitted callers are Prometheus and the operator |
+| Kubernetes API access | None. The ServiceAccount token is not mounted |
+| Credentials | None for tenants, databases or the registry |
+| Egress | DNS, the OTel collector, and each routed server's Pods on the port its Service targets (one operator-managed NetworkPolicy per server, `mcp-central-egress-<namespace>-<name>-<hash>`) |
+| Installed by | `mcp-runtime setup` with the platform stack (`k8s/25-mcp-central-gateway.yaml`). `mcp-runtime update` maintains its image and wiring but never creates it |
+
+With adapter certificates enabled, setup also issues two certificates from the
+workload ClusterIssuer into `mcp-platform`:
+
+- `mcp-central-gateway-tls`: the central gateway's own certificate, with the
+  SPIFFE identity `spiffe://<trust domain>/ns/mcp-platform/sa/mcp-central-gateway`.
+  It is the server certificate towards Traefik and the client certificate
+  towards sidecars.
+- `mcp-central-gateway-traefik-client-mtls`: the client certificate Traefik
+  presents to the central gateway.
+
+Each hop then accepts exactly one peer: the central gateway accepts only
+Traefik, and each sidecar accepts only the central gateway. The central gateway
+relays the verified-identity header unchanged and never sets it. Without
+adapter certificates it removes any inbound copy of that header and passes
+`Authorization` through for the sidecar to validate.
+
+If every central gateway replica is down, MCP traffic to all routed servers is
+unavailable. The console and platform APIs are not affected.
+
+#### Central gateway responses
+
+Most error responses on an MCP route still come from the sidecar
+([error reference](mcp-implementation/error-reference.md)). The central gateway
+produces five of its own. Each is JSON with an `error` field and carries the
+response header `X-MCP-Central-Gateway: 1`. A response relayed from a sidecar
+never has that header, so check the header first:
+
+```bash
+curl -sS -D - -o /dev/null https://mcp.example.com/my-server/mcp | grep -i x-mcp-central-gateway
+```
+
+| Status | `error` | Meaning | Check |
+|---|---|---|---|
+| 404 | `route_not_found` | No route-table entry matches the host and path. There is no fallback by server name. | The URL. Then the server's `CentralRouteReady` condition and the [route table](#route-table). |
+| 429 | `tenant_limit_exceeded` | The tenant's in-flight cap or rate limit is used up. The request was not forwarded. The body field `limit` is `in_flight` or `rate`, and `Retry-After` gives a wait in seconds. | Which of the tenant's servers carries the load (`mcp_central_gateway_requests_total` by `route`), and open streams, which count as in-flight for as long as they stay open. See [Tenant limits](#tenant-limits). |
+| 503 | `target_unavailable` | The server's circuit breaker is open after 5 consecutive failures. The server is not contacted for 5 seconds (`Retry-After`), then one probe request is let through. Other servers, including the tenant's other servers, are not affected. | The server's Pods and sidecar: `mcp-runtime server status`, Pod readiness and sidecar logs. |
+| 502 | `target_unreachable` | The single attempt failed before the server sent response headers: connection refused, TLS failure, or no headers within 30 seconds. The request is not retried. It does not prove the server did no work, so check server state before repeating a call with side effects. | Server Pods are Ready, the server's NetworkPolicy and `mcp-central-egress-*` policy exist, and with adapter certificates that the server's certificate is valid. |
+| 403 | `untrusted_proxy` | Adapter certificates only: the caller's client certificate is not Traefik's pinned identity. A client cannot cause this through the public route. | Something other than Traefik reached port 8092, or Traefik's identity changed and setup has not been rerun. |
+
+A failure counts towards the breaker when the connection or TLS handshake
+fails, response headers time out, or the server answers 502, 503 or 504. Any
+other response, including a sidecar's 401 or 403, counts as a healthy server.
+A 502, 503 or 504 from the server is still relayed to the client as it is,
+without the header.
+
+Each response the central gateway generates is also one structured log line
+with the reason, tenant, server namespace, name and UID, and the trace ID:
+
+```bash
+mcp-runtime ops logs mcp-central-gateway --since 10m
+```
+
+#### Central route state
+
+Each server reports a `CentralRouteReady` condition
+(`kubectl get mcpserver <name> -n <namespace> -o jsonpath='{.status.conditions}'`):
+
+| Reason | Status | Meaning |
+|---|---|---|
+| `RouteServed` | `True` | The server's public route goes through the central gateway. |
+| `WaitingForRouteTable` | `False` | At least one ready central gateway replica does not serve the current route table yet. The server keeps the route it had. This normally clears within seconds. |
+| `WaitingForSidecarRollout` | `False` | Adapter certificates: the server's Pods have not finished rolling out with the central gateway as their accepted peer. |
+| `GatewayUnavailable` | `False` | No central gateway replica is ready. The server stays on its direct route until one is. |
+| `Disabled` | `False` | The central route is turned off for the install, or this server cannot use it. The message gives the cause, for example a non-Traefik ingress class. |
+
+The operator publishes a server's route only after every ready central gateway
+replica reports that it serves the route-table revision containing that
+server. A new server or a switch therefore does not open a period of
+`route_not_found`. An install on which the central route was never turned on
+reports no `CentralRouteReady` condition.
+
+`mcp-runtime cluster doctor` includes a `central MCP gateway readiness` check:
+it fails when the Deployment is missing, when not all replicas are ready, or
+when `REPLICA_COUNT` differs from the replica count.
+
+#### Route table
+
+The operator writes the route table to the ConfigMap
+`mcp-central-gateway-routes` in `mcp-platform`, key `routes.json`. It rebuilds
+the whole table from the list of `MCPServer` objects; the central gateway
+mounts it as a file and re-reads it every 2 seconds. Reading it changes
+nothing:
+
+```bash
+kubectl --kubeconfig "$KUBECONFIG_FILE" -n mcp-platform get configmap mcp-central-gateway-routes \
+  -o jsonpath='{.data.routes\.json}'
+kubectl --kubeconfig "$KUBECONFIG_FILE" -n mcp-platform get configmap mcp-central-gateway-routes \
+  -o jsonpath='{.metadata.annotations.mcpruntime\.org/routes-revision}'
+```
+
+Each entry has `namespace`, `name`, `uid`, `tenant`, an optional `host`,
+`pathPrefix` and `target` (the server's Service URL, `https` with
+`tlsServerName` under adapter certificates). The annotation
+`mcpruntime.org/routes-revision` is `sha256:` followed by the hash of the exact
+`routes.json` bytes. Each replica reports the revision it serves on
+`GET /routes/status` (port 9104) and in the `revision` label of
+`mcp_central_gateway_route_table_revision_info`; a replica whose revision
+differs from the annotation has not loaded the current table.
+
+Do not edit the ConfigMap. The operator overwrites it, and the central gateway
+rejects a table with any invalid entry as a whole and keeps serving the last
+valid one. A server deleted and recreated under the same name has a new UID and
+is a new route; breaker state is not carried over.
+
+Each routed server's public route is a Traefik `IngressRoute` in
+`mcp-platform` named `mcp-route-<namespace>-<name>-<hash>`:
+
+```bash
+kubectl --kubeconfig "$KUBECONFIG_FILE" -n mcp-platform get ingressroutes.traefik.io \
+  -l mcpruntime.org/central-route=true
+```
+
+#### Central gateway metrics
+
+Prometheus scrapes port 9104 as job `mcp-central-gateway`. Counters and gauges
+are per replica; sum across replicas for an install-wide view.
+
+| Metric | Labels | Meaning |
+|---|---|---|
+| `mcp_central_gateway_requests_total` | `tenant`, `route` (`namespace/name`), `outcome`, `status_class` | Requests handled. `outcome` is `forwarded`, one of the five reasons above, or `client_closed` (the client left before the server answered). |
+| `mcp_central_gateway_in_flight_requests` | `tenant` | Admitted requests in flight on this replica, open streams included. |
+| `mcp_central_gateway_breaker_state` | `route` | `0` closed, `1` open, `2` half-open (one probe admitted). |
+| `mcp_central_gateway_route_table_revision_info` | `revision` | Always `1`; the label is the served route-table revision. |
+| `mcp_central_gateway_route_table_generation` | | Increases each time a table is activated. |
+| `mcp_central_gateway_route_table_last_reload_success` | | `1` if the last load was activated, `0` if it was rejected and the previous table stayed active. |
+| `mcp_central_gateway_route_table_last_success_timestamp_seconds` | | When the active table was activated. |
+| `mcp_central_gateway_route_table_reload_errors_total` | | Loads that were rejected or could not be read. |
+
+No Grafana dashboard or alert rule is shipped for these metrics yet, other than
+the existing required-scrape-target alerts, which now include this job.
+
+#### Tenant limits
+
+The limits are environment variables on the `mcp-central-gateway` Deployment.
+They apply to every tenant; there is no per-tenant value.
+
+| Variable | Release value | Meaning |
+|---|---|---|
+| `TENANT_MAX_IN_FLIGHT` | `256` | Requests in flight per tenant across all of its servers. An open stream counts until it closes. `0` disables the cap. |
+| `TENANT_RATE_PER_SECOND` | `200` | Sustained requests per second per tenant. `0` disables the rate limit. |
+| `TENANT_RATE_BURST` | `400` | Requests a tenant may send at once before the rate applies. |
+| `REPLICA_COUNT` | `2` | Must equal the Deployment's replica count. |
+
+The limits are approximate. Replicas share no counter: each one enforces the
+configured value divided by `REPLICA_COUNT`, rounded up. When Traefik spreads a
+tenant's requests unevenly, the tenant can be limited below the configured
+value on one replica while another has room. How far the effective limit
+drifts from the configured one has not been measured. If the replica count
+changes without `REPLICA_COUNT`, the effective limit changes with it;
+`cluster doctor` reports the mismatch.
+
+There is no `setup` flag for these values. They are set in
+`k8s/25-mcp-central-gateway.yaml`, and rerunning `setup` re-applies that
+manifest. These are coarse protection for the platform, not per-caller limits:
+the central gateway does not know who the caller is.
+
+#### Turning the central route off
+
+The operator setting `MCP_CENTRAL_GATEWAY` controls the central route for the
+whole install. `setup` writes `true` on the operator Deployment when it deploys
+the platform stack. `false`, or leaving it unset, makes the operator restore
+direct Traefik-to-sidecar routing for every server: it recreates each server's
+own route, points the sidecar and the server's NetworkPolicy back at Traefik,
+then removes the central route and empties the route table. This is the
+rollback if the central gateway itself is the problem. It is not a supported
+second mode: with it off there is no tenant-wide limit.
+
+There is no `setup` flag or CLI command for this switch. It is an environment
+variable on the operator Deployment, so changing it is a deliberate direct
+Kubernetes change. Record the current Deployment first, and pass the
+kubeconfig explicitly:
+
+```bash
+kubectl --kubeconfig "$KUBECONFIG_FILE" -n mcp-runtime get deploy mcp-runtime-operator-controller-manager -o yaml > operator-deploy.before.yaml
+kubectl --kubeconfig "$KUBECONFIG_FILE" -n mcp-runtime set env deploy/mcp-runtime-operator-controller-manager MCP_CENTRAL_GATEWAY=false
+kubectl --kubeconfig "$KUBECONFIG_FILE" -n mcp-runtime rollout status deploy/mcp-runtime-operator-controller-manager
+```
+
+Then watch each server's `CentralRouteReady` condition reach `Disabled`.
+What to expect:
+
+- The operator restores a server's direct route before it deletes the central
+  one, and keeps both proxies admitted by NetworkPolicy for a few seconds
+  around the change.
+- With adapter certificates, a sidecar accepts one peer identity at a time.
+  Changing that identity restarts each server's Pods, and while they roll,
+  a request that reaches a Pod through the proxy it does not accept is denied
+  by the sidecar with `untrusted_proxy`. Expect a short period of these
+  denials per server in both directions of the switch. Its length has not
+  been measured.
+- Rerunning `setup` with the platform stack writes `MCP_CENTRAL_GATEWAY=true`
+  again.
+- The central gateway Deployment keeps running with an empty route table. It
+  carries no traffic while the setting is off.
+
+#### Upgrading an install without the central gateway
+
+`mcp-runtime update` does not create the central gateway, its route table or
+its certificates. On a platform install that does not have the
+`mcp-central-gateway` Deployment, an update to a release that requires it stops
+before any cluster write with:
+
+```text
+central MCP gateway setup required (deployment mcp-platform/mcp-central-gateway not found); no update changes were made: next, run `mcp-runtime setup` from this release with the installation's existing TLS, host, storage and mcp-auth options (setup first, then update) so it deploys the gateway, its route table and, with adapter certificates, its certificates, then re-run `mcp-runtime update`; see docs/internals/central-gateway-design.md
+```
+
+Follow [Update refuses: central MCP gateway setup required](troubleshooting.md#update-refuses-central-mcp-gateway-setup-required).
+An install without the platform stack (`setup --without-platform-stack`) has no
+central gateway by design; its update is not refused and its servers keep the
+direct route.
+
 ### MCP gateway sidecar
 
 `services/mcp-gateway` is injected into gateway-enabled `MCPServer` pods as the
@@ -1055,7 +1311,7 @@ source subject preserved, never on the other server.
 
 | Group | Files |
 |---|---|
-| **Core app** | `00-namespace`, `00-priority-classes`, `01-config`, `02-secrets`, `03-clickhouse`, `04-clickhouse-init`, `05-kafka`, `05-kafka-networkpolicy`, `05-kafka-topic-init`, `06-ingest`, `07-processor`, `08-platform-api`, `08-platform-api-rbac`, `08-runtime-api`, `08-runtime-api-rbac`, `08-analytics-api`, `09-ui`, `10-gateway`, `20-postgres`, `21-platform-admin-bootstrap-job`, `22-split-api-networkpolicy` |
+| **Core app** | `00-namespace`, `00-priority-classes`, `01-config`, `02-secrets`, `03-clickhouse`, `04-clickhouse-init`, `05-kafka`, `05-kafka-networkpolicy`, `05-kafka-topic-init`, `06-ingest`, `07-processor`, `08-platform-api`, `08-platform-api-rbac`, `08-runtime-api`, `08-runtime-api-rbac`, `08-analytics-api`, `09-ui`, `10-gateway`, `20-postgres`, `21-platform-admin-bootstrap-job`, `22-split-api-networkpolicy`, `25-mcp-central-gateway` |
 | **Observability** | `11-prometheus`, `12-grafana`, `15-otel-collector`, `16-tempo`, `17-loki`, `18-promtail`, `19-grafana-datasources`, `21-grafana-dashboards`, `23-scoped-observability-networkpolicy`, `24-resource-history-networkpolicy` |
 | **MCP Auth (opt-in)** | `23-mcp-auth-server`, `23-mcp-auth-rbac` |
 | **Example wiring** | `13-mcp-example`, `14-mcp-gateway-sidecar` |

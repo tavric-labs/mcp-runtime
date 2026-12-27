@@ -23,7 +23,7 @@ var DefaultPlatformStatusWorkloads = defaultPlatformStatusWorkloads()
 
 func defaultPlatformStatusWorkloads() []PlatformWorkload {
 	// Preserve the existing status table order separately from identity/placement.
-	keys := []string{"clickhouse", "kafka", "ingest", "processor", "platform-api", "runtime-api", "analytics-api", "ui", "gateway", "prometheus", "grafana", "otel-collector", "tempo", "loki", "promtail"}
+	keys := []string{"clickhouse", "kafka", "ingest", "processor", "platform-api", "runtime-api", "analytics-api", "ui", "gateway", "mcp-central-gateway", "prometheus", "grafana", "otel-collector", "tempo", "loki", "promtail"}
 	out := make([]PlatformWorkload, 0, len(keys))
 	for _, key := range keys {
 		c, ok := topology.Lookup(key)

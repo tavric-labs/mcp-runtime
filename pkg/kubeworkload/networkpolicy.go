@@ -19,6 +19,21 @@ const (
 // correct during a serving-port change. The namespace's generic workload policy
 // must exclude MCPServer pods: NetworkPolicy allows are additive.
 func ServerIngressPolicy(namespace, name, uid string, gateway, mtls bool, ingressNamespace string, ingressLabels map[string]string) networkingv1.NetworkPolicySpec {
+	return ServerIngressPolicyForProxies(namespace, name, uid, gateway, mtls, []ProxyPeer{{Namespace: ingressNamespace, PodLabels: ingressLabels}})
+}
+
+// ProxyPeer selects the pods of one proxy in front of an MCPServer: the
+// ingress controller, or the central MCP gateway.
+type ProxyPeer struct {
+	Namespace string
+	PodLabels map[string]string
+}
+
+// ServerIngressPolicyForProxies is ServerIngressPolicy for any set of proxies.
+// The operator admits the central gateway instead of the ingress controller
+// when a server is routed through it, and both while a server switches route.
+// A peer without a namespace or pod labels is skipped, never widened.
+func ServerIngressPolicyForProxies(namespace, name, uid string, gateway, mtls bool, proxies []ProxyPeer) networkingv1.NetworkPolicySpec {
 	tcp := corev1.ProtocolTCP
 	port := func(name string) []networkingv1.NetworkPolicyPort {
 		value := intstr.FromString(name)
@@ -31,8 +46,10 @@ func ServerIngressPolicy(namespace, name, uid string, gateway, mtls bool, ingres
 		}
 	}
 	var clients []networkingv1.NetworkPolicyPeer
-	if ingressNamespace != "" && len(ingressLabels) != 0 {
-		clients = append(clients, peer(ingressNamespace, ingressLabels))
+	for _, proxy := range proxies {
+		if proxy.Namespace != "" && len(proxy.PodLabels) != 0 {
+			clients = append(clients, peer(proxy.Namespace, proxy.PodLabels))
+		}
 	}
 	if !mtls {
 		// The read-only live inventory probe uses the ordinary public listener.

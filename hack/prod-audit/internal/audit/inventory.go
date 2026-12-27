@@ -50,7 +50,7 @@ func checkProductionInventory(raw []byte, manifestPath, tag, registry, authVersi
 	if json.Unmarshal(data, &manifest) != nil || manifest.Version != tag {
 		return fmt.Errorf("release manifest version mismatch")
 	}
-	componentMap := map[string]string{"operator": "mcp-runtime/mcp-runtime-operator-controller-manager", "platform-api": "mcp-platform/mcp-platform-api", "runtime-api": "mcp-platform/mcp-runtime-api", "analytics-api": "mcp-observability/mcp-analytics-api", "ingest": "mcp-observability/mcp-ingest", "processor": "mcp-observability/mcp-processor", "ui": "mcp-platform/mcp-ui", "gateway": "mcp-platform/mcp-platform-gateway"}
+	componentMap := map[string]string{"operator": "mcp-runtime/mcp-runtime-operator-controller-manager", "platform-api": "mcp-platform/mcp-platform-api", "runtime-api": "mcp-platform/mcp-runtime-api", "analytics-api": "mcp-observability/mcp-analytics-api", "ingest": "mcp-observability/mcp-ingest", "processor": "mcp-observability/mcp-processor", "ui": "mcp-platform/mcp-ui", "gateway": "mcp-platform/mcp-platform-gateway", "mcp-central-gateway": "mcp-platform/mcp-central-gateway"}
 	registryURL, _ := url.Parse(registry)
 	verified := map[string]bool{}
 	for _, c := range manifest.Components {

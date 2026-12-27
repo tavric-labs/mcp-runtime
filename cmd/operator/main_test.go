@@ -379,3 +379,17 @@ func TestRegistryConfigFromEnvKeepsOptionalFieldsEmpty(t *testing.T) {
 		t.Fatalf("unexpected config: URL=%q user=%q secret=%q", got.URL, got.Username, got.SecretName)
 	}
 }
+
+func TestCentralGatewayEnabledFromEnv(t *testing.T) {
+	for value, want := range map[string]bool{"": false, "false": false, "0": false, "maybe": false, "true": true, " true ": true, "1": true} {
+		getenv := func(key string) string {
+			if key != "MCP_CENTRAL_GATEWAY" {
+				t.Fatalf("read unexpected variable %q", key)
+			}
+			return value
+		}
+		if got := centralGatewayEnabledFromEnv(getenv); got != want {
+			t.Errorf("MCP_CENTRAL_GATEWAY=%q -> %v, want %v (unset must keep direct routing)", value, got, want)
+		}
+	}
+}

@@ -52,6 +52,14 @@ var Specs = map[string]Spec{
 		HashPaths:     goServiceHashPaths("mcp-gateway"),
 		NarrowModules: true,
 	},
+	"mcp-central-gateway": {
+		Component:     "mcp-central-gateway",
+		GoPackage:     "services/mcp-central-gateway",
+		Dockerfile:    "services/mcp-central-gateway/Dockerfile",
+		Context:       ".",
+		HashPaths:     goServiceHashPaths("mcp-central-gateway"),
+		NarrowModules: true,
+	},
 	"platform-api": {
 		Component:     "platform-api",
 		GoPackage:     "services/platform-api",
@@ -151,6 +159,8 @@ func ComponentFromLocalImage(image string) string {
 		return "e2e-registry"
 	case "mcp-gateway":
 		return "gateway-proxy"
+	case "mcp-central-gateway":
+		return "mcp-central-gateway"
 	case "mcp-ingest":
 		return "ingest"
 	case "mcp-platform-api":

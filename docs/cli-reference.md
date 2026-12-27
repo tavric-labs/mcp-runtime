@@ -1089,8 +1089,8 @@ KUBECONFIG=~/.kube/config mcp-runtime ops port-forward grafana
 It changes nothing; use it when a workload will not start.
 
 Component names for `logs` and `restart`: `analytics-api`, `clickhouse`,
-`gateway`, `grafana`, `ingest`, `kafka`, `loki`, `otel-collector`,
-`platform-api`, `processor`, `prometheus`, `promtail`, `runtime-api`, `tempo`,
+`gateway`, `grafana`, `ingest`, `kafka`, `loki`, `mcp-central-gateway`,
+`otel-collector`, `platform-api`, `processor`, `prometheus`, `promtail`, `runtime-api`, `tempo`,
 `ui`.
 
 `ops restart` acts immediately, without a confirmation prompt. Check

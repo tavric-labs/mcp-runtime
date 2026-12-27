@@ -39,7 +39,11 @@ The rest of this page is deeper diagnosis for operators.
 | Correlated logs | What completed or failed for this trace ID? |
 | Read-only kubectl | Which pod, container, configuration revision and rollout handled the call? |
 
-The path is client → local adapter → Traefik → gateway sidecar → MCP server.
+The path is client → local adapter → Traefik → central gateway → gateway
+sidecar → MCP server. A response with the header `X-MCP-Central-Gateway: 1`
+was produced by the central gateway and never reached the sidecar, so it has
+no sidecar span, tool metric or audit record; see
+[Central gateway responses](platform-services.md#central-gateway-responses).
 The platform API handles session enrollment separately. Gateway audit delivery
 runs asynchronously: its span can end after the client's response. A trace ID
 links timing and metadata; it does not retrieve request-body snapshots at every

@@ -9,6 +9,7 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 
 	mcpv1alpha1 "mcp-runtime/api/v1alpha1"
 )
@@ -94,6 +95,13 @@ func (r *MCPServerReconciler) checkPublicRouteOwnership(ctx context.Context, ser
 	// Adapter-certificate servers are routed by a Traefik IngressRoute instead
 	// of the Ingress; reconcileIngress never runs for a refused server.
 	if err := r.deleteMTLSIngress(ctx, server); err != nil {
+		return err
+	}
+	// The same holds for its central route and route table entry.
+	if err := r.deleteCentralRoute(ctx, types.NamespacedName{Namespace: server.Namespace, Name: server.Name}); err != nil {
+		return err
+	}
+	if err := r.reconcileCentralRouteTable(ctx); err != nil {
 		return err
 	}
 	return fmt.Errorf("public route %s is already served by MCPServer %s/%s; choose a different publicPathPrefix or ingressHost", publicRouteOf(server).path, owner.Namespace, owner.Name)

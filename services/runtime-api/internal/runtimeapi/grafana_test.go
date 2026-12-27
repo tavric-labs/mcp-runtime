@@ -146,10 +146,9 @@ func TestGrafanaRechecksOwnershipAndAdminAccess(t *testing.T) {
 	t.Setenv("GRAFANA_SCOPED_USER_ACCESS", "true")
 	owned := ownedTestMCPServer("demo", "mcp-servers-org", "alice")
 	query := scopedPrometheusQueries(owned.Namespace, owned.Name, string(owned.UID))[0].Query
-	server := newRuntimeServerWithMCPServers(t, owned)
-	// A subsequent request resolves the live MCPServer after ownership changes.
+	// The request resolves the live MCPServer after ownership changes.
 	owned.Labels[platformUserIDLabel] = "bob"
-	server = newRuntimeServerWithMCPServers(t, owned)
+	server := newRuntimeServerWithMCPServers(t, owned)
 	r := httptest.NewRequest("POST", "/api/v1/runtime/observability/grafana/api/ds/query", strings.NewReader(grafanaTestBody(query)))
 	r = r.WithContext(withPrincipal(r.Context(), principal{Role: roleUser, Subject: "alice", AllowedNamespaces: []string{"mcp-servers-org"}}))
 	w := httptest.NewRecorder()

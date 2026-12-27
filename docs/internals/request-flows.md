@@ -75,10 +75,20 @@ MCP traffic should not bypass the gateway when governance is enabled. The
 gateway evaluates tool calls, forwards allowed requests, returns deny responses,
 and emits audit events.
 
+Traefik sends every Traefik-routed server with the sidecar to the central
+gateway first ([what each hop decides](../architecture.md#typical-request-path)).
+The central gateway picks the server from its route table, applies the tenant
+limit and the per-server circuit breaker, and forwards once. A response it
+generates itself carries `X-MCP-Central-Gateway: 1`
+([responses](../platform-services.md#central-gateway-responses)). Servers on
+another ingress class or without the sidecar are routed by Traefik directly
+and skip the `Central` participant below.
+
 ```mermaid
 sequenceDiagram
     participant Client as MCP client
     participant Ingress as Traefik / Ingress
+    participant Central as mcp-central-gateway
     participant Gateway as mcp-gateway sidecar
     participant Policy as Rendered policy ConfigMap
     participant Server as MCP server
@@ -88,12 +98,15 @@ sequenceDiagram
     participant Store as ClickHouse
 
     Client->>Ingress: POST /{server}/mcp initialize
-    Ingress->>Gateway: route to MCPServer Service
+    Ingress->>Central: route by host and path
+    Central->>Gateway: route table lookup, forward to MCPServer Service
     Gateway->>Server: forward initialize
     Server-->>Gateway: MCP result
     Gateway-->>Client: initialize response with Mcp-Session-Id
     Client->>Ingress: POST /{server}/mcp tools/call
-    Ingress->>Gateway: Request with verified identity when configured
+    Ingress->>Central: Request with verified identity when configured
+    Note over Central: No route, tenant limit, open breaker or unreachable target ends here with 404, 429, 503 or 502
+    Central->>Gateway: forward once, identity header relayed unchanged
     Gateway->>Policy: match identity, session, grant, trust, side effect, tool rule
     alt allowed
         Gateway->>Server: forward JSON-RPC request
@@ -136,6 +149,7 @@ sequenceDiagram
     participant K8s as Kubernetes API
     participant Operator
     participant Traefik
+    participant Central as mcp-central-gateway
     participant Gateway
     participant Server as MCP server
 
@@ -149,7 +163,8 @@ sequenceDiagram
     Adapter->>API: POST /api/v1/runtime/adapter/certificates
     API-->>Adapter: signed client certificate and CA bundle
     Adapter->>Traefik: forward MCP request with client certificate (+ bearer when OAuth is enabled)
-    Traefik->>Gateway: verify certificate and inject trusted SPIFFE identity
+    Traefik->>Central: verify certificate and inject trusted SPIFFE identity
+    Central->>Gateway: accept only Traefik as peer, relay the identity header unchanged
     Gateway->>Gateway: resolve the SPIFFE identity against session and grant policy
     alt policy allows
         Gateway->>Server: Proxy the authorized MCP request

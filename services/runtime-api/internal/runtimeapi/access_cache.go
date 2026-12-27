@@ -2,16 +2,11 @@ package runtimeapi
 
 import (
 	"context"
-	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"mcp-runtime-api/internal/k8sstore"
 	runtimeaccess "mcp-runtime-api/internal/runtimeapi/access"
-	mcpv1alpha1 "mcp-runtime/api/v1alpha1"
-	mcpaccess "mcp-runtime/pkg/access"
 )
-
-type accessServerCache map[string]mcpv1alpha1.MCPServer
 
 func (s *AccessService) grantVisibleToPrincipal(ctx context.Context, grant k8sstore.MCPAccessGrant) bool {
 	p, ok := principalFromContext(ctx)
@@ -53,44 +48,6 @@ func principalCanReadSessionSubject(p principal, session k8sstore.MCPAgentSessio
 		return true
 	}
 	return session.Spec.Subject.HumanID != "" && string(session.Spec.Subject.HumanID) == p.UserID()
-}
-
-func (s *AccessService) accessServerCacheForGrantRefs(ctx context.Context, namespace string, grants []k8sstore.MCPAccessGrant) (accessServerCache, error) {
-	refs := make([]mcpaccess.ServerReference, 0, len(grants))
-	for _, grant := range grants {
-		refs = append(refs, grant.Spec.ServerRef)
-	}
-	return s.accessServerCacheForRefs(ctx, namespace, refs)
-}
-
-func (s *AccessService) accessServerCacheForSessionRefs(ctx context.Context, namespace string, sessions []k8sstore.MCPAgentSession) (accessServerCache, error) {
-	refs := make([]mcpaccess.ServerReference, 0, len(sessions))
-	for _, session := range sessions {
-		refs = append(refs, session.Spec.ServerRef)
-	}
-	return s.accessServerCacheForRefs(ctx, namespace, refs)
-}
-
-func (s *AccessService) accessServerCacheForRefs(ctx context.Context, namespace string, refs []mcpaccess.ServerReference) (accessServerCache, error) {
-	namespaces := map[string]struct{}{}
-	for _, ref := range refs {
-		if strings.TrimSpace(string(ref.Name)) == "" {
-			continue
-		}
-		namespaces[runtimeaccess.AccessServerRefNamespace(namespace, ref)] = struct{}{}
-	}
-
-	cache := accessServerCache{}
-	for ns := range namespaces {
-		servers, err := s.accessMgr.ListMCPServers(ctx, ns)
-		if err != nil {
-			return nil, err
-		}
-		for _, server := range servers.Items {
-			cache[runtimeaccess.AccessServerCacheKey(server.Namespace, server.Name)] = server
-		}
-	}
-	return cache, nil
 }
 
 func (s *AccessService) grantDisabledForApply(ctx context.Context, req accessGrantRequest) (bool, error) {

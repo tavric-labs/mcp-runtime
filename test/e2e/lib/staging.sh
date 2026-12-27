@@ -1577,6 +1577,11 @@ staging_adapter_diagnostics() {
   staging_api_curl --fail "${PLATFORM_URL}/api/v1/runtime/sessions?namespace=${ns}" >"${out}/sessions.json" 2>&1 || true
   kubectl -n "${ns}" get ingressroutes.traefik.io,middlewares.traefik.io,serverstransports.traefik.io,tlsoptions.traefik.io -o yaml \
     >"${out}/traefik-crs.yaml" 2>&1 || true
+  # With the central gateway on, the servers' routes are in the platform namespace.
+  kubectl -n mcp-platform get ingressroutes.traefik.io,middlewares.traefik.io,serverstransports.traefik.io,tlsoptions.traefik.io -o yaml \
+    >"${out}/traefik-central-crs.yaml" 2>&1 || true
+  kubectl -n mcp-platform get networkpolicies -l mcpruntime.org/component=central-gateway-egress -o yaml \
+    >"${out}/central-egress-networkpolicies.yaml" 2>&1 || true
   kubectl -n "${tls_ns}" get tlsoptions.traefik.io,tlsstores.traefik.io -o yaml >"${out}/traefik-default-tls.yaml" 2>&1 || true
   kubectl -n "${ns}" describe certificates,certificaterequests >"${out}/certificates-describe.txt" 2>&1 || true
   kubectl get certificaterequests -A -o wide >"${out}/certificaterequests.txt" 2>&1 || true
@@ -1706,18 +1711,76 @@ spec:
 EOF
 }
 
-staging_adapter_wait_route() {
-  local ns="$1" name="$2" tls_ns="$3"
+# The operator's install-wide MCP_CENTRAL_GATEWAY setting. Off (or unset) keeps
+# every server on its own Ingress/IngressRoute.
+staging_central_gateway_enabled() {
+  [[ "$(kubectl -n mcp-runtime get deploy mcp-runtime-operator-controller-manager \
+    -o jsonpath='{.spec.template.spec.containers[?(@.name=="manager")].env[?(@.name=="MCP_CENTRAL_GATEWAY")].value}' 2>/dev/null || true)" == "true" ]]
+}
+
+# Print the name of the central route of server NS/NAME: the labelled
+# IngressRoute in the platform namespace that replaces the per-server route
+# objects when the central gateway is on. Returns 1 when the server has none
+# (callers then use the per-server route) and 2 when the only labelled route
+# carries another server UID: it was left by a deleted server of the same name
+# and the central gateway does not serve it, so it must never count as healthy.
+staging_central_route() {
+  local ns="$1" name="$2" rows uid route_name route_uid stale=''
+  rows="$(kubectl -n mcp-platform get ingressroutes.traefik.io \
+    -l "mcpruntime.org/central-route=true,mcpruntime.org/server-name=${name},mcpruntime.org/server-namespace=${ns}" \
+    -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.metadata.labels.mcpruntime\.org/server-uid}{"\n"}{end}' 2>/dev/null || true)"
+  [[ -n "${rows}" ]] || return 1
+  uid="$(kubectl -n "${ns}" get mcpserver "${name}" -o jsonpath='{.metadata.uid}' 2>/dev/null || true)"
+  while IFS='|' read -r route_name route_uid; do
+    [[ -n "${route_name}" ]] || continue
+    if [[ -n "${uid}" && "${route_uid}" == "${uid}" ]]; then
+      printf '%s\n' "${route_name}"
+      return 0
+    fi
+    stale="${route_name} (server UID ${route_uid:-unset})"
+  done <<<"${rows}"
+  staging_err "central route mcp-platform/${stale} does not belong to MCPServer ${ns}/${name} (UID ${uid:-unreadable})"
+  return 2
+}
+
+# Print the JSON of the IngressRoute that serves NS/NAME: its central route
+# when one exists, otherwise the per-server IngressRoute.
+staging_server_route_json() {
+  local ns="$1" name="$2" central status=0
+  central="$(staging_central_route "${ns}" "${name}")" || status=$?
+  case "${status}" in
+    0) kubectl -n mcp-platform get ingressroute.traefik.io "${central}" -o json ;;
+    1) kubectl -n "${ns}" get ingressroute.traefik.io "${name}" -o json ;;
+    *) return 1 ;;
+  esac
+}
+
+# With the central gateway on there is no per-server IngressRoute,
+# ServersTransport or Traefik client certificate to wait for: the operator
+# removes them once the central route exists. Wait for that route (same server
+# UID), the shared Traefik -> central gateway objects and the operator's
+# CentralRouteReady condition instead.
+staging_adapter_wait_central_route() {
+  local ns="$1" name="$2"
   local deadline=$((SECONDS + 180))
-  until kubectl -n "${ns}" get deploy "${name}" >/dev/null 2>&1; do
+  until staging_central_route "${ns}" "${name}" >/dev/null 2>&1 &&
+    kubectl -n mcp-platform get middlewares.traefik.io/mcp-central-spiffe-identity >/dev/null 2>&1 &&
+    kubectl -n mcp-platform get serverstransports.traefik.io/mcp-central-gateway >/dev/null 2>&1 &&
+    [[ "$(kubectl -n "${ns}" get mcpserver "${name}" -o jsonpath='{.status.conditions[?(@.type=="CentralRouteReady")].status}' 2>/dev/null || true)" == "True" ]]; do
     ((SECONDS < deadline)) || {
-      staging_err "operator never created deploy/${name}; see adapter-enrollment/operator.log"
+      staging_err "operator never routed ${ns}/${name} through the central gateway (central route, middleware/mcp-central-spiffe-identity, serverstransport/mcp-central-gateway, CentralRouteReady)"
+      staging_central_route "${ns}" "${name}" >/dev/null || true
+      kubectl -n "${ns}" get mcpserver "${name}" -o jsonpath='{.status.conditions}' >&2 || true
       return 1
     }
     sleep 3
   done
-  kubectl -n "${ns}" rollout status "deploy/${name}" --timeout=300s
-  kubectl -n "${ns}" wait --for=condition=Ready "certificate/${name}-gateway-mtls" --timeout=180s
+}
+
+# The per-server route objects of an install with the central gateway off.
+staging_adapter_wait_direct_route() {
+  local ns="$1" name="$2"
+  local deadline
   kubectl -n "${ns}" wait --for=condition=Ready "certificate/${name}-traefik-client-mtls" --timeout=180s
   # Operator copies ca.crt into *-mtls-ca only after the gateway TLS Secret exists;
   # IngressRoute/ServersTransport are deferred until that CA Secret is present.
@@ -1746,6 +1809,25 @@ staging_adapter_wait_route() {
     }
     sleep 3
   done
+}
+
+staging_adapter_wait_route() {
+  local ns="$1" name="$2" tls_ns="$3"
+  local deadline=$((SECONDS + 180))
+  until kubectl -n "${ns}" get deploy "${name}" >/dev/null 2>&1; do
+    ((SECONDS < deadline)) || {
+      staging_err "operator never created deploy/${name}; see adapter-enrollment/operator.log"
+      return 1
+    }
+    sleep 3
+  done
+  kubectl -n "${ns}" rollout status "deploy/${name}" --timeout=300s
+  kubectl -n "${ns}" wait --for=condition=Ready "certificate/${name}-gateway-mtls" --timeout=180s
+  if staging_central_gateway_enabled; then
+    staging_adapter_wait_central_route "${ns}" "${name}" || return 1
+  else
+    staging_adapter_wait_direct_route "${ns}" "${name}" || return 1
+  fi
   deadline=$((SECONDS + 180))
   until [[ "$(kubectl -n "${tls_ns}" get tlsoption.traefik.io default -o jsonpath='{.spec.clientAuth.clientAuthType}' 2>/dev/null || true)" == "VerifyClientCertIfGiven" ]]; do
     ((SECONDS < deadline)) || {

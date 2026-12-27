@@ -639,9 +639,10 @@ func (r *MCPServerReconciler) buildGatewayContainer(mcpServer *mcpv1alpha1.MCPSe
 			corev1.EnvVar{Name: "TLS_KEY_FILE", Value: gatewayTLSMountDir + "/tls.key"},
 			corev1.EnvVar{Name: "TLS_CLIENT_CA_FILE", Value: gatewayTLSMountDir + "/ca.crt"},
 		)
-		// Pin the ingress identity so only the Traefik client certificate (not
-		// any other identity-CA-signed cert) is accepted over the re-encrypted hop.
-		proxyID, err := r.traefikProxySPIFFEID(mcpServer)
+		// Pin the one proxy in front of the sidecar (Traefik, or the central
+		// gateway) so no other identity-CA-signed certificate is accepted over
+		// the re-encrypted hop.
+		proxyID, err := r.trustedProxySPIFFEID(mcpServer)
 		if err != nil {
 			return corev1.Container{}, err
 		}

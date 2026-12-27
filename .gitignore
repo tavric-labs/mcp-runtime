@@ -42,6 +42,7 @@ tags
 /services/ingest/mcp-ingest
 /services/processor/mcp-processor
 /services/mcp-gateway/mcp-gateway
+/services/mcp-central-gateway/mcp-central-gateway
 /services/platform-api/mcp-platform-api
 /services/runtime-api/mcp-runtime-api
 /services/analytics-api/mcp-analytics-api

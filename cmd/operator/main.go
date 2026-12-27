@@ -91,6 +91,7 @@ func main() {
 		IngressControllerNamespace:       strings.TrimSpace(os.Getenv("MCP_INGRESS_CONTROLLER_NAMESPACE")),
 		IngressControllerServiceAccount:  strings.TrimSpace(os.Getenv("MCP_INGRESS_CONTROLLER_SERVICE_ACCOUNT")),
 		IngressControllerPodLabels:       ingressControllerPodLabels,
+		CentralGatewayEnabled:            centralGatewayEnabledFromEnv(os.Getenv),
 		Recorder:                         mgr.GetEventRecorder("mcp-runtime-operator"),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "MCPServer")
@@ -225,6 +226,13 @@ func clusterNameFromEnv(getenv func(string) string) string {
 
 func ingressReadinessModeFromEnv(getenv func(string) string) (string, bool) {
 	return operator.NormalizeIngressReadinessMode(getenv("MCP_INGRESS_READINESS_MODE"))
+}
+
+// centralGatewayEnabledFromEnv reads MCP_CENTRAL_GATEWAY. Unset or anything
+// but a true value keeps direct Traefik-to-sidecar routing, so an operator
+// updated on an install without the central gateway changes nothing.
+func centralGatewayEnabledFromEnv(getenv func(string) string) bool {
+	return boolFromEnv(getenv("MCP_CENTRAL_GATEWAY"))
 }
 
 func webhooksEnabledFromEnv(getenv func(string) string) bool {

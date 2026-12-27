@@ -37,13 +37,13 @@ func TestCrossTeamGrantEndpointMembershipExpiryAndDirectoryStatus(t *testing.T) 
 				switch r.URL.Path {
 				case "/internal/identity/teams":
 					if tc.outage == "teams" {
-						http.Error(w, "unavailable", 503)
+						http.Error(w, "unavailable", http.StatusServiceUnavailable)
 						return
 					}
 					_, _ = w.Write([]byte(`{"teams":[{"id":"team-b","slug":"b"}]}`))
 				case "/internal/identity/teams/b/members":
 					if tc.outage == "members" {
-						http.Error(w, "unavailable", 503)
+						http.Error(w, "unavailable", http.StatusServiceUnavailable)
 						return
 					}
 					user := "user-b"
@@ -53,7 +53,7 @@ func TestCrossTeamGrantEndpointMembershipExpiryAndDirectoryStatus(t *testing.T) 
 					_ = json.NewEncoder(w).Encode(map[string]any{"members": []map[string]string{{"user_id": user, "team_id": "team-b"}}})
 				case "/internal/identity/agents/agt_01arz3ndektsv4rrffq69g5fav":
 					if tc.outage == "agents" {
-						http.Error(w, "unavailable", 503)
+						http.Error(w, "unavailable", http.StatusServiceUnavailable)
 						return
 					}
 					team := "team-b"

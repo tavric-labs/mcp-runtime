@@ -42,7 +42,7 @@ For every `MCPServer`, the operator reconciles:
 
 - **Deployment**: image, replicas, resource requests/limits, env, image-pull secrets.
 - **Service**: ClusterIP exposing `spec.servicePort` → `spec.port`.
-- **Ingress**: routes `spec.publicPathPrefix` as `/<prefix>/mcp`, or explicit `spec.ingressHost` + `spec.ingressPath`, to the Service with per-class annotations (Traefik / NGINX / Istio).
+- **Ingress**: routes `spec.publicPathPrefix` as `/<prefix>/mcp`, or explicit `spec.ingressHost` + `spec.ingressPath`, to the Service with per-class annotations (Traefik / NGINX / Istio). A server routed through the [central MCP gateway](platform-services.md#central-mcp-gateway) has no Ingress in its own namespace: the operator writes one Traefik `IngressRoute` for it in `mcp-platform` that targets the central gateway, with the same host, path and TLS. `spec.ingressAnnotations` are not applied to that route.
 - **Policy ConfigMap**: rendered from matching `MCPAccessGrant` resources and tool metadata, consumed by the gateway sidecar when `gateway.enabled`. Sessions arrive through the platform sync API and are never embedded.
 
 `MCPServer.status` exposes:
@@ -51,6 +51,7 @@ For every `MCPServer`, the operator reconciles:
 - `message`: human-readable progress.
 - `conditions`: standard Kubernetes condition slice.
 - Per-resource readiness booleans: `deploymentReady`, `serviceReady`, `ingressReady`, `gatewayReady`, `policyReady`, and `canaryReady` when a canary rollout is configured.
+- The `CentralRouteReady` condition says whether the server's public route goes through the central gateway; its reasons are listed under [Central route state](platform-services.md#central-route-state).
 - `ingressReady` defaults to strict mode: the Ingress must publish `status.loadBalancer.ingress[]`. For dev or NodePort-style ingress controllers that route traffic without publishing load-balancer status, set operator env `MCP_INGRESS_READINESS_MODE=permissive`. Permissive mode treats an Ingress with rules as ready.
 
 ### Useful defaults
@@ -91,7 +92,9 @@ flowchart TB
     Op --> K8s[Deployments / Services / Ingress]
 
     K8s -->|gateway disabled| Direct["/{server-name}/mcp → MCP server"]
-    K8s -->|gateway enabled| Gateway[mcp-gateway sidecar]
+    K8s -->|gateway enabled, Traefik ingress| Central[mcp-central-gateway]
+    Central --> Gateway[mcp-gateway sidecar]
+    K8s -->|gateway enabled, other ingress class| Gateway
     Gateway --> MCP[MCP server]
     Gateway --> Stack[Services Stack<br/>ingest / processor / API / UI / observability]
 ```
@@ -122,6 +125,7 @@ flowchart LR
 |---|---|
 | **Direct** | `spec.gateway.enabled: false`. Service points at the MCP server directly. Server is exposed at `/{server-name}/mcp`. |
 | **Gateway** | `spec.gateway.enabled: true`. Traffic flows through the proxy sidecar, which handles identity, policy, audit, and telemetry. |
+| **Central gateway** | Applies to every gateway-mode server whose ingress class is Traefik; there is no per-server setting. Traefik sends the request to the shared `mcp-central-gateway` Deployment, which selects the server, applies the tenant in-flight and rate limit and a per-server circuit breaker, and forwards once to the sidecar. Servers on another ingress class and direct-mode servers are not routed through it. See [Central MCP gateway](platform-services.md#central-mcp-gateway). |
 | **Trust evaluation** | At tool-call time, effective trust is `min(grant.maxTrust, session.consentedTrust)` and must meet the required trust, which is the higher of the tool's `requiredTrust` and the matching tool rule's `requiredTrust`. |
 | **Side-effect evaluation** | Each listed tool must declare `sideEffect: read`, `write`, or `destructive`. A grant authorizes only tools whose side effect is in `allowedSideEffects`. Omitted or empty `allowedSideEffects` allows no side-effect classes. A tool the server never declared is denied, because it has no side effect to authorize. |
 | **Observe mode** | `policy.mode: observe` allows the call before identity, session, grant, side-effect, and trust checks run. Requests are still proxied and audited, but nothing is enforced. |

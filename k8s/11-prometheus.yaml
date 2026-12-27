@@ -68,6 +68,9 @@ data:
       - job_name: mcp-processor
         static_configs:
           - targets: ["mcp-processor:9102"]
+      - job_name: mcp-central-gateway
+        static_configs:
+          - targets: ["mcp-central-gateway.mcp-platform.svc.cluster.local:9104"]
       - job_name: clickhouse
         static_configs:
           - targets: ["clickhouse:9363"]
@@ -179,6 +182,8 @@ data:
           - record: mcp:scrape_required_target:info
             expr: label_replace(vector(1), "job", "mcp-processor", "", "")
           - record: mcp:scrape_required_target:info
+            expr: label_replace(vector(1), "job", "mcp-central-gateway", "", "")
+          - record: mcp:scrape_required_target:info
             expr: label_replace(vector(1), "job", "clickhouse", "", "")
           - record: mcp:scrape_required_target:info
             expr: label_replace(vector(1), "job", "prometheus", "", "")
@@ -208,7 +213,7 @@ data:
             annotations:
               summary: "Required scrape target {{ $labels.job }} is not discovered"
           - alert: MCPRequiredScrapeTargetDown
-            expr: up{job=~"mcp-resource-history|mcp-platform-api|mcp-runtime-api|mcp-analytics-api|mcp-ingest|mcp-processor|clickhouse|prometheus|otel-collector|loki|tempo|promtail"} == 0
+            expr: up{job=~"mcp-resource-history|mcp-platform-api|mcp-runtime-api|mcp-analytics-api|mcp-ingest|mcp-processor|mcp-central-gateway|clickhouse|prometheus|otel-collector|loki|tempo|promtail"} == 0
             for: 5m
             labels:
               severity: warning

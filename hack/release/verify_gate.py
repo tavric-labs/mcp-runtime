@@ -13,7 +13,8 @@ STAGING_WORKFLOW = 'release-staging.yaml'
 STAGING_PREREQUISITE_JOBS = (
     'Static + Generated Checks', 'Root, CLI + Integration Tests',
 ) + tuple(f'Platform Service Tests ({service})' for service in (
-    'platform-api', 'runtime-api', 'analytics-api', 'ingest', 'processor', 'mcp-gateway', 'ui',
+    'platform-api', 'runtime-api', 'analytics-api', 'ingest', 'processor', 'mcp-gateway',
+    'mcp-central-gateway', 'ui',
 )) + tuple(f'Kind ({mode}, {replicas}) / Full QA E2E' for mode in ('org', 'public') for replicas in ('single', 'multi'))
 
 # The gate is two top-level runs on one commit, so a failed regression job can
@@ -29,7 +30,7 @@ REQUIRED_EVIDENCE = {
         'Scoped observability / Cilium Scoped Observability',
     ) + STAGING_PREREQUISITE_JOBS + tuple(f'Supply chain / Trivy {image} Image' for image in (
         'operator', 'platform-api', 'analytics-api', 'runtime-api', 'ui', 'ingest',
-        'processor', 'mcp-gateway', 'doctor-smoke',
+        'processor', 'mcp-gateway', 'mcp-central-gateway', 'doctor-smoke',
     )) + tuple(f'Release CLI cross-platform builds / Build {target}' for target in (
         'linux-amd64', 'linux-arm64', 'darwin-amd64', 'darwin-arm64', 'windows-amd64',
     )),

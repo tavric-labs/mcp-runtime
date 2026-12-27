@@ -8,6 +8,7 @@ deployment|mcp-platform|mcp-platform-api
 deployment|mcp-platform|mcp-runtime-api
 deployment|mcp-platform|mcp-ui
 deployment|mcp-platform|mcp-platform-gateway
+deployment|mcp-platform|mcp-central-gateway
 statefulset|mcp-platform|mcp-postgres
 deployment|mcp-observability|mcp-analytics-api
 deployment|mcp-observability|mcp-ingest

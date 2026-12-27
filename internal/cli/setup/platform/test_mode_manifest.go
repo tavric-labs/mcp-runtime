@@ -58,6 +58,9 @@ func renderTestModeManifest(content string) (string, error) {
 			}
 		}
 		metadata, _ := object["metadata"].(map[string]any)
+		if metadata["name"] == centralGatewayName && object["kind"] == "Deployment" {
+			mutateTestCentralGatewayReplicaCount(spec)
+		}
 		if metadata["name"] == kafkaStatefulSetName && object["kind"] == "StatefulSet" {
 			mutateTestKafkaContainers(spec)
 		}
@@ -76,6 +79,20 @@ func testModeContainers(spec map[string]any) []any {
 	podSpec, _ := template["spec"].(map[string]any)
 	containers, _ := podSpec["containers"].([]any)
 	return containers
+}
+
+// The central gateway divides tenant limits by REPLICA_COUNT; keep it equal to
+// the single replica test mode runs.
+func mutateTestCentralGatewayReplicaCount(spec map[string]any) {
+	for _, item := range testModeContainers(spec) {
+		container, _ := item.(map[string]any)
+		env, _ := container["env"].([]any)
+		for _, item := range env {
+			if entry, _ := item.(map[string]any); entry["name"] == "REPLICA_COUNT" {
+				entry["value"] = "1"
+			}
+		}
+	}
 }
 
 func mutateTestKafkaContainers(spec map[string]any) {

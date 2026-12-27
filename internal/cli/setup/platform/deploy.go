@@ -827,6 +827,13 @@ func operatorEnvOverrides(gatewayProxyImage, existingGatewayOTLPEndpoint string)
 	if enabled := strings.TrimSpace(os.Getenv("MCP_ADAPTER_CERTIFICATES")); enabled != "" {
 		envVars = append(envVars, operatorEnvVar{Name: "MCP_ADAPTER_CERTIFICATES", Value: enabled})
 	}
+	// Route every Traefik-routed server through the central gateway. Written
+	// only when this setup run deploys the gateway with the platform stack;
+	// unset keeps the operator on direct routing, and setting it to false on
+	// the operator Deployment is the rollback.
+	if operatorSetupCentralGateway() {
+		envVars = append(envVars, operatorEnvVar{Name: "MCP_CENTRAL_GATEWAY", Value: "true"})
+	}
 	if tlsNamespace := strings.TrimSpace(os.Getenv("MCP_DEFAULT_INGRESS_TLS_SECRET_NAMESPACE")); tlsNamespace != "" {
 		envVars = append(envVars, operatorEnvVar{Name: "MCP_DEFAULT_INGRESS_TLS_SECRET_NAMESPACE", Value: tlsNamespace})
 	}

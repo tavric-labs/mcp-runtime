@@ -840,14 +840,6 @@ func serverInfoFromMCPServer(mcpServer mcpv1alpha1.MCPServer, deploymentStatus s
 	return serverInfoWithAccessJSON(controlplane.ServerInfoFromMCPServer(mcpServer, deploymentStatus), r)
 }
 
-func serverInfosWithAccessJSON(items []controlplane.ServerInfo, r *http.Request) []serverInfo {
-	out := make([]serverInfo, 0, len(items))
-	for _, item := range items {
-		out = append(out, serverInfoWithAccessJSON(item, r))
-	}
-	return out
-}
-
 func connectServerEntry(endpoint string, info controlplane.ServerInfo) map[string]any {
 	entry := map[string]any{
 		"type": "http",

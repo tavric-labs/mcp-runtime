@@ -1,6 +1,6 @@
 Shows recent logs for one platform component. It changes nothing.
 
-Components: analytics-api, clickhouse, gateway, grafana, ingest, kafka, loki, otel-collector, platform-api, processor, prometheus, promtail, runtime-api, tempo, ui.
+Components: analytics-api, clickhouse, gateway, grafana, ingest, kafka, loki, mcp-central-gateway, otel-collector, platform-api, processor, prometheus, promtail, runtime-api, tempo, ui.
 
 Usage:
   mcp-runtime ops logs <component> [flags]

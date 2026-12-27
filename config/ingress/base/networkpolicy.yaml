@@ -90,6 +90,9 @@ spec:
           port: 8088
         - protocol: TCP
           port: 8091
+        # Central MCP gateway: every MCPServer route points at it.
+        - protocol: TCP
+          port: 8092
     # Export traces only to the managed collector.
     - to:
         - namespaceSelector:

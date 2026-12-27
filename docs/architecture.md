@@ -24,6 +24,7 @@ flowchart TB
         UI[UI and session BFF]
         PlatAPI[platform-api]
         RunAPI[runtime-api]
+        Central[mcp-central-gateway]
         DB[(Postgres identity, agent directory and sessions)]
     end
     subgraph operatorns [mcp-runtime]
@@ -67,7 +68,7 @@ flowchart TB
     MCP --> Adapter
     Adapter -->|session and certificate enrollment| RunAPI
     Adapter -->|MCP over HTTPS| Ing
-    Ing --> GW --> Srv
+    Ing --> Central --> GW --> Srv
     RunAPI -->|in-cluster image push| Reg
     Reg -. pull image .-> Srv
     GW --> Ingest --> Kafka --> Processor --> CH
@@ -94,10 +95,29 @@ per-service route and RBAC split.
 1. An MCP client (or agent adapter) calls `https://mcp.<domain>/<server>/mcp`.
    `<server>` is the server name unless `spec.publicPathPrefix` sets another
    prefix.
-2. Ingress routes to the server pod; the **mcp-gateway** sidecar evaluates
-   rendered `MCPAccessGrant` policy and its locally synchronized platform sessions before forwarding to the app.
-3. Allowed and denied tool calls can emit analytics events through ingest → Kafka → processor
+2. **Traefik** terminates TLS and matches the host and path. It makes no
+   policy decision. Every server's route points at the central gateway.
+3. The **central gateway** (`mcp-central-gateway`, a shared Deployment in
+   `mcp-platform`) looks the host and path up in its route table and finds the
+   server by namespace and UID. It applies the tenant's in-flight cap and rate
+   limit, which are shared by all of that tenant's servers, and a circuit
+   breaker per server. It forwards each request once and never retries. It
+   does not authenticate the caller and holds no grants, sessions or
+   credentials.
+4. The server's **mcp-gateway** sidecar verifies the caller's identity,
+   evaluates rendered `MCPAccessGrant` policy and its locally synchronized
+   platform sessions (including revocation), injects brokered credentials and
+   writes the audit record, then forwards to the app in the same Pod.
+5. Allowed and denied tool calls can emit analytics events through ingest → Kafka → processor
    → ClickHouse; Grafana surfaces usage and traces.
+
+A tenant is the server's team (`spec.teamID`), or its namespace when no team is
+set. Two kinds of server skip step 3 and keep a direct Traefik route: a server
+on an ingress class other than Traefik, and a server without the gateway
+sidecar (`spec.gateway.enabled: false`). An install without the platform
+stack has no central gateway, so all of its servers use the direct route. See
+[Central MCP gateway](platform-services.md#central-mcp-gateway) for limits,
+responses and rollback.
 
 Local scaffolding commands (`server init`, `access grant init`, `access session init`)
 write manifests on the workstation. `server init --from-server` also calls

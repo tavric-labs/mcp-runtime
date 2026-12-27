@@ -100,9 +100,26 @@ func CheckWorkloadIdentity(kubectl core.KubectlRunner, namespace, server string)
 		bundleNamespace = namespace
 		bundleName = server + "-mtls-ca"
 	}
-	route, err := readIdentityObject(kubectl, "ingressroute.traefik.io", namespace, server)
-	if err != nil || route.GetName() != server {
-		return DoctorCheck{Name: name, OK: false, Detail: configDetail + fmt.Sprintf("; selected server route %s/%s is not an active Traefik IngressRoute", namespace, server), Remedy: "check MCPServer reconciliation and its ingress route"}
+	// With the central gateway on, the server's route is a labelled
+	// IngressRoute in the platform namespace; without a platform-wide
+	// TLSOption it trusts the workload CA through Traefik's client Secret.
+	route, err := findDoctorCentralRoute(kubectl, namespace, server)
+	if err != nil {
+		return DoctorCheck{Name: name, OK: false, Detail: configDetail + "; " + err.Error(), Remedy: "wait for the operator to replace the central route, or inspect its logs"}
+	}
+	if route != nil {
+		if problem := centralRouteBackendProblem(route, true); problem != "" {
+			return DoctorCheck{Name: name, OK: false, Detail: configDetail + fmt.Sprintf("; central route %s/%s %s", route.GetNamespace(), route.GetName(), problem), Remedy: "check the operator's central route reconciliation and that MCP_ADAPTER_CERTIFICATES is applied to it"}
+		}
+		if strings.TrimSpace(operator["MCP_DEFAULT_INGRESS_TLS_SECRET_NAMESPACE"]) == "" {
+			bundleNamespace, bundleName = route.GetNamespace(), centralTraefikClientSecret
+		}
+		configDetail += fmt.Sprintf("; central route %s/%s", route.GetNamespace(), route.GetName())
+	} else {
+		route, err = readIdentityObject(kubectl, "ingressroute.traefik.io", namespace, server)
+		if err != nil || route.GetName() != server {
+			return DoctorCheck{Name: name, OK: false, Detail: configDetail + fmt.Sprintf("; selected server route %s/%s is not an active Traefik IngressRoute", namespace, server), Remedy: "check MCPServer reconciliation and its ingress route"}
+		}
 	}
 	optionNamespace, optionName, err := k8sclient.SelectedTLSOption(route, operator["MCP_DEFAULT_INGRESS_TLS_SECRET_NAMESPACE"])
 	if err != nil {

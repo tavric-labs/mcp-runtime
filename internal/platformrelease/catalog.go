@@ -85,6 +85,7 @@ var catalog = withInventoryPlacement([]Component{
 	{Name: "operator", Container: "manager", Repository: "mcp-runtime-operator", Built: true},
 	{Name: "gateway-proxy", Container: "manager", EnvVar: "MCP_GATEWAY_PROXY_IMAGE", Repository: "mcp-gateway", Built: true,
 		Note: "operator re-renders MCPServer gateway sidecars; tenant MCP server pods will restart"},
+	{Name: "mcp-central-gateway", Container: "central-gateway", Repository: "mcp-central-gateway", Built: true},
 	{Name: "platform-api", Container: "platform-api", Repository: "mcp-platform-api", Built: true},
 	{Name: "runtime-api", Container: "runtime-api", Repository: "mcp-runtime-api", Built: true},
 	{Name: "analytics-api", Container: "analytics-api", Repository: "mcp-analytics-api", Built: true},

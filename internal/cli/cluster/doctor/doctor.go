@@ -347,6 +347,7 @@ func doctorCheckSpecs(kubectl core.KubectlRunner, distro Distribution) []doctorC
 		{Name: "platform Kafka readiness", Detail: "checking the bundled Kafka StatefulSet is ready so analytics ingestion can function", Run: func() DoctorCheck { return checkPlatformKafkaReadiness(kubectl) }},
 		{Name: "platform ingest readiness", Detail: "checking the analytics ingest deployment is ready", Run: func() DoctorCheck { return checkPlatformIngestReadiness(kubectl) }},
 		{Name: "platform API readiness", Detail: "checking the platform-api deployment and /health + /ready endpoints", Run: func() DoctorCheck { return checkPlatformPlatformAPIReadiness(kubectl) }},
+		{Name: "central MCP gateway readiness", Detail: "checking the central gateway deployment that carries MCP server traffic and its REPLICA_COUNT setting", Run: func() DoctorCheck { return checkPlatformCentralGatewayReadiness(kubectl) }},
 		{Name: "platform workload rollout health", Detail: "detecting unavailable deployments, stuck rollouts, crash loops, and repeated container restarts", Run: func() DoctorCheck { return checkPlatformWorkloadHealth(kubectl) }},
 		{Name: "platform stale pods", Detail: "detecting Failed, Evicted, and orphaned Completed pods that obscure platform state after eviction churn", Run: func() DoctorCheck { return checkPlatformStalePods(kubectl) }},
 		{Name: "platform Postgres credential drift", Detail: "comparing the database password Secret with the live Postgres process before API pods fail authentication", Run: func() DoctorCheck { return checkPlatformPostgresCredentialDrift(kubectl) }},
@@ -375,6 +376,7 @@ func doctorCheckSpecs(kubectl core.KubectlRunner, distro Distribution) []doctorC
 		{Name: "node architecture compatibility", Detail: "discovering node architectures and detecting mixed-architecture clusters", Run: func() DoctorCheck { return checkNodeArchitectureCompatibility(kubectl) }},
 		{Name: "runtime class compatibility", Detail: "checking MCPServer RuntimeClass references against installed RuntimeClass objects", Run: func() DoctorCheck { return checkRuntimeClassCompatibility(kubectl) }},
 		{Name: traefikEgressCheckName, Detail: "checking MCPServer TraefikEgressReady conditions reported by the operator", Run: func() DoctorCheck { return checkMCPServerTraefikEgress(kubectl) }},
+		{Name: centralRoutesCheckName, Detail: "checking central gateway routes, their server UIDs and the gateway's egress to each routed MCPServer", Run: func() DoctorCheck { return checkMCPServerCentralRoutes(kubectl) }},
 		{Name: "storage readiness", Detail: "checking StorageClasses and Pending PVCs before persistent components fail", Run: func() DoctorCheck { return checkStorageReadiness(kubectl) }},
 		{Name: "pending pods", Detail: "listing Pending pods across all namespaces", Run: func() DoctorCheck { return checkPendingPodsByNamespace(kubectl) }},
 		{

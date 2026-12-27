@@ -137,6 +137,10 @@ func (s deployOperatorStepCmd) Run(logger *zap.Logger, deps SetupDeps, ctx *Setu
 	testMode := ctx != nil && ctx.Plan.TestMode
 	operatorSetupTestMode = func() bool { return testMode }
 	defer func() { operatorSetupTestMode = prevTestMode }()
+	prevCentralGateway := operatorSetupCentralGateway
+	deploysPlatform := ctx != nil && ctx.Plan.DeployAnalytics
+	operatorSetupCentralGateway = func() bool { return deploysPlatform }
+	defer func() { operatorSetupCentralGateway = prevCentralGateway }()
 	return deployOperatorStep(
 		logger,
 		ctx.OperatorImage,

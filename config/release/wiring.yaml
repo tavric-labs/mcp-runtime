@@ -10,6 +10,9 @@
 # Narrowed login tokens require setup-owned split ingress/exchange wiring.
 requiresAudienceExchange: true
 requiresAnalyticsTLS: true
+# MCP server routes go through the central gateway, which only setup deploys
+# (Deployment, route table and, with adapter certificates, its certificates).
+requiresCentralGateway: true
 
 # ServiceAccount/RBAC and supported platform NetworkPolicy objects, as "<Kind>/<namespace>/<name>" (namespaced) or
 # "<Kind>/<name>" (cluster-scoped). Validated: no wildcard or escalating rules.
@@ -19,6 +22,9 @@ platformObjects:
   - NetworkPolicy/mcp-platform/mcp-runtime-api-grafana-egress
   - NetworkPolicy/mcp-observability/kafka-client-ingress
   - NetworkPolicy/mcp-platform/mcp-runtime-api-resource-history-egress
+  - ServiceAccount/mcp-platform/mcp-central-gateway
+  - NetworkPolicy/mcp-platform/mcp-central-gateway-ingress
+  - NetworkPolicy/mcp-platform/mcp-central-gateway-egress
   - ServiceAccount/mcp-observability/prometheus
   - ClusterRole/mcp-prometheus-discovery
   - ClusterRoleBinding/mcp-prometheus-discovery
@@ -64,6 +70,14 @@ configOnly:
   - grafana
 
 components:
+  # No Kubernetes API access. The route table ConfigMap is not listed under
+  # configMaps: the operator owns its content.
+  mcp-central-gateway:
+    serviceAccountName: mcp-central-gateway
+    automountServiceAccountToken: false
+    dnsOptions:
+      - name: ndots
+        value: "3"
   ingest:
     serviceAccountName: mcp-ingest
     automountServiceAccountToken: true

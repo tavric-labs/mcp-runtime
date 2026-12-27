@@ -160,7 +160,7 @@ jobs:
 
           log_dir="${PLATFORM_SERVICE_TEST_LOG_DIR}"
           mkdir -p "${log_dir}"
-          services=(platform-api analytics-api runtime-api ingest processor mcp-gateway ui)
+          services=(platform-api analytics-api runtime-api ingest processor mcp-gateway mcp-central-gateway ui)
           pids=()
           log_files=()
           for service in "${services[@]}"; do

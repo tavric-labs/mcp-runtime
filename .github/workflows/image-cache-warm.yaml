@@ -64,6 +64,7 @@ jobs:
           WARM_COMPONENTS: |
             operator|docker.io/library/mcp-runtime-operator:latest|-
             gateway-proxy|docker.io/library/mcp-gateway:latest|services/mcp-gateway/Dockerfile
+            mcp-central-gateway|docker.io/library/mcp-central-gateway:latest|services/mcp-central-gateway/Dockerfile
             platform-api|docker.io/library/mcp-platform-api:latest|services/platform-api/Dockerfile
             runtime-api|docker.io/library/mcp-runtime-api:latest|services/runtime-api/Dockerfile
             analytics-api|docker.io/library/mcp-analytics-api:latest|services/analytics-api/Dockerfile
