@@ -7,6 +7,14 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ## [Unreleased]
 
+### Fixed
+
+- A server refused its public route because an older server already serves it
+  no longer keeps answering on that route when it uses adapter certificates.
+  The operator now removes the refused server's Traefik route, not only its
+  plain Ingress
+  ([#1027](https://github.com/tavric-labs/mcp-runtime/issues/1027)).
+
 ## [0.25.0] - 2026-12-27
 
 This release is breaking: API request and response bodies are now snake_case,
