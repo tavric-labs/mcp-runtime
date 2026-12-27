@@ -2,6 +2,7 @@ package operator
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -14,6 +15,7 @@ import (
 	mcpv1alpha1 "mcp-runtime/api/v1alpha1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 // Pods are not watched, so readiness must come from the uncached APIReader
@@ -255,5 +257,22 @@ func TestServingDeploymentStrategy(t *testing.T) {
 				t.Fatalf("rollingUpdate = %+v; want maxSurge %s maxUnavailable %s", got.RollingUpdate, tc.wantSurge, tc.wantMaxUnavl)
 			}
 		})
+	}
+}
+
+func TestServingDeploymentStrategyReturnsServiceLookupError(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = corev1.AddToScheme(scheme)
+	apiErr := errors.New("api unavailable")
+	c := fake.NewClientBuilder().WithScheme(scheme).WithInterceptorFuncs(interceptor.Funcs{
+		Get: func(ctx context.Context, cl client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			return apiErr
+		},
+	}).Build()
+	r := &MCPServerReconciler{Client: c, Scheme: scheme}
+	server := &mcpv1alpha1.MCPServer{ObjectMeta: metav1.ObjectMeta{Name: "demo", Namespace: "team"}, Spec: mcpv1alpha1.MCPServerSpec{Port: 8081, Gateway: &mcpv1alpha1.GatewayConfig{Enabled: mcpv1alpha1.BoolPtr(false)}}}
+
+	if _, err := r.servingDeploymentStrategy(context.Background(), server); !errors.Is(err, apiErr) {
+		t.Fatalf("servingDeploymentStrategy error = %v; want it to wrap %v", err, apiErr)
 	}
 }
