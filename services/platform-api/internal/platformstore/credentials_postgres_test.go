@@ -68,7 +68,9 @@ func TestPostgresCredentialBrokerAPIIsolationRotationRevocationAndAudit(t *testi
 	h := credentialapi.Handler{Store: s, Kube: kube, Providers: credentialapi.Providers(kube), Authenticate: func(_ context.Context, token string) (sessionstate.Server, error) {
 		authentications.Add(1)
 		if token != "fixture-pod-token" {
-			return sessionstate.Server{}, cb.ErrDenied
+			// A definite workload-token rejection. Any other error is a transient
+			// TokenReview failure, which the handler fails closed on with 503.
+			return sessionstate.Server{}, cb.ErrTokenRejected
 		}
 		return identity, nil
 	}}
