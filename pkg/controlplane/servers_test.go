@@ -3,10 +3,12 @@ package controlplane
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -202,6 +204,99 @@ func TestListServersFallsBackToDeploymentsWhenMCPServerListFails(t *testing.T) {
 	}
 	if len(result.Servers) != 1 || result.Servers[0].Name != "legacy-demo" || result.Servers[0].Status != "Ready" {
 		t.Fatalf("servers = %#v", result.Servers)
+	}
+}
+
+func legacyStableDeployment() *appsv1.Deployment {
+	replicas := int32(1)
+	return &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "legacy-demo",
+			Namespace: "mcp-servers-org",
+			Labels: map[string]string{
+				"app.kubernetes.io/managed-by": "mcp-runtime",
+				"mcpruntime.org/rollout-track": "stable",
+			},
+		},
+		Spec:   appsv1.DeploymentSpec{Replicas: &replicas},
+		Status: appsv1.DeploymentStatus{ReadyReplicas: 1},
+	}
+}
+
+// A failed MCPServer read is not the same as "no MCPServer resource": callers
+// such as the active-server quota must see the error instead of a
+// Deployment-derived list that looks authoritative.
+func TestListServersReturnsMCPServerListErrorsInsteadOfFallingBack(t *testing.T) {
+	resource := schema.GroupResource{Group: mcpv1alpha1.Group, Resource: mcpv1alpha1.MCPServerResource}
+	tests := []struct {
+		name  string
+		err   error
+		check func(error) bool
+	}{
+		{"throttled", apierrors.NewTooManyRequests("slow down", 1), apierrors.IsTooManyRequests},
+		{"unavailable", apierrors.NewServiceUnavailable("apiserver restarting"), apierrors.IsServiceUnavailable},
+		{"forbidden", apierrors.NewForbidden(resource, "", errors.New("denied")), apierrors.IsForbidden},
+		{"internal", apierrors.NewInternalError(errors.New("etcd timeout")), apierrors.IsInternalError},
+		{"transport", errors.New("connection reset by peer"), func(err error) bool { return err != nil }},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			scheme := runtime.NewScheme()
+			if err := mcpv1alpha1.AddToScheme(scheme); err != nil {
+				t.Fatalf("AddToScheme: %v", err)
+			}
+			dynamicClient := fake.NewSimpleDynamicClientWithCustomListKinds(scheme, map[schema.GroupVersionResource]string{
+				MCPServerGVR: "MCPServerList",
+			})
+			dynamicClient.PrependReactor("list", "mcpservers", func(kubetesting.Action) (bool, runtime.Object, error) {
+				return true, nil, tc.err
+			})
+			clientset := kubernetesfake.NewSimpleClientset(legacyStableDeployment())
+			mgr := New(&k8sclient.Clients{Dynamic: dynamicClient, Clientset: clientset})
+
+			result, err := mgr.ListServersWithOptions(context.Background(), "mcp-servers-org", ListServersOptions{
+				LabelSelector: "platform.mcpruntime.org/user-id=u1",
+			})
+			if err == nil || !tc.check(err) {
+				t.Fatalf("err = %v, want the MCPServer list error", err)
+			}
+			if len(result.Servers) != 0 || result.UsedDeploymentFallback {
+				t.Fatalf("no Deployment fallback expected, got %#v", result)
+			}
+			if result.CRDError == nil {
+				t.Fatal("CRDError must carry the list error")
+			}
+			for _, action := range clientset.Actions() {
+				if action.GetResource().Resource == "deployments" {
+					t.Fatalf("Deployments must not be listed after a failed MCPServer read: %v", action)
+				}
+			}
+		})
+	}
+}
+
+func TestListServersFallsBackToDeploymentsWhenMCPServerKindHasNoMatch(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := mcpv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatalf("AddToScheme: %v", err)
+	}
+	dynamicClient := fake.NewSimpleDynamicClientWithCustomListKinds(scheme, map[schema.GroupVersionResource]string{
+		MCPServerGVR: "MCPServerList",
+	})
+	dynamicClient.PrependReactor("list", "mcpservers", func(kubetesting.Action) (bool, runtime.Object, error) {
+		return true, nil, &meta.NoResourceMatchError{PartialResource: MCPServerGVR}
+	})
+	mgr := New(&k8sclient.Clients{
+		Dynamic:   dynamicClient,
+		Clientset: kubernetesfake.NewSimpleClientset(legacyStableDeployment()),
+	})
+
+	result, err := mgr.ListServers(context.Background(), "mcp-servers-org")
+	if err != nil {
+		t.Fatalf("ListServers returned error: %v", err)
+	}
+	if !result.UsedDeploymentFallback || len(result.Servers) != 1 || result.Servers[0].Name != "legacy-demo" {
+		t.Fatalf("fallback result = %#v", result)
 	}
 }
 

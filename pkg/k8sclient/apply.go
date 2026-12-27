@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -13,6 +14,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/apimachinery/pkg/util/yaml"
 	"k8s.io/client-go/discovery/cached/memory"
 	"k8s.io/client-go/dynamic"
@@ -21,6 +23,14 @@ import (
 )
 
 const defaultFieldManager = "mcp-runtime"
+
+// A foreground-deleted StatefulSet stays visible until its pods are gone, which
+// takes at least their termination grace period (120s for the bundled Kafka).
+// Variables so tests can shorten them.
+var (
+	recreateDeletePollInterval = time.Second
+	recreateDeleteTimeout      = 5 * time.Minute
+)
 
 // ApplyResult describes one object applied through the Kubernetes API.
 type ApplyResult struct {
@@ -124,6 +134,9 @@ func applyObject(ctx context.Context, clients *Clients, mapper meta.RESTMapper, 
 				if deleteErr := objectClient.Delete(ctx, name, metav1.DeleteOptions{PropagationPolicy: &propagation}); deleteErr != nil && !errors.IsNotFound(deleteErr) {
 					return fmt.Errorf("delete %s %s/%s for recreate: %w", gvk.String(), objectNamespace, name, deleteErr)
 				}
+				if waitErr := waitForDeletion(ctx, objectClient, name, fmt.Sprintf("%s %s/%s", gvk.String(), objectNamespace, name)); waitErr != nil {
+					return waitErr
+				}
 				if _, createErr := objectClient.Create(ctx, obj.DeepCopy(), metav1.CreateOptions{FieldManager: defaultFieldManager}); createErr != nil {
 					return fmt.Errorf("recreate %s %s/%s: %w", gvk.String(), objectNamespace, name, createErr)
 				}
@@ -155,6 +168,33 @@ func guardRegistryIngressApply(obj *unstructured.Unstructured, namespace string,
 		liveRules, liveTLS = unstructuredIngressHosts(current.Object)
 	}
 	return CheckRegistryIngressDowngrade(rules, tls, liveRules, liveTLS)
+}
+
+// waitForDeletion polls until the deleted object is gone, so the following
+// Create does not hit AlreadyExists while foreground deletion is still removing
+// its dependents. Read errors other than NotFound are retried until the bound.
+func waitForDeletion(ctx context.Context, objectClient dynamic.ResourceInterface, name, description string) error {
+	timeout := recreateDeleteTimeout
+	var lastErr error
+	err := wait.PollUntilContextTimeout(ctx, recreateDeletePollInterval, timeout, true, func(ctx context.Context) (bool, error) {
+		_, getErr := objectClient.Get(ctx, name, metav1.GetOptions{})
+		if errors.IsNotFound(getErr) {
+			return true, nil
+		}
+		lastErr = getErr
+		return false, nil
+	})
+	if err == nil {
+		return nil
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return fmt.Errorf("stopped waiting for %s to be deleted before recreate; it was deleted and not recreated, rerun once it is gone: %w", description, ctxErr)
+	}
+	detail := "it is still terminating"
+	if lastErr != nil {
+		detail = fmt.Sprintf("last read failed: %v", lastErr)
+	}
+	return fmt.Errorf("timed out after %s waiting for %s to be deleted before recreate (%s); it was deleted and not recreated, rerun once it is gone", timeout, description, detail)
 }
 
 func shouldRecreateOnUpdateError(gvk schema.GroupVersionKind, err error) bool {

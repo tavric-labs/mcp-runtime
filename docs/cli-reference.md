@@ -1471,7 +1471,11 @@ digest differs from the digest in the spec or the digest the pods are running.
 A digest in the manifest pins the workload to `repo:tag@digest`, so reruns are
 exact no-ops. A downgrade is refused unless you pass `--allow-downgrade`. If a
 rollout fails, update stops, restores the previous images by default, and
-prints `kubectl rollout undo` / `kubectl set image` recovery commands. Required
+prints `kubectl rollout undo` / `kubectl set image` recovery commands. ConfigMap
+keys written by the update are restored before the workloads roll back. A
+ConfigMap that cannot be restored is listed as `rollback-failed` with the keys
+to restore or remove and the `kubectl` command to use (`configMapRollbackErrors`
+with `--json`). Required
 RBAC: `get`/`list` on namespaces, deployments, and pods; `patch` on
 deployments; and when `crdChange` is set, cluster-scoped
 `get`/`create`/`update` on `customresourcedefinitions.apiextensions.k8s.io`

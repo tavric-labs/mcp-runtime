@@ -2,8 +2,10 @@ package k8sclient
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -200,6 +202,121 @@ spec:
 	}
 	if len(results) != 1 || results[0].Action != "recreated" {
 		t.Fatalf("results = %#v, want one recreated result", results)
+	}
+}
+
+const recreateStatefulSetManifest = `apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: kafka
+  namespace: mcp-observability
+spec:
+  serviceName: kafka-headless
+  replicas: 3
+`
+
+// terminatingStatefulSetClients returns clients whose live kafka StatefulSet
+// rejects updates as Invalid and, like a real apiserver under foreground
+// deletion, stays visible for lingerGets more reads after Delete. A negative
+// lingerGets never lets it go. Create answers AlreadyExists while it exists.
+func terminatingStatefulSetClients(t *testing.T, lingerGets int) (*Clients, *int) {
+	t.Helper()
+	existing := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "apps/v1",
+		"kind":       "StatefulSet",
+		"metadata":   map[string]any{"name": "kafka", "namespace": "mcp-observability", "resourceVersion": "1"},
+		"spec":       map[string]any{"serviceName": "kafka", "replicas": int64(1)},
+	}}
+	clients := newApplyTestClientsWithApps(existing)
+	dynamicClient := clients.Dynamic.(*dynamicfake.FakeDynamicClient)
+	resource := schema.GroupResource{Group: "apps", Resource: "statefulsets"}
+	deleted, creates := false, 0
+	remaining := lingerGets
+	dynamicClient.PrependReactor("update", "statefulsets", func(clienttesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewInvalid(schema.GroupKind{Group: "apps", Kind: "StatefulSet"}, "kafka", nil)
+	})
+	dynamicClient.PrependReactor("delete", "statefulsets", func(clienttesting.Action) (bool, runtime.Object, error) {
+		deleted = true
+		return true, nil, nil
+	})
+	dynamicClient.PrependReactor("get", "statefulsets", func(clienttesting.Action) (bool, runtime.Object, error) {
+		if !deleted {
+			return false, nil, nil
+		}
+		if remaining == 0 {
+			return true, nil, apierrors.NewNotFound(resource, "kafka")
+		}
+		if remaining > 0 {
+			remaining--
+		}
+		terminating := existing.DeepCopy()
+		terminating.SetDeletionTimestamp(&metav1.Time{Time: time.Now()})
+		terminating.SetFinalizers([]string{metav1.FinalizerDeleteDependents})
+		return true, terminating, nil
+	})
+	dynamicClient.PrependReactor("create", "statefulsets", func(action clienttesting.Action) (bool, runtime.Object, error) {
+		creates++
+		if !deleted || remaining != 0 {
+			return true, nil, apierrors.NewAlreadyExists(resource, "kafka")
+		}
+		return true, action.(clienttesting.CreateAction).GetObject().(*unstructured.Unstructured), nil
+	})
+	return clients, &creates
+}
+
+func shortenRecreateWait(t *testing.T, interval, timeout time.Duration) {
+	t.Helper()
+	prevInterval, prevTimeout := recreateDeletePollInterval, recreateDeleteTimeout
+	recreateDeletePollInterval, recreateDeleteTimeout = interval, timeout
+	t.Cleanup(func() { recreateDeletePollInterval, recreateDeleteTimeout = prevInterval, prevTimeout })
+}
+
+func TestApplyManifestYAMLWaitsForStatefulSetDeletionBeforeRecreate(t *testing.T) {
+	shortenRecreateWait(t, time.Millisecond, 5*time.Second)
+	clients, creates := terminatingStatefulSetClients(t, 3)
+
+	results, err := ApplyManifestYAML(context.Background(), clients, []byte(recreateStatefulSetManifest), "mcp-observability")
+	if err != nil {
+		t.Fatalf("ApplyManifestYAML() error = %v", err)
+	}
+	if len(results) != 1 || results[0].Action != "recreated" {
+		t.Fatalf("results = %#v, want one recreated result", results)
+	}
+	if *creates != 1 {
+		t.Fatalf("create calls = %d, want exactly one after the StatefulSet is gone", *creates)
+	}
+}
+
+func TestApplyManifestYAMLReportsStatefulSetDeletionTimeout(t *testing.T) {
+	shortenRecreateWait(t, time.Millisecond, 30*time.Millisecond)
+	clients, creates := terminatingStatefulSetClients(t, -1)
+
+	_, err := ApplyManifestYAML(context.Background(), clients, []byte(recreateStatefulSetManifest), "mcp-observability")
+	if err == nil {
+		t.Fatal("expected an error when the StatefulSet never finishes deleting")
+	}
+	for _, want := range []string{"timed out after 30ms", "StatefulSet mcp-observability/kafka", "to be deleted"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error = %q, want it to contain %q", err, want)
+		}
+	}
+	if *creates != 0 {
+		t.Fatalf("create calls = %d, want none while the StatefulSet still exists", *creates)
+	}
+}
+
+func TestApplyManifestYAMLStopsWaitingForStatefulSetDeletionWhenContextEnds(t *testing.T) {
+	shortenRecreateWait(t, time.Millisecond, time.Minute)
+	clients, creates := terminatingStatefulSetClients(t, -1)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+
+	_, err := ApplyManifestYAML(ctx, clients, []byte(recreateStatefulSetManifest), "mcp-observability")
+	if err == nil || !strings.Contains(err.Error(), "to be deleted") || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error = %v, want a deletion wait error wrapping the context deadline", err)
+	}
+	if *creates != 0 {
+		t.Fatalf("create calls = %d, want none", *creates)
 	}
 }
 
