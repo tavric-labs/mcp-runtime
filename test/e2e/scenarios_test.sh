@@ -267,7 +267,7 @@ import sys
 
 workflow = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 # Staging E2E is a pre-release gate on the one disposable VM: no merge
-# trigger, called by Pre-release Regression, and one run at a time.
+# trigger, called by Release Staging, and one run at a time.
 on_block = workflow[workflow.index("\non:\n"):workflow.index("\njobs:\n")]
 assert "\n  push:" not in on_block, "staging E2E must not run on every merge to main"
 assert "\n  workflow_call:" in on_block and "\n  workflow_dispatch:" in on_block
@@ -291,7 +291,7 @@ assert "staging-e2e.yaml" not in prerelease and "E2E_VM_" not in prerelease, (
     "release staging cells belong to release-staging.yaml only"
 )
 release_staging = pathlib.Path(sys.argv[1]).with_name("release-staging.yaml").read_text(encoding="utf-8")
-staging_on = release_staging[release_staging.index("\non:\n"):release_staging.index("\njobs:\n")]
+staging_on = release_staging[release_staging.index("\non:\n"):release_staging.index("\nconcurrency:\n")]
 assert re.findall(r"^  ([a-z_]+):", staging_on, re.M) == ["workflow_dispatch"], (
     "Release Staging must be started by manual dispatch only"
 )

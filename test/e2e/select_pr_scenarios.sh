@@ -82,8 +82,8 @@ classify_path() {
       return
       ;;
     test/e2e/*|.github/workflows/ci.yaml|.github/workflows/pre-release-regression.yaml|go.mod|go.sum|Makefile*|Dockerfile*)
-      # The baseline install builds the images and runs setup. Pre-release
-      # uses the separate Staging E2E suite.
+      # The baseline install builds the images and runs setup. The release
+      # gate uses the separate Staging E2E suite through Release Staging.
       return
       ;;
     pkg/identity/tokens*)
