@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -104,6 +105,60 @@ func TestKafkaWriterRequiresAllReplicas(t *testing.T) {
 	writer := newKafkaWriter([]string{"kafka:9092"}, "mcp.events")
 	if writer.RequiredAcks != kafka.RequireAll {
 		t.Fatalf("RequiredAcks = %v, want kafka.RequireAll", writer.RequiredAcks)
+	}
+}
+
+func TestKafkaWriterBatchTimeout(t *testing.T) {
+	t.Parallel()
+
+	writer := newKafkaWriter([]string{"kafka:9092"}, "mcp.events")
+	if writer.BatchTimeout != 200*time.Millisecond {
+		t.Fatalf("BatchTimeout = %s, want 200ms", writer.BatchTimeout)
+	}
+	if writer.Topic != "mcp.events" {
+		t.Fatalf("Topic = %q, want mcp.events", writer.Topic)
+	}
+}
+
+// Ingest does no batching of its own: every accepted event is handed to the
+// Kafka writer as exactly one message, in arrival order.
+func TestHandleEventsWritesOneMessagePerEvent(t *testing.T) {
+	writer := &recordingEventWriter{}
+	server := &ingestServer{writer: writer, topic: "mcp.events"}
+
+	const eventCount = 5
+	for i := 0; i < eventCount; i++ {
+		body := fmt.Sprintf(`{"source":"mcp-gateway","event_type":"mcp.request","payload":{"seq":%d}}`, i)
+		recorder := httptest.NewRecorder()
+		server.handleEvents(recorder, httptest.NewRequest(http.MethodPost, "/events", strings.NewReader(body)))
+		if recorder.Code != http.StatusAccepted {
+			t.Fatalf("event %d status = %d, want %d; body=%s", i, recorder.Code, http.StatusAccepted, recorder.Body.String())
+		}
+		if len(writer.messages) != i+1 {
+			t.Fatalf("written messages after event %d = %d, want %d", i, len(writer.messages), i+1)
+		}
+	}
+
+	if len(writer.messages) != eventCount {
+		t.Fatalf("written messages = %d, want %d", len(writer.messages), eventCount)
+	}
+	for i, message := range writer.messages {
+		var envelope events.Envelope
+		if err := json.Unmarshal(message.Value, &envelope); err != nil {
+			t.Fatalf("decode Kafka message %d: %v", i, err)
+		}
+		var payload struct {
+			Seq int `json:"seq"`
+		}
+		if err := json.Unmarshal(envelope.Payload, &payload); err != nil {
+			t.Fatalf("decode Kafka message %d payload: %v", i, err)
+		}
+		if payload.Seq != i {
+			t.Fatalf("Kafka message %d carries seq %d, want %d (order preserved)", i, payload.Seq, i)
+		}
+		if envelope.Source != "mcp-gateway" || envelope.EventType != "mcp.request" || envelope.Timestamp == "" {
+			t.Fatalf("Kafka message %d envelope = %+v", i, envelope)
+		}
 	}
 }
 

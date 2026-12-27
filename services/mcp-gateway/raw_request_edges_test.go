@@ -206,3 +206,160 @@ func TestGatewayRawRequestChunkedOnTheWire(t *testing.T) {
 		t.Fatalf("audits = %+v, want one allow/allowed", audits)
 	}
 }
+
+// The live smoke-auth rows send these bodies with no credential at all to a
+// server whose policy does not use OAuth. The body is still the only variable:
+// denied rows never reach the upstream, and only JSON-RPC attempts are audited.
+func TestGatewayRawRequestBodyEdgesAnonymous(t *testing.T) {
+	t.Parallel()
+	const initBody = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`
+
+	for _, tc := range []struct {
+		name        string
+		contentType string
+		body        string
+		chunked     bool
+		wantStatus  int
+		wantReason  string
+		wantUpCalls int32
+		wantAudits  int
+	}{
+		{name: "text/plain", contentType: "text/plain", body: initBody, wantStatus: http.StatusForbidden, wantReason: "rpc_inspection_failed"},
+		{name: "empty POST", contentType: "application/json", body: "", wantStatus: http.StatusForbidden, wantReason: "rpc_inspection_failed", wantAudits: 1},
+		{name: "truncated JSON", contentType: "application/json", body: `{"jsonrpc":"2.0","id":1,"method":"initi`, wantStatus: http.StatusForbidden, wantReason: "rpc_inspection_failed", wantAudits: 1},
+		{name: "JSON without method", contentType: "application/json", body: `{"jsonrpc":"2.0","id":1}`, wantStatus: http.StatusForbidden, wantReason: "rpc_inspection_failed", wantAudits: 1},
+		{name: "initialize", contentType: "application/json", body: initBody, wantStatus: http.StatusOK, wantReason: "allowed", wantUpCalls: 1, wantAudits: 1},
+		{name: "chunked initialize", contentType: "application/json", body: initBody, chunked: true, wantStatus: http.StatusOK, wantReason: "allowed", wantUpCalls: 1, wantAudits: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			policy := testPolicy()
+			policy.Session.Required = false
+			var calls atomic.Int32
+			server := newTestGatewayServer(t, policy, func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				got, _ := io.ReadAll(r.Body)
+				if string(got) != tc.body {
+					t.Errorf("upstream body = %q, want %q", got, tc.body)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{}}`)
+			})
+			drain := attachAuditSink(t, server)
+
+			req := httptest.NewRequest(http.MethodPost, "http://proxy.example.com/mcp", strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", tc.contentType)
+			if tc.chunked {
+				req.ContentLength = -1
+				req.TransferEncoding = []string{"chunked"}
+			}
+			rec := httptest.NewRecorder()
+			server.handleGateway(rec, req)
+			audits := drain()
+
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d body=%s", rec.Code, tc.wantStatus, rec.Body.String())
+			}
+			if calls.Load() != tc.wantUpCalls {
+				t.Fatalf("upstream calls = %d, want %d", calls.Load(), tc.wantUpCalls)
+			}
+			if tc.wantStatus != http.StatusOK && !strings.Contains(rec.Body.String(), tc.wantReason) {
+				t.Fatalf("response does not carry reason %q: %s", tc.wantReason, rec.Body.String())
+			}
+			if len(audits) != tc.wantAudits {
+				t.Fatalf("audit events = %d, want %d: %+v", len(audits), tc.wantAudits, audits)
+			}
+			if len(audits) == 1 {
+				a := audits[0]
+				wantDecision := "deny"
+				if tc.wantStatus == http.StatusOK {
+					wantDecision = "allow"
+				}
+				if a.Decision != wantDecision || a.Reason != tc.wantReason || a.Status != tc.wantStatus {
+					t.Fatalf("audit = decision %q reason %q status %d; want %q %q %d",
+						a.Decision, a.Reason, a.Status, wantDecision, tc.wantReason, tc.wantStatus)
+				}
+			}
+		})
+	}
+}
+
+// A token sent without the Bearer scheme is not a credential: the gateway must
+// answer with the same OAuth challenge as a request that sent nothing, and the
+// upstream must not see it.
+func TestGatewayRawJWTWithoutBearerSchemeIsChallenged(t *testing.T) {
+	t.Parallel()
+	issuer := newTestJWTIssuer(t)
+	var calls atomic.Int32
+	server := newTestGatewayServer(t, oauthPolicy(issuer.url), func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+	})
+	drain := attachAuditSink(t, server)
+
+	req := httptest.NewRequest(http.MethodPost, "http://proxy.example.com/mcp",
+		strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", issuer.sign(t, jwt.MapClaims{
+		"iss": issuer.url, "aud": "http://proxy.example.com/mcp",
+		"sub": "human-1", "azp": "client-1", "exp": time.Now().Add(time.Hour).Unix(),
+	}))
+	rec := httptest.NewRecorder()
+	server.handleGateway(rec, req)
+	audits := drain()
+
+	if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), "missing_bearer_token") {
+		t.Fatalf("status = %d body=%s, want 401 missing_bearer_token", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Www-Authenticate"); !strings.Contains(got, "resource_metadata=") {
+		t.Fatalf("WWW-Authenticate = %q, want a resource_metadata challenge", got)
+	}
+	if calls.Load() != 0 {
+		t.Fatalf("upstream calls = %d, want 0", calls.Load())
+	}
+	if len(audits) != 1 || audits[0].Decision != "deny" || audits[0].Reason != "missing_bearer_token" {
+		t.Fatalf("audits = %+v, want one deny/missing_bearer_token", audits)
+	}
+}
+
+// Every JSON-RPC call is audited exactly once, allowed or denied, so event
+// counts downstream of the gateway equal the number of calls made.
+func TestGatewayAuditsEveryRPCCallOnce(t *testing.T) {
+	t.Parallel()
+	policy := testPolicy()
+	policy.Session.Required = false
+	var calls atomic.Int32
+	server := newTestGatewayServer(t, policy, func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{}}`)
+	})
+	drain := attachAuditSink(t, server)
+
+	const allowed, denied = 7, 4
+	for i := 0; i < allowed+denied; i++ {
+		body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`
+		if i >= allowed {
+			body = `{"jsonrpc":"2.0","id":1}`
+		}
+		req := httptest.NewRequest(http.MethodPost, "http://proxy.example.com/mcp", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		server.handleGateway(httptest.NewRecorder(), req)
+	}
+	audits := drain()
+
+	var allow, deny int
+	for _, a := range audits {
+		switch a.Decision {
+		case "allow":
+			allow++
+		case "deny":
+			deny++
+		}
+	}
+	if len(audits) != allowed+denied || allow != allowed || deny != denied {
+		t.Fatalf("audits = %d (allow %d, deny %d), want %d (allow %d, deny %d)", len(audits), allow, deny, allowed+denied, allowed, denied)
+	}
+	if calls.Load() != allowed {
+		t.Fatalf("upstream calls = %d, want %d", calls.Load(), allowed)
+	}
+}

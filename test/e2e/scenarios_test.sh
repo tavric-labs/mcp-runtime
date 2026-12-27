@@ -213,6 +213,8 @@ selector_expect "operator-deployment" "smoke-auth,governance,trust,oauth,adapter
 selector_expect "cli-platform-client" "smoke-auth,cli-platform" "internal/cli/platformapi/client.go"
 selector_expect "ui-flow-harness" "smoke-auth,ui-auth" "test/e2e/ui_auth_flows.py"
 selector_expect "api-flow-harness" "smoke-auth,api-platform,multitenancy" "test/e2e/api_platform_flows.py"
+selector_expect "api-flow-section-module" "smoke-auth,api-platform,multitenancy" "test/e2e/api_platform_teams.py"
+selector_expect "api-flow-offline-test" "smoke-auth" "test/e2e/api_platform_modules_test.py"
 selector_expect "cert-harness" "smoke-auth,adapter-certificates" "test/e2e/lib/adapter-certificates.sh"
 selector_expect "platform-auth" "smoke-auth,api-platform,multitenancy,ui-auth" "pkg/passport/middleware.go"
 selector_expect "api-shared" "smoke-auth,api-platform" "pkg/apikit/errors.go"

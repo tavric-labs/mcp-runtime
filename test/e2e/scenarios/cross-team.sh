@@ -169,6 +169,11 @@ PY
   if [[ "${status}" != "403" ]] || ! grep -q tool_not_granted "${WORKDIR}/cross-team-denied.json"; then
     echo "ungranted cross-team tool was not denied: HTTP ${status}" >&2; return 1
   fi
+  # Owner of the cross-team grant-revocation assertion (#1052): the only live
+  # check that revokes a delegated grant's sessions and requires the recipient's
+  # certificate session to be refused. Staging's account-deactivation check
+  # revokes through a different trigger (user deactivation) and is not a copy;
+  # hack/qa/multitenancy-test.sh asserts no revocation.
   cross_team_cli "${token_a}" access grant revoke-sessions "${grant_name}" --namespace "${namespace_a}"
   python3 "${PROJECT_ROOT}/test/e2e/cross_team_assertions.py" revoked --url "${url}" \
     --credentials "${credentials_b}" --host "${host}" --protocol "${MCP_PROTOCOL_VERSION}" --mcp-session "${mcp_session}"
