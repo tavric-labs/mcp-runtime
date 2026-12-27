@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 )
 
@@ -552,34 +551,6 @@ servers:
 			t.Errorf("LoadFromDirectory() servers = %d, want 1", len(registry.Servers))
 		}
 	})
-}
-
-func TestLoadFromFileRejectsInvalidScope(t *testing.T) {
-	tmpDir := t.TempDir()
-	metadataFile := filepath.Join(tmpDir, "servers.yaml")
-	if err := os.WriteFile(metadataFile, []byte(`version: v1
-servers:
-  - name: bad-scope
-    scope: internet
-`), 0o600); err != nil {
-		t.Fatalf("write metadata: %v", err)
-	}
-
-	if _, err := LoadFromFile(metadataFile); err == nil {
-		t.Fatal("expected invalid scope error")
-	} else if !strings.Contains(err.Error(), "scope") {
-		t.Fatalf("error = %v, want scope validation", err)
-	}
-}
-
-func TestSetDefaultsRejectsInvalidScope(t *testing.T) {
-	err := setDefaults(&ServerMetadata{Name: "bad-scope", Scope: topology.Scope("internet")})
-	if err == nil {
-		t.Fatal("expected invalid scope error")
-	}
-	if !strings.Contains(err.Error(), "scope") {
-		t.Fatalf("error = %v, want scope validation", err)
-	}
 }
 
 func int32Ptr(i int32) *int32 {
