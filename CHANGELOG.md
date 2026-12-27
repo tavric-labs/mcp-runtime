@@ -9,18 +9,51 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ### Added
 
-- Central MCP gateway, phase 1 of
-  [#1006](https://github.com/tavric-labs/mcp-runtime/issues/1006): a new
-  service, `services/mcp-central-gateway`, that can sit between Traefik and
-  the per-server gateway sidecars. It routes by server identity, applies an
-  in-flight and rate limit per tenant across that tenant's servers, isolates an
-  unhealthy server with its own circuit breaker, never retries a request and
-  shares the trace context with the sidecar. It is not deployed by `setup` or
-  `update` yet, so existing installs and the direct Traefik-to-sidecar route
-  are unchanged by this release. Later phases route every server through it;
-  there will be no per-server choice. The
-  [design](docs/internals/central-gateway-design.md) records the decisions and
-  the remaining phases.
+- Central MCP gateway
+  ([#1006](https://github.com/tavric-labs/mcp-runtime/issues/1006)): `setup`
+  now deploys `mcp-central-gateway` (two replicas in `mcp-platform`), and every
+  MCP server that has the gateway sidecar and a Traefik ingress class is
+  reached through it: client → Traefik → central gateway → the server's
+  sidecar. There is no per-server setting. Operators get an in-flight cap and
+  a rate limit per tenant that are shared by all of that tenant's servers (the
+  team, or the namespace when no team is set), and a circuit breaker per
+  server so one failing server does not affect another. The central gateway
+  never retries a request. Identity, tool authorization, session revocation,
+  credential injection and audit stay in the sidecar; the central gateway has
+  no Kubernetes API access and holds no credentials.
+  - **Breaking, setup required:** `mcp-runtime update` to this release refuses
+    an install that does not have the central gateway
+    (`central MCP gateway setup required`). Run `mcp-runtime setup` from this
+    release with the installation's existing options first, then `update`.
+    No data reset or restore is needed. With adapter certificates, expect a
+    short period of denied MCP requests per server while its Pods restart to
+    accept the central gateway as their peer.
+  - `spec.ingressAnnotations` no longer apply to servers routed through the
+    central gateway: their public route is a Traefik `IngressRoute` in
+    `mcp-platform`, not an Ingress in the server namespace. Servers on another
+    ingress class or without the sidecar keep their direct route and their
+    annotations.
+  - MCP requests take one more network hop, and an outage of every central
+    gateway replica stops MCP traffic to all routed servers (the console and
+    APIs are not affected). The added latency, the sustainable stream
+    concurrency and how far the tenant limit drifts across replicas have not
+    been measured, and the feature has not yet been piloted on a live
+    cluster. The tenant limit is approximate: each replica enforces its share
+    of the configured value.
+  - New client-visible responses, each with the header
+    `X-MCP-Central-Gateway: 1`: `404 route_not_found`,
+    `429 tenant_limit_exceeded`, `503 target_unavailable`,
+    `502 target_unreachable` and `403 untrusted_proxy`. Each `MCPServer`
+    reports a `CentralRouteReady` condition, `cluster doctor` checks the
+    gateway, and `ops status`, `ops logs` and `ops restart` accept
+    `mcp-central-gateway`.
+  - Rollback: setting `MCP_CENTRAL_GATEWAY=false` on the operator Deployment
+    restores direct Traefik-to-sidecar routing for every server. It is an
+    install-wide switch for recovery, not a supported second mode.
+
+  See [Central MCP gateway](docs/platform-services.md#central-mcp-gateway) for
+  operation and the [design](docs/internals/central-gateway-design.md) for the
+  decisions and the phases that have not been run.
 
 ## [0.25.0] - 2026-12-27
 

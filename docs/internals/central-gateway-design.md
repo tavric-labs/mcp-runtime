@@ -6,12 +6,14 @@ Status: accepted design, delivered in phases. Tracks
 | Phase | Scope | State |
 | --- | --- | --- |
 | 1 | The gateway service: routing, tenant admission, target isolation, identity relay, tracing. | Implemented in `services/mcp-central-gateway`; unit-tested. |
-| 2 | Operator: route table, route objects, sidecar peer pin and NetworkPolicy for every server. | Not started |
-| 3 | `setup`, release wiring, images and the Kind pilot from #1006. | Not started |
-| 4 | Latency and stream-concurrency measurement against the direct route; rollback drill. | Not started |
+| 2 | Operator: route table, route objects, sidecar peer pin and NetworkPolicy for every server. | Implemented in `internal/operator/central_*.go` behind the `MCP_CENTRAL_GATEWAY` setting; unit-tested. See [operator](operator.md#central-gateway). |
+| 3 | `setup`, release wiring, images and the Kind pilot from #1006. | `setup`, release wiring, the image, the `update` guard and the `cluster doctor` check are implemented and unit-tested. The Kind pilot is not run. |
+| 4 | Latency and stream-concurrency measurement against the direct route; rollback drill. | Not run |
 
-Nothing here has been piloted or measured. No server uses the central route
-until phases 2 and 3 land. Related:
+Nothing here has been piloted or measured. The code paths are covered by unit
+and manifest tests only; no live cluster has carried traffic on the central
+route. Operating instructions are in
+[Central MCP gateway](../platform-services.md#central-mcp-gateway). Related:
 [#942](https://github.com/tavric-labs/mcp-runtime/issues/942) (per-identity
 rate limits), [#943](https://github.com/tavric-labs/mcp-runtime/issues/943)
 (policy and session propagation) and
@@ -19,9 +21,10 @@ rate limits), [#943](https://github.com/tavric-labs/mcp-runtime/issues/943)
 
 ## Context
 
-Traefik routes `https://mcp.<domain>/<server>/mcp` straight to that server's
-`mcp-gateway` sidecar ([request path](../architecture.md#typical-request-path)).
-The sidecar owns OAuth discovery, caller identity, server-scoped policy and
+Before this work, Traefik routed `https://mcp.<domain>/<server>/mcp` straight
+to that server's `mcp-gateway` sidecar (the
+[request path](../architecture.md#typical-request-path) now shows the central
+hop). The sidecar owns OAuth discovery, caller identity, server-scoped policy and
 sessions, upstream limits and audit. One sidecar can protect its own upstream.
 It cannot enforce a limit across a tenant's servers, because each sidecar sees
 only its own Pod.
@@ -174,8 +177,8 @@ change.
 
 ## Phase 2: operator
 
-- No `MCPServer` API change. For every server the operator writes its route
-  entry, points the server's route at the central gateway, sets the sidecar
+- No `MCPServer` API change. For every Traefik-routed server with the sidecar
+  the operator writes its route entry, points the server's route at the central gateway, sets the sidecar
   pin and admits the central gateway in the server's NetworkPolicy.
 - One install-wide operator setting turns this off and reverses all four.
 - The operator must not point a server's public route at the central gateway

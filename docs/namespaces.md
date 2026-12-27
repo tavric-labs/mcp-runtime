@@ -15,7 +15,7 @@ because its permissions refer to both namespaces.
 | Namespace | What runs there |
 |---|---|
 | `mcp-runtime` | Operator, admission webhooks, and leader election. |
-| `mcp-platform` | platform-api, runtime-api, UI, the platform gateway Deployment, Postgres, the optional mcp-auth server, and the admin bootstrap job. |
+| `mcp-platform` | platform-api, runtime-api, UI, the platform gateway Deployment, the central MCP gateway (`mcp-central-gateway`), Postgres, the optional mcp-auth server, and the admin bootstrap job. |
 | `mcp-observability` | analytics-api, ingest, processor, Kafka, ClickHouse, Prometheus, Grafana, the OTel collector, Loki, and Tempo. |
 | `mcp-log-collector` | Promtail. This namespace is the privileged Pod Security exception for node log collection. |
 | `registry`, `traefik`, `cert-manager` | Unchanged infrastructure. A k3s Traefik install stays in `kube-system`. |
@@ -30,6 +30,16 @@ dashboard Ingress `mcp-platform-ui` is created in `mcp-platform` and is the
 only owner of the `mcp-platform-tls` certificate. The public Grafana and
 analytics-api routes live in `mcp-observability` and do not request a second
 certificate for the same hostname.
+
+MCP server routes follow the same rule. A server routed through the
+[central MCP gateway](platform-services.md#central-mcp-gateway) has its public
+route in `mcp-platform`, next to the `mcp-central-gateway` Service it targets:
+a Traefik `IngressRoute` named `mcp-route-<namespace>-<name>-<hash>`. The
+route table ConfigMap `mcp-central-gateway-routes` and one egress
+NetworkPolicy per routed server (`mcp-central-egress-<namespace>-<name>-<hash>`)
+are in `mcp-platform` too. The operator owns all three; the server workload
+itself stays in its own namespace. A server on a non-Traefik ingress class or
+without the gateway sidecar keeps its Ingress in the server namespace.
 
 Setup writes the shared ConfigMap `mcp-shared-config` in both `mcp-platform`
 and `mcp-observability`. The name is the same because the document is the

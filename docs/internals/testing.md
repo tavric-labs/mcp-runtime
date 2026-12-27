@@ -257,6 +257,18 @@ and persisted actor-B/resource-A audit fields. It runs only on its explicit Kind
 target. The offline helper checks are `python3 test/e2e/cross_team_assertions_test.py`;
 they verify assertions and timing logic without replacing the live journey.
 
+The `central-gateway` scenario (`test/e2e/scenarios/central-gateway.sh`) reuses
+the primary and OAuth servers, or deploys a second server through the CLI, and
+checks central routing, one tenant limit shared by two servers, isolation of an
+unavailable target, a forged identity header, trace correlation, a held event
+stream and the `MCP_CENTRAL_GATEWAY` rollback switch. It changes the gateway's
+tenant limit and the operator switch with `kubectl set env` and scales one
+server to zero; these are test-only mutations on the explicit Kind target,
+restored on exit, and are not CLI validation. The two-replica assertion needs
+`E2E_TEST_MULTI_REPLICA=1`. PRs that touch `services/mcp-central-gateway/`,
+`internal/operator/central_*.go` or `k8s/25-mcp-central-gateway.yaml` select
+it. The offline helper checks are `python3 test/e2e/central_gateway_assertions_test.py`.
+
 `test/e2e/qa-e2e.sh` creates a Kind cluster, configures a local registry mirror,
 builds and publishes runtime images, runs `setup --test-mode`, deploys example
 servers, exercises MCP requests, and verifies governance/observability paths.
@@ -312,8 +324,8 @@ E2E_CACHE_MODE=1 E2E_SCENARIOS=smoke-auth bash test/e2e/qa-e2e.sh
 Supported scenario selectors are `all`, `smoke-auth`, `governance`, `trust`,
 `oauth`, `observability`, `multitenancy`, `api-platform`, `ui-auth`,
 `adapter-proxy`, `adapter-certificates`, `cli-platform`, `platform-update`,
-and `credential-broker` (the last needs `E2E_CREDENTIAL_BROKER_URL` and skips
-loudly without it). `observability` requires the traffic scenarios `smoke-auth`,
+`central-gateway`, and `credential-broker` (the last needs
+`E2E_CREDENTIAL_BROKER_URL` and skips loudly without it). `observability` requires the traffic scenarios `smoke-auth`,
 `governance`, `trust` and `oauth`. The targeted PR-only selectors map to
 request-path surfaces: `api-platform` covers platform API auth, user, registry,
 team, runtime, deployment, and admin routes; `ui-auth` covers direct UI and

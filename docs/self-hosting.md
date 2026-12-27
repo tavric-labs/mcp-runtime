@@ -368,6 +368,16 @@ configured install.
 wiring, the operator, and the bundled platform stack for gateway policy,
 analytics, audit, and observability.
 
+The platform stack includes the central MCP gateway: two replicas of
+`mcp-central-gateway` in `mcp-platform` that carry every MCP request from
+Traefik to a server's gateway sidecar and apply a limit per team across that
+team's servers. It needs no configuration at install time. It has no
+Kubernetes API access and holds no credentials. See
+[Central MCP gateway](platform-services.md#central-mcp-gateway) for what it
+decides, its responses and how to turn it off. An existing install gets it
+by rerunning `setup` from this release; `mcp-runtime update` alone refuses
+([details](troubleshooting.md#update-refuses-central-mcp-gateway-setup-required)).
+
 `--platform-mode` chooses the deployment profile of your installation. Both
 modes require sign-in and offer the same catalogs and publish scopes. This
 setting applies to your installation; it does not connect it to

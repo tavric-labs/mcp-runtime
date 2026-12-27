@@ -32,6 +32,8 @@ configuration for any setup repair.
 | 403 `tool_side_effect_unknown` | The server does not declare the tool or its side effect | [tool_side_effect_unknown](#tool_side_effect_unknown) |
 | 403 `grant_expired` | Every matching grant has expired | [grant_expired](#grant_expired) |
 | 503 from a tool call | The gateway cannot load its policy or sign-in settings | [503 from the gateway](#503-from-the-gateway) |
+| A response with the header `X-MCP-Central-Gateway: 1`: 404 `route_not_found`, 429 `tenant_limit_exceeded`, 503 `target_unavailable`, 502 `target_unreachable` or 403 `untrusted_proxy` | The central gateway answered before the request reached the server | [Central gateway responses](#central-gateway-responses) |
+| `update` stops with `central MCP gateway setup required` | The install does not have the central gateway yet | [Update refuses: central MCP gateway](#update-refuses-central-mcp-gateway-setup-required) |
 | `server deploy` fails or a server stays `Pending` | The operator rejected the spec, or the pod cannot start | [Deploy error](#server-deploy-reports-an-operator-error), [Pending](#server-stuck-in-pending-or-notready) |
 | `server push` returns 401 | The saved sign-in was rejected | [server push returns 401](#server-push-returns-401) |
 | `ImagePullBackOff` | The cluster cannot pull the server image | [Image pull credentials](#no-basic-auth-credentials-on-image-pull) |
@@ -205,6 +207,35 @@ The response body names the reason:
   provider. Ask the platform administrator to check the identity provider
   and its certificate chain (see the
   [Error reference](mcp-implementation/error-reference.md)).
+
+### Central gateway responses
+
+Requests to a server pass through the central gateway before they reach the
+server's own gateway sidecar. A response that carries the header
+`X-MCP-Central-Gateway: 1` was produced by the central gateway; the request
+did not reach the server, and the sidecar's policy and audit trail do not
+show it. A response without that header came from the sidecar or the server.
+
+- `404 route_not_found`: no server is published at this host and path. Check
+  the URL first. A platform administrator can check the server's
+  `CentralRouteReady` condition.
+- `429 tenant_limit_exceeded`: the team's servers together are over the
+  platform's in-flight or rate limit. The body field `limit` says which one.
+  Wait for the number of seconds in `Retry-After`. Open streams count as
+  in-flight; close the ones you no longer need.
+- `503 target_unavailable`: the server failed several times in a row and is
+  given a few seconds without traffic. Retry after `Retry-After`. If it
+  continues, the server's Pods are unhealthy.
+- `502 target_unreachable`: the server could not be reached or did not answer
+  in time. The request was sent at most once and is not retried. It may still
+  have started work on the server, so check the outcome before repeating a
+  call that changes something.
+- `403 untrusted_proxy`: the request did not arrive through the platform's
+  ingress. This is an installation fault, not a client error.
+
+Administrators: the meaning of each code, the metrics, the route table and
+the tenant limits are in
+[Central MCP gateway](platform-services.md#central-gateway-responses).
 
 ### Grant applied but calls still denied
 
@@ -471,6 +502,26 @@ rules. Run the steps in this order:
 
 The same order applies to the scoped Grafana guard. Users sign in again after
 the migration.
+
+### Update refuses: central MCP gateway setup required
+
+`mcp-runtime update` stops before any cluster write with
+`central MCP gateway setup required (...)` when the release routes MCP servers
+through the central gateway and the install does not have the
+`mcp-central-gateway` Deployment. `update` maintains an installed central
+gateway but never creates it, its route table or its certificates. Run the
+steps in this order:
+
+1. From the target release, run `mcp-runtime setup` with the installation's
+   existing TLS, host, storage and mcp-auth options (the same flags or
+   `--env-file` used to install; see `mcp-runtime setup --help`). Confirm the
+   cluster and preserve certificates and the mcp-auth choice.
+2. Re-run `mcp-runtime update`.
+
+After setup, each server moves to the central route on its own once the
+central gateway serves it; watch the `CentralRouteReady` condition. To go back
+to direct routing, see
+[Turning the central route off](platform-services.md#turning-the-central-route-off).
 
 ### Roll back a hand-imported image
 
