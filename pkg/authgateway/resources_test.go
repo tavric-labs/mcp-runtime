@@ -2,6 +2,8 @@ package authgateway
 
 import (
 	"encoding/json"
+	"reflect"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -231,5 +233,137 @@ func TestMissingLoginConnectors(t *testing.T) {
 	}
 	if _, err := MissingLoginConnectors(logins, "[]"); err == nil {
 		t.Fatal("non-object connectors accepted")
+	}
+}
+
+func TestRuntimeOwnedConnector(t *testing.T) {
+	tests := []struct {
+		name      string
+		connector string
+		want      bool
+	}{
+		{name: "gateway login", connector: "gateway-login-demo", want: true},
+		{name: "resource login", connector: "resource-login-example-api", want: true},
+		{name: "bare gateway prefix", connector: ConnectorPrefix, want: true},
+		{name: "installation connector", connector: "keycloak", want: false},
+		{name: "empty", connector: "", want: false},
+		{name: "prefix only mid-string", connector: "my-gateway-login-demo", want: false},
+		{name: "resource prefix mid-string", connector: "x-resource-login-demo", want: false},
+		{name: "prefix without trailing hyphen", connector: "gateway-login", want: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := RuntimeOwnedConnector(tc.connector); got != tc.want {
+				t.Fatalf("RuntimeOwnedConnector(%q) = %v, want %v", tc.connector, got, tc.want)
+			}
+		})
+	}
+}
+
+func connectorNames(t *testing.T, document string) []string {
+	t.Helper()
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(document), &doc); err != nil {
+		t.Fatalf("not a JSON object: %v\n%s", err, document)
+	}
+	names := make([]string, 0, len(doc))
+	for name := range doc {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+func TestPreserveOwnedConnectors(t *testing.T) {
+	tests := []struct {
+		name        string
+		existing    string
+		replacement string
+		want        []string
+		wantEntry   map[string]string // connector name -> expected raw entry
+		wantErr     bool
+	}{
+		{
+			name:        "owned entries survive a replacement that omits them",
+			existing:    `{"keycloak":{"a":1},"gateway-login-demo":{"g":1},"resource-login-api":{"r":1}}`,
+			replacement: `{"keycloak":{"a":2}}`,
+			want:        []string{"gateway-login-demo", "keycloak", "resource-login-api"},
+			wantEntry:   map[string]string{"keycloak": `{"a":2}`, "gateway-login-demo": `{"g":1}`, "resource-login-api": `{"r":1}`},
+		},
+		{
+			name:        "the installation's old connector is not carried over",
+			existing:    `{"old-idp":{"a":1},"gateway-login-demo":{"g":1}}`,
+			replacement: `{"new-idp":{"a":2}}`,
+			want:        []string{"gateway-login-demo", "new-idp"},
+		},
+		{
+			name:        "an owned name the replacement defines is not overwritten or duplicated",
+			existing:    `{"gateway-login-demo":{"g":"old"}}`,
+			replacement: `{"keycloak":{},"gateway-login-demo":{"g":"new"}}`,
+			want:        []string{"gateway-login-demo", "keycloak"},
+			wantEntry:   map[string]string{"gateway-login-demo": `{"g":"new"}`},
+		},
+		{
+			name:        "no owned entries returns the replacement as written",
+			existing:    `{"keycloak":{"a":1}}`,
+			replacement: `{"keycloak":{"a":2}}`,
+			want:        []string{"keycloak"},
+			wantEntry:   map[string]string{"keycloak": `{"a":2}`},
+		},
+		{
+			name:        "empty existing returns the replacement",
+			existing:    "  ",
+			replacement: `{"keycloak":{}}`,
+			want:        []string{"keycloak"},
+		},
+		{
+			name:        "empty replacement still receives owned entries",
+			existing:    `{"gateway-login-demo":{"g":1}}`,
+			replacement: "",
+			want:        []string{"gateway-login-demo"},
+		},
+		{name: "malformed existing", existing: `{"gateway-login-demo":`, replacement: `{"k":{}}`, wantErr: true},
+		{name: "existing not an object", existing: `[]`, replacement: `{"k":{}}`, wantErr: true},
+		{name: "existing null", existing: `null`, replacement: `{"k":{}}`, wantErr: true},
+		{name: "malformed replacement with owned entries", existing: `{"gateway-login-demo":{}}`, replacement: `not json`, wantErr: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := PreserveOwnedConnectors(tc.existing, tc.replacement)
+			if tc.wantErr {
+				if err == nil || got != "" {
+					t.Fatalf("got %q, %v; want an error and no output", got, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if names := connectorNames(t, got); !reflect.DeepEqual(names, tc.want) {
+				t.Fatalf("connectors = %v, want %v", names, tc.want)
+			}
+			var doc map[string]json.RawMessage
+			_ = json.Unmarshal([]byte(got), &doc)
+			for name, entry := range tc.wantEntry {
+				if string(doc[name]) != entry {
+					t.Errorf("%s = %s, want %s", name, doc[name], entry)
+				}
+			}
+		})
+	}
+}
+
+func TestPreserveOwnedConnectorsIsIdempotent(t *testing.T) {
+	existing := `{"gateway-login-demo":{"g":1},"resource-login-api":{"r":1}}`
+	once, err := PreserveOwnedConnectors(existing, `{"keycloak":{}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	twice, err := PreserveOwnedConnectors(once, `{"keycloak":{}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(connectorNames(t, once), connectorNames(t, twice)) {
+		t.Fatalf("second apply changed connectors: %v then %v", connectorNames(t, once), connectorNames(t, twice))
 	}
 }

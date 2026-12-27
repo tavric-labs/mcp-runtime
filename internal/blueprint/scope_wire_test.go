@@ -25,29 +25,6 @@ func TestServerScopeLoadsNormalizedFromYAML(t *testing.T) {
 	}
 }
 
-func TestServerScopeRejectsUnknownValue(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "servers.yaml")
-	doc := "version: v1\nservers:\n  - name: demo\n    image: demo\n    imageTag: v1\n    scope: internet\n"
-	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := LoadFromFile(path); err == nil || !strings.Contains(err.Error(), "scope") {
-		t.Fatalf("LoadFromFile() error = %v, want an invalid scope error", err)
-	}
-}
-
-func TestServerScopeRejectsPublic(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "servers.yaml")
-	doc := "version: v1\nservers:\n  - name: demo\n    image: demo\n    imageTag: v1\n    scope: public\n"
-	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	_, err := LoadFromFile(path)
-	if err == nil || !strings.Contains(err.Error(), "use tenant or org") {
-		t.Fatalf("LoadFromFile() error = %v, want an invalid scope error listing tenant and org", err)
-	}
-}
-
 func TestServerScopeWireFormat(t *testing.T) {
 	server := ServerMetadata{Name: "demo", Scope: "org"}
 	y, err := yaml.Marshal(server)

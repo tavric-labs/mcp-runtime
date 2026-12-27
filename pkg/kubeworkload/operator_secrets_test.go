@@ -7,8 +7,27 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 )
+
+// assertNoAccessObjects fails if any RoleBinding, Role or Secret exists in ns.
+func assertNoAccessObjects(t *testing.T, client kubernetes.Interface, ns string) {
+	t.Helper()
+	ctx := context.Background()
+	bindings, err := client.RbacV1().RoleBindings(ns).List(ctx, metav1.ListOptions{})
+	if err != nil || len(bindings.Items) != 0 {
+		t.Errorf("namespace %q has RoleBindings %v (err %v)", ns, bindings.Items, err)
+	}
+	roles, err := client.RbacV1().Roles(ns).List(ctx, metav1.ListOptions{})
+	if err != nil || len(roles.Items) != 0 {
+		t.Errorf("namespace %q has Roles %v (err %v)", ns, roles.Items, err)
+	}
+	secrets, err := client.CoreV1().Secrets(ns).List(ctx, metav1.ListOptions{})
+	if err != nil || len(secrets.Items) != 0 {
+		t.Errorf("namespace %q has Secrets %v (err %v)", ns, secrets.Items, err)
+	}
+}
 
 func TestOperatorSecretAccessReservedNamespaces(t *testing.T) {
 	for _, ns := range []string{"", "default", "kube-system", "kube-node-lease", "kube-public", "mcp-runtime", "mcp-platform", "mcp-observability", "mcp-log-collector", "cert-manager", "registry", "traefik"} {
@@ -19,6 +38,7 @@ func TestOperatorSecretAccessReservedNamespaces(t *testing.T) {
 		if len(client.Actions()) != 0 {
 			t.Errorf("mutated reserved namespace %q", ns)
 		}
+		assertNoAccessObjects(t, client, ns)
 	}
 }
 
@@ -69,6 +89,7 @@ func TestOperatorWorkloadBindingIsNamespaceScoped(t *testing.T) {
 	if err = EnsureOperatorSecretAccess(ctx, denied, "cert-manager"); err == nil || len(denied.Actions()) != 0 {
 		t.Fatalf("cert-manager must receive no workload binding, err=%v actions=%v", err, denied.Actions())
 	}
+	assertNoAccessObjects(t, denied, "cert-manager")
 }
 
 func TestTrustBundleGrantCannotReadSigningKeyOrCreateSecrets(t *testing.T) {
@@ -116,6 +137,7 @@ func TestTrustBundleBootstrapAndProtectedIssuers(t *testing.T) {
 		if err := EnsureOperatorTrustBundleAccess(ctx, denied, ns); err == nil || len(denied.Actions()) != 0 {
 			t.Fatalf("issuer namespace touched: %s", ns)
 		}
+		assertNoAccessObjects(t, denied, ns)
 	}
 	bad := fake.NewSimpleClientset(&rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "mcp-runtime-operator-trust-bundle", Namespace: "traefik"}, RoleRef: rbacv1.RoleRef{Kind: "ClusterRole", Name: "cluster-admin"}})
 	if err := EnsureOperatorTrustBundleAccess(ctx, bad, "traefik"); err == nil {

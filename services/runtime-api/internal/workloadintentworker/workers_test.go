@@ -6,9 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
-	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -548,7 +546,6 @@ func TestRestartWorkerUsesFixedTokenAndResumesPartialCheckpoints(t *testing.T) {
 	}
 
 	// Attempt 2 resumes: MUST skip gateway, patch ui and ingest with the EXACT SAME fixedToken!
-	time.Sleep(5 * time.Millisecond)
 	if err := worker.Reconcile(ctx, "op-1", "rev-op-1", 2); err != nil {
 		t.Fatalf("attempt 2 Reconcile: %v", err)
 	}
@@ -582,6 +579,3 @@ func TestRiverConfigUsesDedicatedQueuesAndSchema(t *testing.T) {
 		t.Fatalf("missing dedicated queue %q", QueueRegistryPublication)
 	}
 }
-
-// Keep unused appsv1 import check clean if fake deployment helper references appsv1.
-var _ = appsv1.Deployment{}

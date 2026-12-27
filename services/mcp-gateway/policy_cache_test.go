@@ -255,3 +255,51 @@ func jsonContains(t *testing.T, body []byte, key string) bool {
 	_, ok := m[key]
 	return ok
 }
+
+// Startup fails closed: an unreadable or invalid policy file aborts startup
+// with the error and leaves the gateway unready, serving nothing from the seed.
+func TestStartPolicyCacheFailsClosedOnInvalidInitialPolicy(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	bad := filepath.Join(dir, "bad.json")
+	if err := os.WriteFile(bad, []byte(`{"schema_version":"invalid"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, file := range map[string]string{"missing file": filepath.Join(dir, "missing.json"), "invalid schema": bad} {
+		file := file
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newCacheTestServer(file)
+			if err := s.startPolicyCache(); err == nil {
+				t.Fatal("startPolicyCache() accepted an invalid initial policy")
+			}
+			if s.loadPolicySnapshot().Ready() {
+				t.Fatal("snapshot ready after failed initial load")
+			}
+			if _, err := s.currentPolicy(); err == nil {
+				t.Fatal("currentPolicy() served a policy that never validated")
+			}
+			rec := httptest.NewRecorder()
+			s.handleReady(rec, httptest.NewRequest(http.MethodGet, "/ready", nil))
+			if rec.Code != http.StatusServiceUnavailable {
+				t.Fatalf("ready = %d, want 503", rec.Code)
+			}
+		})
+	}
+}
+
+// Without a policy file there is nothing to poll: startup activates the
+// stamped default once and returns.
+func TestStartPolicyCacheWithoutFileIsReadyAndDoesNotPoll(t *testing.T) {
+	t.Parallel()
+	s := newCacheTestServer("")
+	if err := s.startPolicyCache(); err != nil {
+		t.Fatal(err)
+	}
+	if !s.loadPolicySnapshot().Ready() {
+		t.Fatal("default policy not activated")
+	}
+	if _, err := s.currentPolicy(); err != nil {
+		t.Fatalf("currentPolicy() error = %v", err)
+	}
+}

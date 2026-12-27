@@ -2,6 +2,7 @@ package operator
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	mcpv1alpha1 "mcp-runtime/api/v1alpha1"
 )
@@ -411,4 +413,73 @@ func TestTraefikEgressConditionReportsAppliedAndUnrestricted(t *testing.T) {
 	if got := drainEvents(recorder); len(got) != 0 {
 		t.Fatalf("healthy states must not emit warnings, got %v", got)
 	}
+}
+
+// An unmanaged NetworkPolicy that selects the Traefik pods only restricts
+// their egress (so the operator must add per-server allow rules) when it
+// isolates egress. This drives policyIsolatesEgress through reconcile.
+func TestTraefikEgressRestrictionFollowsUnmanagedPolicyTypes(t *testing.T) {
+	anyPeer := []networkingv1.NetworkPolicyEgressRule{{}}
+	tests := []struct {
+		name        string
+		policyTypes []networkingv1.PolicyType
+		egress      []networkingv1.NetworkPolicyEgressRule
+		wantPolicy  bool
+	}{
+		{name: "no policyTypes with egress rules isolates egress", egress: anyPeer, wantPolicy: true},
+		{name: "no policyTypes and no rules does not isolate egress"},
+		{name: "ingress only does not isolate egress", policyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress}},
+		{name: "ingress only with egress rules does not isolate egress", policyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress}, egress: anyPeer},
+		{name: "egress listed isolates egress", policyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress}, wantPolicy: true},
+		{name: "ingress and egress listed isolates egress", policyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress, networkingv1.PolicyTypeEgress}, wantPolicy: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			server := egressTestServer(8101)
+			unmanaged := &networkingv1.NetworkPolicy{
+				ObjectMeta: metav1.ObjectMeta{Name: "cluster-policy", Namespace: "traefik"},
+				Spec:       networkingv1.NetworkPolicySpec{PolicyTypes: tc.policyTypes, Egress: tc.egress},
+			}
+			c := fake.NewClientBuilder().WithScheme(traefikEgressScheme(t)).WithObjects(server, unmanaged).Build()
+			r := &MCPServerReconciler{Client: c, Scheme: c.Scheme()}
+			if err := r.reconcileTraefikEgress(context.Background(), server); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := getEgressPolicy(t, c, "traefik", server); ok != tc.wantPolicy {
+				t.Fatalf("egress policy created = %v, want %v", ok, tc.wantPolicy)
+			}
+		})
+	}
+}
+
+func TestTraefikEgressSweeperRunnable(t *testing.T) {
+	ctx := context.Background()
+	gone := egressTestServer(8101)
+	gone.Name = "gone"
+	orphan := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{
+		Name: traefikEgressPolicyName(gone.Namespace, gone.Name), Namespace: "traefik",
+		Labels: traefikEgressLabels(gone.Namespace, gone.Name),
+	}}
+
+	t.Run("removes orphaned policies and returns nil", func(t *testing.T) {
+		c := fake.NewClientBuilder().WithScheme(traefikEgressScheme(t)).WithObjects(orphan.DeepCopy()).Build()
+		r := &MCPServerReconciler{Client: c, Scheme: c.Scheme()}
+		if err := r.traefikEgressSweeper().Start(ctx); err != nil {
+			t.Fatalf("sweeper Start: %v", err)
+		}
+		if _, ok := getEgressPolicy(t, c, "traefik", gone); ok {
+			t.Fatal("orphaned policy must be removed by the sweeper")
+		}
+	})
+
+	t.Run("a failed sweep is not fatal to the manager", func(t *testing.T) {
+		c := fake.NewClientBuilder().WithScheme(traefikEgressScheme(t)).WithObjects(orphan.DeepCopy()).
+			WithInterceptorFuncs(interceptor.Funcs{List: func(context.Context, client.WithWatch, client.ObjectList, ...client.ListOption) error {
+				return errors.New("apiserver unavailable")
+			}}).Build()
+		r := &MCPServerReconciler{Client: c, Scheme: c.Scheme()}
+		if err := r.traefikEgressSweeper().Start(ctx); err != nil {
+			t.Fatalf("sweeper must swallow sweep errors, got %v", err)
+		}
+	})
 }

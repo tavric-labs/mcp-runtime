@@ -2,6 +2,7 @@ package platform
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"mcp-runtime/internal/cli/cluster"
 	"mcp-runtime/internal/cli/core"
+	"mcp-runtime/pkg/k8sclient"
 )
 
 func TestPlatformNamespaceUsesRestrictedAdmission(t *testing.T) {
@@ -112,30 +114,36 @@ func TestPlatformNamespaceCreatedRestricted(t *testing.T) {
 	}
 }
 
-func TestSetupCreatesIngressRoleNamespacesBeforeInstallingIngress(t *testing.T) {
-	rec := &callRecorder{}
-	deps := SetupDeps{
-		ClusterManager: &fakeClusterManager{rec: rec},
-		EnsureNamespace: func(namespace string) error {
-			rec.add("ensure-" + namespace)
-			return nil
-		},
-	}
-	if err := setupClusterSteps(zap.NewNop(), "", "", cluster.IngressOptions{}, deps); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{
-		"cluster-init",
-		"ensure-" + core.ComponentNamespace("platform-api"),
-		"ensure-" + core.ComponentNamespace("analytics-api"),
-		"cluster-config",
-	}
-	if len(rec.calls) != len(want) {
-		t.Fatalf("setup calls = %v, want %v", rec.calls, want)
-	}
-	for i, call := range want {
-		if rec.calls[i] != call {
-			t.Fatalf("setup calls = %v, want %v", rec.calls, want)
+// ingressConfigurerFake is the boundary stand-in for the ingress installer. It
+// fails when the namespaces holding the ingress Roles are not yet in the
+// cluster, which the real API server would do for namespaced resources.
+type ingressConfigurerFake struct {
+	clients *k8sclient.Clients
+}
+
+func (f *ingressConfigurerFake) InitCluster(_, _ string) error { return nil }
+
+func (f *ingressConfigurerFake) ConfigureCluster(cluster.IngressOptions) error {
+	for _, name := range []string{core.ComponentNamespace("platform-api"), core.ComponentNamespace("analytics-api")} {
+		ns, err := f.clients.Clientset.CoreV1().Namespaces().Get(context.Background(), name, metav1.GetOptions{})
+		if err != nil {
+			return fmt.Errorf("ingress install needs namespace %s first: %w", name, err)
 		}
+		if ns.Labels["pod-security.kubernetes.io/enforce"] != "restricted" {
+			return fmt.Errorf("namespace %s is not restricted when ingress is installed: %v", name, ns.Labels)
+		}
+	}
+	return nil
+}
+
+func TestSetupCreatesIngressRoleNamespacesBeforeInstallingIngress(t *testing.T) {
+	clients := newPlatformKubernetesTestClients(nil, nil)
+	swapKubernetesClientsForTest(t, clients)
+	deps := SetupDeps{
+		ClusterManager: &ingressConfigurerFake{clients: clients},
+	}.withDefaults(zap.NewNop())
+
+	if err := setupClusterSteps(zap.NewNop(), "", "", cluster.IngressOptions{}, deps); err != nil {
+		t.Fatalf("ingress was installed before its role namespaces existed: %v", err)
 	}
 }

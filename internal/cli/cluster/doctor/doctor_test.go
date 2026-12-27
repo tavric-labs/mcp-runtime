@@ -2993,3 +2993,319 @@ func TestPrintDoctorReportFooterSummarisesFailures(t *testing.T) {
 		t.Fatalf("passing report printed a footer: %q", buf.String())
 	}
 }
+
+func b64(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+
+func TestCheckPlatformSecretsVerdicts(t *testing.T) {
+	ns := kubectlReply{match: "get namespace", out: "mcp-platform"}
+	keys := func(api, admin, ingest, ui string) []kubectlReply {
+		return []kubectlReply{
+			ns,
+			{match: "{.data.API_KEYS}", out: b64(api)},
+			{match: "{.data.ADMIN_API_KEYS}", out: b64(admin)},
+			{match: "{.data.INGEST_API_KEYS}", out: b64(ingest)},
+			{match: "{.data.UI_API_KEY}", out: b64(ui)},
+		}
+	}
+	missing := func(key string) []kubectlReply {
+		replies := keys("ui-key,other", "ui-key", "ingest", "ui-key")
+		return append([]kubectlReply{{match: "{.data." + key + "}", err: errors.New("NotFound")}}, replies...)
+	}
+	cases := []struct {
+		name      string
+		replies   []kubectlReply
+		wantOK    bool
+		detailHas string
+		remedyHas string
+	}{
+		{"namespace absent skips", []kubectlReply{{match: "get namespace", err: errors.New("NotFound")}}, true, "skipping platform secret checks", ""},
+		{"API_KEYS unreadable", missing("API_KEYS"), false, "missing or API_KEYS key absent", "rerun setup"},
+		{"ADMIN_API_KEYS unreadable", missing("ADMIN_API_KEYS"), false, "missing ADMIN_API_KEYS key", "ADMIN_API_KEYS and UI_API_KEY"},
+		{"INGEST_API_KEYS unreadable", missing("INGEST_API_KEYS"), false, "missing INGEST_API_KEYS key", "INGEST_API_KEYS"},
+		{"UI_API_KEY unreadable", missing("UI_API_KEY"), false, "missing UI_API_KEY key", "UI_API_KEY"},
+		{"empty ingest key", keys("ui-key", "ui-key", "", "ui-key"), false, "is empty", "non-empty API_KEYS"},
+		{"UI key absent from API_KEYS", keys("a,b", "ui-key", "ingest", "ui-key"), false, "UI_API_KEY not present in API_KEYS", "align API_KEYS"},
+		{"UI key absent from ADMIN_API_KEYS", keys("ui-key", "admin-only", "ingest", "ui-key"), false, "UI_API_KEY not present in ADMIN_API_KEYS", "include UI_API_KEY in ADMIN_API_KEYS"},
+		{"aligned keys with spaces around commas", keys("a, ui-key ,b", "x , ui-key", "ingest", "ui-key"), true, "UI_API_KEY is present in API_KEYS and ADMIN_API_KEYS", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertVerdict(t, checkPlatformSecrets(scriptedKubectl(tc.replies...)), "platform secrets", tc.wantOK, tc.detailHas, tc.remedyHas)
+		})
+	}
+}
+
+func TestCheckPlatformPostgresCredentialDriftVerdicts(t *testing.T) {
+	ns := kubectlReply{match: "get namespace", out: "mcp-platform"}
+	pw := kubectlReply{match: "{.data.POSTGRES_PASSWORD}", out: b64("s3cret")}
+	pod := kubectlReply{match: "get pods", out: "mcp-postgres-0"}
+	cases := []struct {
+		name      string
+		replies   []kubectlReply
+		wantOK    bool
+		detailHas string
+		remedyHas string
+	}{
+		{"namespace absent skips", []kubectlReply{{match: "get namespace", err: errors.New("NotFound")}}, true, "skipping database credential check", ""},
+		{"password secret unreadable", []kubectlReply{ns, {match: "{.data.POSTGRES_PASSWORD}", err: errors.New("NotFound")}}, false, "POSTGRES_PASSWORD is missing from", "managed database Secret"},
+		{"password empty", []kubectlReply{ns, {match: "{.data.POSTGRES_PASSWORD}", out: ""}}, false, "is empty or invalid in", "non-empty POSTGRES_PASSWORD"},
+		{"password not base64", []kubectlReply{ns, {match: "{.data.POSTGRES_PASSWORD}", out: "***"}}, false, "is empty or invalid in", "non-empty POSTGRES_PASSWORD"},
+		{"no postgres pod", []kubectlReply{ns, pw, {match: "get pods", out: ""}}, false, "no running Postgres pod was found", "app=mcp-postgres"},
+		{"authentication probe fails", []kubectlReply{ns, pw, pod, {match: "exec -i", err: errors.New("exit status 2"), out: "FATAL: password authentication failed"}}, false, "failed a TCP authentication probe", "ALTER USER"},
+		{"probe returns unexpected output", []kubectlReply{ns, pw, pod, {match: "exec -i", out: "0\n"}}, false, `returned "0" instead of 1`, "ALTER USER"},
+		{"probe succeeds", []kubectlReply{ns, pw, pod, {match: "exec -i", out: "1\n"}}, true, "matches the live database container credential", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertVerdict(t, checkPlatformPostgresCredentialDrift(scriptedKubectl(tc.replies...)), "platform Postgres credential drift", tc.wantOK, tc.detailHas, tc.remedyHas)
+		})
+	}
+}
+
+func TestCheckPendingPodsByNamespaceVerdicts(t *testing.T) {
+	cases := []struct {
+		name      string
+		reply     kubectlReply
+		wantOK    bool
+		detailHas []string
+		remedyHas string
+	}{
+		{"kubectl error", kubectlReply{match: "get pods", err: errors.New("forbidden")}, false, []string{"kubectl error: forbidden"}, "RBAC for listing pods"},
+		{"no pending pods", kubectlReply{match: "get pods", out: "\n  \n"}, true, []string{"no Pending pods across namespaces"}, ""},
+		{"single namespace", kubectlReply{match: "get pods", out: "team-a api-1\nteam-a api-2\n"}, false, []string{"2 pending pods detected (team-a=2)"}, "status.phase=Pending"},
+		{"counts per namespace", kubectlReply{match: "get pods", out: "team-a api-1\nteam-b web-1\nteam-a api-2\n"}, false, []string{"3 pending pods detected", "team-a=2", "team-b=1"}, "status.phase=Pending"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := checkPendingPodsByNamespace(scriptedKubectl(tc.reply))
+			assertVerdict(t, got, "pending pods", tc.wantOK, tc.detailHas[0], tc.remedyHas)
+			for _, want := range tc.detailHas[1:] {
+				if !strings.Contains(got.Detail, want) {
+					t.Errorf("Detail = %q, want it to contain %q", got.Detail, want)
+				}
+			}
+		})
+	}
+}
+
+func TestCheckPlatformTelemetryPipelineVerdicts(t *testing.T) {
+	ns := kubectlReply{match: "get namespace", out: "mcp-observability"}
+	deploy := func(pair string) kubectlReply { return kubectlReply{match: "get deploy", out: pair} }
+	svc := kubectlReply{match: "get service otel-collector", out: "otel-collector"}
+	eps := kubectlReply{match: "get endpoints", out: "10.0.0.7"}
+	cfg := kubectlReply{match: "get configmap otel-collector-config", out: "receivers: {}"}
+	cases := []struct {
+		name      string
+		replies   []kubectlReply
+		wantOK    bool
+		detailHas string
+		remedyHas string
+	}{
+		{"namespace absent skips", []kubectlReply{{match: "get namespace", err: errors.New("NotFound")}}, true, "skipping telemetry check", ""},
+		{"collector deployment missing", []kubectlReply{ns, {match: "get deploy", err: errors.New("NotFound")}}, false, "NotFound", "otel-collector deployment and its ConfigMap"},
+		{"collector not ready", []kubectlReply{ns, deploy("0/1")}, false, "otel-collector 0/1 replicas ready", "logs deploy/otel-collector"},
+		{"service missing", []kubectlReply{ns, deploy("1/1"), {match: "get service", err: errors.New("NotFound")}}, false, "otel-collector Service is unavailable", "restore Service/otel-collector"},
+		{"no endpoints", []kubectlReply{ns, deploy("1/1"), svc, {match: "get endpoints", out: " "}}, false, "has no ready endpoints", "Service selector"},
+		{"endpoints lookup error", []kubectlReply{ns, deploy("1/1"), svc, {match: "get endpoints", err: errors.New("forbidden")}}, false, "has no ready endpoints", "Service selector"},
+		{"configmap missing", []kubectlReply{ns, deploy("1/1"), svc, eps, {match: "get configmap", err: errors.New("NotFound")}}, false, "otel-collector ConfigMap is unavailable", "restore ConfigMap/otel-collector-config"},
+		{"healthy pipeline", []kubectlReply{ns, deploy("2/2"), svc, eps, cfg}, true, "otel-collector 2/2 ready with a Service endpoint", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertVerdict(t, checkPlatformTelemetryPipeline(scriptedKubectl(tc.replies...)), "platform telemetry pipeline", tc.wantOK, tc.detailHas, tc.remedyHas)
+		})
+	}
+}
+
+func TestCheckMCPAuthSecretsVerdicts(t *testing.T) {
+	deployment := kubectlReply{match: "get deployment mcp-auth-server -n mcp-platform -o jsonpath={.metadata.name}", out: "mcp-auth-server"}
+	signingName := func(name string) kubectlReply { return kubectlReply{match: "signing-key", out: name} }
+	ingressTLS := func(name string) kubectlReply { return kubectlReply{match: "get ingress", out: name} }
+	secretKey := func(name, keyPath, value string) kubectlReply {
+		return kubectlReply{match: "get secret " + name + " -n mcp-platform -o jsonpath={.data." + keyPath + "}", out: value}
+	}
+	allKeys := func(signing, tls string) []kubectlReply {
+		return []kubectlReply{
+			secretKey(signing, `private-key\.pem`, b64("pem")),
+			secretKey(tls, `tls\.crt`, b64("crt")),
+			secretKey(tls, `tls\.key`, b64("key")),
+		}
+	}
+	join := func(groups ...[]kubectlReply) []kubectlReply {
+		var out []kubectlReply
+		for _, g := range groups {
+			out = append(out, g...)
+		}
+		return out
+	}
+	cases := []struct {
+		name      string
+		replies   []kubectlReply
+		wantOK    bool
+		detailHas string
+		remedyHas string
+	}{
+		{"mcp-auth not installed", []kubectlReply{{match: "get deployment", err: errors.New("NotFound")}}, true, "not installed; skipping", ""},
+		{"test mode has no secrets to check", []kubectlReply{signingName(""), ingressTLS(""), deployment}, true, "test-mode mcp-auth uses ephemeral signing", ""},
+		{"custom secrets with all keys", join([]kubectlReply{signingName("my-signing"), ingressTLS("my-tls"), deployment}, allKeys("my-signing", "my-tls")), true, "signing key and TLS Secret contain the required keys", ""},
+		{"signing key without ingress falls back to default TLS secret", join([]kubectlReply{signingName("my-signing"), ingressTLS(""), deployment}, allKeys("my-signing", "mcp-auth-server-tls")), true, "contain the required keys", ""},
+		{"default TLS secret is verified when ingress does not name one", []kubectlReply{signingName("my-signing"), ingressTLS(""), deployment, secretKey("my-signing", `private-key\.pem`, b64("pem")), {match: "get secret mcp-auth-server-tls", err: errors.New("NotFound")}}, false, "Secret mcp-auth-server-tls is missing non-empty key tls.crt", "managed mcp-auth TLS Certificate"},
+		{"empty signing key value", []kubectlReply{signingName("my-signing"), ingressTLS("my-tls"), deployment, secretKey("my-signing", `private-key\.pem`, "")}, false, "Secret my-signing is missing non-empty key private-key.pem", "signing-key Secret"},
+		{"TLS key missing", []kubectlReply{signingName("my-signing"), ingressTLS("my-tls"), deployment, secretKey("my-signing", `private-key\.pem`, b64("pem")), secretKey("my-tls", `tls\.crt`, b64("crt")), {match: "get secret my-tls", err: errors.New("NotFound")}}, false, "Secret my-tls is missing non-empty key tls.key", "managed mcp-auth TLS Certificate"},
+		{"ingress TLS only checks the TLS keys", []kubectlReply{signingName(""), ingressTLS("my-tls"), deployment, secretKey("my-tls", `tls\.crt`, b64("crt")), secretKey("my-tls", `tls\.key`, b64("key"))}, true, "contain the required keys", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertVerdict(t, checkMCPAuthSecrets(scriptedKubectl(tc.replies...)), "mcp-auth secrets", tc.wantOK, tc.detailHas, tc.remedyHas)
+		})
+	}
+}
+
+func TestCheckDoctorTLSClusterIssuerVerdicts(t *testing.T) {
+	cases := []struct {
+		name      string
+		issuer    string
+		reply     kubectlReply
+		wantOK    bool
+		detailHas string
+		remedyHas string
+	}{
+		{"unset skips lookup", "", kubectlReply{match: "get clusterissuer"}, true, "MCP_TLS_CLUSTER_ISSUER not set", ""},
+		{"issuer exists", "letsencrypt", kubectlReply{match: "get clusterissuer letsencrypt", out: "letsencrypt\n"}, true, "ClusterIssuer letsencrypt found", ""},
+		{"lookup error", "letsencrypt", kubectlReply{match: "get clusterissuer", err: errors.New(`clusterissuers "letsencrypt" not found`)}, false, `clusterissuers "letsencrypt" not found`, "fix MCP_TLS_CLUSTER_ISSUER"},
+		{"empty answer", "letsencrypt", kubectlReply{match: "get clusterissuer", out: ""}, false, `ClusterIssuer "letsencrypt" not found`, "install the ClusterIssuer first"},
+		{"different name answered", "letsencrypt", kubectlReply{match: "get clusterissuer", out: "other"}, false, `ClusterIssuer "letsencrypt" not found`, "install the ClusterIssuer first"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(doctorEnvTLSClusterIssuer, tc.issuer)
+			assertVerdict(t, checkDoctorTLSClusterIssuer(scriptedKubectl(tc.reply)), "TLS ClusterIssuer", tc.wantOK, tc.detailHas, tc.remedyHas)
+		})
+	}
+}
+
+func TestPlatformAPIIngressPolicyRestrictsPodSelectors(t *testing.T) {
+	policy := func(podSelector string) string {
+		return `{"spec":{"ingress":[{"from":[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"mcp-platform"}}` + podSelector + `}]}]}}`
+	}
+	cases := []struct {
+		name   string
+		policy string
+		wantOK bool
+	}{
+		{"no pod selector admits the whole namespace", policy(""), true},
+		{"empty matchLabels admits the whole namespace", policy(`,"podSelector":{"matchLabels":{}}`), true},
+		{"platform API pods", policy(`,"podSelector":{"matchLabels":{"app":"mcp-platform-api"}}`), true},
+		{"runtime API pods", policy(`,"podSelector":{"matchLabels":{"app":"mcp-runtime-api"}}`), true},
+		{"analytics API pods", policy(`,"podSelector":{"matchLabels":{"app":"mcp-analytics-api"}}`), true},
+		{"unrelated pods only", policy(`,"podSelector":{"matchLabels":{"app":"some-other-app"}}`), false},
+		{"selector without an app label", policy(`,"podSelector":{"matchLabels":{"tier":"api"}}`), false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := checkPlatformAPILiveInventoryNetworkPolicy(scriptedKubectl(
+				kubectlReply{match: "mcpservers", out: "mcp-team-acme\n"},
+				kubectlReply{match: "networkpolicy", out: tc.policy},
+			))
+			if got.OK != tc.wantOK {
+				t.Fatalf("OK = %v, want %v (detail %q)", got.OK, tc.wantOK, got.Detail)
+			}
+		})
+	}
+}
+
+func TestCheckRegistryIngressHostsVerdicts(t *testing.T) {
+	ingress := func(rule, tls string) string {
+		tlsBlock := ""
+		if tls != "" {
+			tlsBlock = fmt.Sprintf(`,"tls":[{"hosts":[%q]}]`, tls)
+		}
+		return fmt.Sprintf(`{"spec":{"rules":[{"host":%q}]%s}}`, rule, tlsBlock)
+	}
+	cfg := func(host, domain string) []kubectlReply {
+		return []kubectlReply{{match: "MCP_REGISTRY_INGRESS_HOST", out: host}, {match: "MCP_PLATFORM_DOMAIN", out: domain}}
+	}
+	cases := []struct {
+		name      string
+		replies   []kubectlReply
+		wantOK    bool
+		detailHas string
+		remedyHas string
+	}{
+		{"kubectl error", []kubectlReply{{match: "get ingress", err: errors.New("refused")}}, false, "kubectl error: refused", "kubeconfig"},
+		{"no bundled ingress", []kubectlReply{{match: "get ingress", out: "  "}}, true, "no bundled registry Ingress", ""},
+		{"malformed ingress JSON", []kubectlReply{{match: "get ingress", out: "{"}}, false, "decode registry Ingress", "kubectl get ingress registry"},
+		{"consistent public install", append([]kubectlReply{{match: "get ingress", out: ingress("registry.example.org", "registry.example.org")}}, cfg("registry.example.org", "example.org")...), true, "platform=\"registry.example.org\"", ""},
+		{"rule host downgraded to placeholder", append([]kubectlReply{{match: "get ingress", out: ingress("registry.local", "registry.example.org")}}, cfg("registry.example.org", "example.org")...), false, `rule host "registry.local" is not in TLS hosts`, `"value":"registry.example.org"`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertVerdict(t, checkRegistryIngressHosts(scriptedKubectl(tc.replies...)), registryIngressHostsCheckName, tc.wantOK, tc.detailHas, tc.remedyHas)
+		})
+	}
+}
+
+func TestDoctorPodWaitsClassifyPullFailuresAndTimeouts(t *testing.T) {
+	status := func(imageID, reason, phase string) []kubectlReply {
+		return []kubectlReply{
+			{match: "containerStatuses[0].imageID", out: imageID},
+			{match: "waiting.reason", out: reason},
+			{match: "{.status.phase}", out: phase},
+		}
+	}
+	pulled := func(k core.KubectlRunner, d time.Duration) error { return waitForDoctorPodImagePulled(k, "p", "ns", d) }
+	succeeded := func(k core.KubectlRunner, d time.Duration) error { return waitForDoctorPodSucceeded(k, "p", "ns", d) }
+	cases := []struct {
+		name     string
+		wait     func(core.KubectlRunner, time.Duration) error
+		replies  []kubectlReply
+		failFast bool // terminal on the first poll, long before the deadline
+		wantErr  error
+		wantText string
+	}{
+		{"pulled when imageID is set", pulled, status("sha256:abc", "", "Running"), true, nil, ""},
+		{"ErrImagePull fails fast", pulled, status("", "ErrImagePull", "Pending"), true, core.ErrDoctorImagePullStatusFailed, "ErrImagePull"},
+		{"ImagePullBackOff fails fast", pulled, status("", "ImagePullBackOff", "Pending"), true, core.ErrDoctorImagePullStatusFailed, "ImagePullBackOff"},
+		{"InvalidImageName fails fast", pulled, status("", "InvalidImageName", "Pending"), true, core.ErrDoctorImagePullStatusFailed, "InvalidImageName"},
+		{"other waiting reason is reported at the deadline", pulled, status("", "ContainerCreating", "Pending"), false, core.ErrDoctorImagePullStatusFailed, "ContainerCreating"},
+		{"phase is reported when no reason is available", pulled, status("", "", "Pending"), false, core.ErrDoctorImagePullStatusFailed, "Pending"},
+		{"unreadable pod reports a timeout", pulled, []kubectlReply{{match: "get pod", err: errors.New("NotFound")}}, false, core.ErrDoctorImagePullStatusFailed, "NotFound"},
+		{"succeeded pod", succeeded, status("", "", "Succeeded"), true, nil, ""},
+		{"failed pod phase fails fast", succeeded, status("", "", "Failed"), true, core.ErrDoctorPodPhaseFailed, "pod phase Failed"},
+		{"ErrImagePull while waiting to succeed fails fast", succeeded, status("", "ErrImagePull", "Pending"), true, core.ErrDoctorImagePullStatusFailed, "ErrImagePull"},
+		{"ImagePullBackOff while waiting to succeed fails fast", succeeded, status("", "ImagePullBackOff", "Pending"), true, core.ErrDoctorImagePullStatusFailed, "ImagePullBackOff"},
+		{"InvalidImageName while waiting to succeed fails fast", succeeded, status("", "InvalidImageName", "Pending"), true, core.ErrDoctorImagePullStatusFailed, "InvalidImageName"},
+		{"still running at the deadline", succeeded, status("", "", "Running"), false, core.ErrDoctorImagePullStatusFailed, "Running"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Fast-fail cases get a one-minute deadline and must still return
+			// within the hard limit below; the others end at a short deadline.
+			deadline := 20 * time.Millisecond
+			if tc.failFast {
+				deadline = time.Minute
+			}
+			result := make(chan error, 1)
+			kubectl := scriptedKubectl(tc.replies...)
+			go func() { result <- tc.wait(kubectl, deadline) }()
+			var err error
+			select {
+			case err = <-result:
+			case <-time.After(10 * time.Second):
+				t.Fatal("wait did not return within 10s: a terminal pod state must not wait for the deadline")
+			}
+			if tc.wantErr == nil {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("error = %v, want errors.Is %v", err, tc.wantErr)
+			}
+			if !strings.Contains(err.Error(), tc.wantText) {
+				t.Fatalf("error = %q, want it to contain %q", err.Error(), tc.wantText)
+			}
+		})
+	}
+}

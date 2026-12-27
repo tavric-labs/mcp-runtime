@@ -84,14 +84,14 @@ func TestEnableNativeAuthForSetupRejectsHTTPRealm(t *testing.T) {
 	}
 }
 
-type recordingCredentialCreator struct{ calls int }
+type recordingCredentialCreator struct{ t *testing.T }
 
 func (r *recordingCredentialCreator) CheckRegistryAdmin(context.Context) error { return nil }
 func (r *recordingCredentialCreator) WaitRegistryAdminReady(context.Context, func(string)) error {
 	return nil
 }
 func (r *recordingCredentialCreator) CreateRegistryPullCredential(context.Context, registryauth.PullScope) (platformapi.RegistryPullCredential, error) {
-	r.calls++
+	r.t.Errorf("no credentials may be issued before the broker check passes")
 	return platformapi.RegistryPullCredential{}, errors.New("unexpected credential issuance")
 }
 
@@ -109,13 +109,10 @@ func TestConfigureNativeAuthRequiresAcknowledgedBundledBroker(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	api := &recordingCredentialCreator{}
+	api := &recordingCredentialCreator{t: t}
 	err := configureNativeAuth(ctx, &k8sclient.Clients{Clientset: cs}, api, nativeAuthOptions{Realm: "https://p.example.com/api/v1/registry/token"})
 	if err == nil || !strings.Contains(err.Error(), "--allow-bundled-broker") {
 		t.Fatalf("bundled broker must require acknowledgement, got %v", err)
-	}
-	if api.calls != 0 {
-		t.Fatal("no credentials may be issued before the broker check passes")
 	}
 
 	var buf bytes.Buffer

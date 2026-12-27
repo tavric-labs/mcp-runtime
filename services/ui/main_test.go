@@ -76,6 +76,10 @@ func readStaticAsset(t *testing.T, path string) []byte {
 	body, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
+			// static/ is committed, so in CI a missing asset is a real failure.
+			if os.Getenv("CI") != "" {
+				t.Fatalf("static asset %s not found in CI", path)
+			}
 			t.Skipf("static asset %s not found; run the frontend build first", path)
 		}
 		t.Fatalf("read %s: %v", path, err)

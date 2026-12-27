@@ -40,14 +40,17 @@ func TestServiceAccountAuthenticate(t *testing.T) {
 func TestServiceAccountAuthenticateCachesSuccess(t *testing.T) {
 	t.Parallel()
 	fc := newFakeCluster(t)
-	a, calls := fc.authenticator(), &fc.reviewCalls
-	for i := 0; i < 3; i++ {
-		if _, ok := a.Authenticate(context.Background(), "tok"); !ok {
-			t.Fatal("expected authenticated")
+	a := fc.authenticator()
+	want := workloadIdentity{Namespace: "mcp-servers-org", Server: "srv", UID: "srv-uid"}
+	for i := 1; i <= 3; i++ {
+		id, ok := a.Authenticate(context.Background(), "tok")
+		if !ok || id != want {
+			t.Fatalf("call %d: Authenticate = %+v, %v; want %+v, true", i, id, ok, want)
 		}
 	}
-	if calls.Load() != 1 {
-		t.Fatalf("tokenreview calls = %d, want 1", calls.Load())
+	// Boundary observation: repeated calls cost a single TokenReview.
+	if n := fc.reviewCalls.Load(); n != 1 {
+		t.Fatalf("tokenreview calls = %d, want 1", n)
 	}
 	if _, ok := a.Authenticate(context.Background(), ""); ok {
 		t.Fatal("empty token must not authenticate")
@@ -69,14 +72,16 @@ func TestAuthAcceptsServiceAccountToken(t *testing.T) {
 		{"api key still works", map[string]string{"x-api-key": "k"}, http.StatusNoContent},
 		{"no credentials", nil, http.StatusUnauthorized},
 	} {
-		req := httptest.NewRequest(http.MethodPost, "/events", nil)
-		for k, v := range tc.header {
-			req.Header.Set(k, v)
-		}
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		if rec.Code != tc.want {
-			t.Fatalf("%s: status = %d, want %d", tc.name, rec.Code, tc.want)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/events", nil)
+			for k, v := range tc.header {
+				req.Header.Set(k, v)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != tc.want {
+				t.Fatalf("status = %d, want %d", rec.Code, tc.want)
+			}
+		})
 	}
 }

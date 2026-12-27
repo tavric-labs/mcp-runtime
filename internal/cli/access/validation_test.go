@@ -27,3 +27,32 @@ func TestValidateAccessResourceInputErrors(t *testing.T) {
 		}
 	})
 }
+
+func TestValidateAccessResourceInputRejectsUnsafeNamesAndNamespaces(t *testing.T) {
+	cases := map[string][2]string{
+		"empty name":            {"", "mcp-servers-org"},
+		"whitespace name":       {"  ", "mcp-servers-org"},
+		"path traversal":        {"../grant", "mcp-servers-org"},
+		"slash":                 {"a/b", "mcp-servers-org"},
+		"underscore":            {"grant_one", "mcp-servers-org"},
+		"leading hyphen":        {"-grant", "mcp-servers-org"},
+		"trailing newline name": {"grant\n", "mcp-servers-org"},
+		"newline namespace":     {"grant-one", "ns\nother"},
+		"tab namespace":         {"grant-one", "ns\tother"},
+		"empty namespace":       {"grant-one", ""},
+	}
+	for name, in := range cases {
+		t.Run(name, func(t *testing.T) {
+			if n, ns, err := validateAccessResourceInput(in[0], in[1]); err == nil {
+				t.Fatalf("accepted name=%q namespace=%q", n, ns)
+			}
+		})
+	}
+}
+
+func TestValidateAccessResourceInputTrimsNamespace(t *testing.T) {
+	_, ns, err := validateAccessResourceInput("grant-one", "  mcp-servers-org  ")
+	if err != nil || ns != "mcp-servers-org" {
+		t.Fatalf("namespace = %q, err = %v", ns, err)
+	}
+}

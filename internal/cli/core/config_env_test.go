@@ -1,122 +1,134 @@
 package core
 
 import (
-	"os"
 	"testing"
 	"time"
 )
 
+// cliConfigEnvKeys are the variables LoadCLIConfig reads for the fields asserted
+// below. Each test blanks them with t.Setenv first so an ambient value cannot
+// leak in, and t.Setenv restores the original (set or unset) state afterwards.
+var cliConfigEnvKeys = []string{
+	"MCP_DEPLOYMENT_TIMEOUT", "MCP_CERT_TIMEOUT", "MCP_HELPER_POD_TIMEOUT",
+	"MCP_REGISTRY_PORT", "MCP_KUBERNETES_API_PORT", "MCP_SKOPEO_IMAGE",
+	"MCP_OPERATOR_IMAGE", "MCP_DEFAULT_SERVER_PORT", "MCP_CLUSTER_NAME",
+	"PROVISIONED_REGISTRY_URL", "PROVISIONED_REGISTRY_USERNAME", "PROVISIONED_REGISTRY_PASSWORD",
+}
+
+func clearCLIConfigEnv(t *testing.T) {
+	t.Helper()
+	for _, key := range cliConfigEnvKeys {
+		t.Setenv(key, "")
+	}
+}
+
 func TestLoadCLIConfig(t *testing.T) {
-	// Save original env vars
-	origDeployTimeout := os.Getenv("MCP_DEPLOYMENT_TIMEOUT")
-	origCertTimeout := os.Getenv("MCP_CERT_TIMEOUT")
-	origHelperTimeout := os.Getenv("MCP_HELPER_POD_TIMEOUT")
-	origRegistryPort := os.Getenv("MCP_REGISTRY_PORT")
-	origSkopeoImage := os.Getenv("MCP_SKOPEO_IMAGE")
-	origOperatorImage := os.Getenv("MCP_OPERATOR_IMAGE")
-	origServerPort := os.Getenv("MCP_DEFAULT_SERVER_PORT")
+	defaults := cliConfigExpectation{
+		deploymentTimeout: defaultDeploymentTimeout,
+		certTimeout:       defaultCertTimeout,
+		helperPodTimeout:  defaultHelperPodTimeout,
+		registryPort:      defaultRegistryPort,
+		skopeoImage:       defaultSkopeoImage,
+		operatorImage:     "",
+		defaultServerPort: defaultServerPort,
+	}
 
-	// Restore on cleanup
-	defer func() {
-		os.Setenv("MCP_DEPLOYMENT_TIMEOUT", origDeployTimeout)
-		os.Setenv("MCP_CERT_TIMEOUT", origCertTimeout)
-		os.Setenv("MCP_HELPER_POD_TIMEOUT", origHelperTimeout)
-		os.Setenv("MCP_REGISTRY_PORT", origRegistryPort)
-		os.Setenv("MCP_SKOPEO_IMAGE", origSkopeoImage)
-		os.Setenv("MCP_OPERATOR_IMAGE", origOperatorImage)
-		os.Setenv("MCP_DEFAULT_SERVER_PORT", origServerPort)
-	}()
-
-	t.Run("uses defaults when env vars not set", func(t *testing.T) {
-		os.Unsetenv("MCP_DEPLOYMENT_TIMEOUT")
-		os.Unsetenv("MCP_CERT_TIMEOUT")
-		os.Unsetenv("MCP_HELPER_POD_TIMEOUT")
-		os.Unsetenv("MCP_REGISTRY_PORT")
-		os.Unsetenv("MCP_SKOPEO_IMAGE")
-		os.Unsetenv("MCP_OPERATOR_IMAGE")
-		os.Unsetenv("MCP_DEFAULT_SERVER_PORT")
-
-		cfg := LoadCLIConfig()
-		if cfg == nil {
-			t.Fatal("LoadCLIConfig returned nil")
-		}
-
-		assertCLIConfig(t, *cfg, cliConfigExpectation{
-			deploymentTimeout: defaultDeploymentTimeout,
-			certTimeout:       defaultCertTimeout,
-			helperPodTimeout:  defaultHelperPodTimeout,
-			registryPort:      defaultRegistryPort,
-			skopeoImage:       defaultSkopeoImage,
-			operatorImage:     "",
-			defaultServerPort: defaultServerPort,
+	for _, tc := range []struct {
+		name string
+		env  map[string]string
+		want cliConfigExpectation
+	}{
+		{name: "uses defaults when env vars not set", env: nil, want: defaults},
+		{
+			name: "reads env vars when set",
+			env: map[string]string{
+				"MCP_DEPLOYMENT_TIMEOUT":  "10m",
+				"MCP_CERT_TIMEOUT":        "2m",
+				"MCP_HELPER_POD_TIMEOUT":  "4m",
+				"MCP_REGISTRY_PORT":       "5001",
+				"MCP_SKOPEO_IMAGE":        "custom/skopeo:v2",
+				"MCP_OPERATOR_IMAGE":      "custom/operator:v1",
+				"MCP_DEFAULT_SERVER_PORT": "9000",
+			},
+			want: cliConfigExpectation{
+				deploymentTimeout: 10 * time.Minute,
+				certTimeout:       2 * time.Minute,
+				helperPodTimeout:  4 * time.Minute,
+				registryPort:      5001,
+				skopeoImage:       "custom/skopeo:v2",
+				operatorImage:     "custom/operator:v1",
+				defaultServerPort: 9000,
+			},
+		},
+		{
+			name: "invalid values fall back to defaults",
+			env: map[string]string{
+				"MCP_DEPLOYMENT_TIMEOUT":  "invalid",
+				"MCP_CERT_TIMEOUT":        "invalid",
+				"MCP_HELPER_POD_TIMEOUT":  "invalid",
+				"MCP_REGISTRY_PORT":       "not-a-number",
+				"MCP_DEFAULT_SERVER_PORT": "-1",
+			},
+			want: defaults,
+		},
+		{
+			name: "zero port falls back to the default",
+			env:  map[string]string{"MCP_REGISTRY_PORT": "0", "MCP_DEFAULT_SERVER_PORT": "0"},
+			want: defaults,
+		},
+		{
+			name: "duration without a unit falls back to the default",
+			env:  map[string]string{"MCP_CERT_TIMEOUT": "30"},
+			want: defaults,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clearCLIConfigEnv(t)
+			for key, value := range tc.env {
+				t.Setenv(key, value)
+			}
+			cfg := LoadCLIConfig()
+			if cfg == nil {
+				t.Fatal("LoadCLIConfig returned nil")
+			}
+			assertCLIConfig(t, *cfg, tc.want)
 		})
-	})
+	}
+}
 
-	t.Run("reads env vars when set", func(t *testing.T) {
-		os.Setenv("MCP_DEPLOYMENT_TIMEOUT", "10m")
-		os.Setenv("MCP_CERT_TIMEOUT", "2m")
-		os.Setenv("MCP_HELPER_POD_TIMEOUT", "4m")
-		os.Setenv("MCP_REGISTRY_PORT", "5001")
-		os.Setenv("MCP_SKOPEO_IMAGE", "custom/skopeo:v2")
-		os.Setenv("MCP_OPERATOR_IMAGE", "custom/operator:v1")
-		os.Setenv("MCP_DEFAULT_SERVER_PORT", "9000")
-
-		cfg := LoadCLIConfig()
-		if cfg == nil {
-			t.Fatal("LoadCLIConfig returned nil")
-		}
-
-		assertCLIConfig(t, *cfg, cliConfigExpectation{
-			deploymentTimeout: 10 * time.Minute,
-			certTimeout:       2 * time.Minute,
-			helperPodTimeout:  4 * time.Minute,
-			registryPort:      5001,
-			skopeoImage:       "custom/skopeo:v2",
-			operatorImage:     "custom/operator:v1",
-			defaultServerPort: 9000,
+func TestLoadCLIConfigKubernetesAPIPortAndClusterName(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		env         map[string]string
+		wantAPIPort int
+		wantCluster string
+	}{
+		{name: "defaults", env: nil, wantAPIPort: 6443, wantCluster: "local"},
+		{name: "configured", env: map[string]string{"MCP_KUBERNETES_API_PORT": "16443", "MCP_CLUSTER_NAME": "prod-eu"}, wantAPIPort: 16443, wantCluster: "prod-eu"},
+		{name: "invalid port keeps default", env: map[string]string{"MCP_KUBERNETES_API_PORT": "https"}, wantAPIPort: 6443, wantCluster: "local"},
+		{name: "negative port keeps default", env: map[string]string{"MCP_KUBERNETES_API_PORT": "-6443"}, wantAPIPort: 6443, wantCluster: "local"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clearCLIConfigEnv(t)
+			for key, value := range tc.env {
+				t.Setenv(key, value)
+			}
+			cfg := LoadCLIConfig()
+			if cfg.KubernetesAPIPort != tc.wantAPIPort {
+				t.Errorf("KubernetesAPIPort = %d, want %d", cfg.KubernetesAPIPort, tc.wantAPIPort)
+			}
+			if cfg.ClusterName != tc.wantCluster {
+				t.Errorf("ClusterName = %q, want %q", cfg.ClusterName, tc.wantCluster)
+			}
 		})
-	})
-
-	t.Run("handles invalid values gracefully", func(t *testing.T) {
-		os.Setenv("MCP_DEPLOYMENT_TIMEOUT", "invalid")
-		os.Setenv("MCP_CERT_TIMEOUT", "invalid")
-		os.Setenv("MCP_HELPER_POD_TIMEOUT", "invalid")
-		os.Setenv("MCP_REGISTRY_PORT", "not-a-number")
-		os.Setenv("MCP_DEFAULT_SERVER_PORT", "-1")
-		os.Setenv("MCP_SKOPEO_IMAGE", "")
-		os.Setenv("MCP_OPERATOR_IMAGE", "")
-
-		cfg := LoadCLIConfig()
-		if cfg == nil {
-			t.Fatal("LoadCLIConfig returned nil")
-		}
-
-		assertCLIConfig(t, *cfg, cliConfigExpectation{
-			deploymentTimeout: defaultDeploymentTimeout,
-			certTimeout:       defaultCertTimeout,
-			helperPodTimeout:  defaultHelperPodTimeout,
-			registryPort:      defaultRegistryPort,
-			skopeoImage:       defaultSkopeoImage,
-			operatorImage:     "",
-			defaultServerPort: defaultServerPort,
-		})
-	})
+	}
 }
 
 func TestProvisionedRegistryConfig(t *testing.T) {
-	origURL := os.Getenv("PROVISIONED_REGISTRY_URL")
-	origUser := os.Getenv("PROVISIONED_REGISTRY_USERNAME")
-	origPass := os.Getenv("PROVISIONED_REGISTRY_PASSWORD")
-
-	defer func() {
-		os.Setenv("PROVISIONED_REGISTRY_URL", origURL)
-		os.Setenv("PROVISIONED_REGISTRY_USERNAME", origUser)
-		os.Setenv("PROVISIONED_REGISTRY_PASSWORD", origPass)
-	}()
-
-	os.Setenv("PROVISIONED_REGISTRY_URL", "registry.example.com")
-	os.Setenv("PROVISIONED_REGISTRY_USERNAME", "user")
-	os.Setenv("PROVISIONED_REGISTRY_PASSWORD", "pass")
+	clearCLIConfigEnv(t)
+	t.Setenv("PROVISIONED_REGISTRY_URL", "registry.example.com")
+	t.Setenv("PROVISIONED_REGISTRY_USERNAME", "user")
+	t.Setenv("PROVISIONED_REGISTRY_PASSWORD", "pass")
 
 	cfg := LoadCLIConfig()
 

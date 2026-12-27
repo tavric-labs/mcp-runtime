@@ -3,13 +3,16 @@ package operator
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	mcpv1alpha1 "mcp-runtime/api/v1alpha1"
@@ -454,5 +457,179 @@ func TestRenderGatewayPolicyCarriesPublicPathsAtSchemaV7(t *testing.T) {
 	}
 	if err := policy.Validate(doc); err != nil {
 		t.Fatalf("rendered policy failed validation: %v", err)
+	}
+}
+
+// Grant rules render explicit decisions and trust levels verbatim, and apply
+// the documented defaults only when a field is empty.
+func TestRenderGatewayPolicyGrantRuleDefaults(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = mcpv1alpha1.AddToScheme(scheme)
+	server := &mcpv1alpha1.MCPServer{
+		ObjectMeta: metav1.ObjectMeta{Name: "docs", Namespace: "servers"},
+		Spec:       mcpv1alpha1.MCPServerSpec{Tools: []mcpv1alpha1.ToolConfig{{Name: "search", SideEffect: mcpv1alpha1.ToolSideEffectRead}}},
+	}
+	grant := func(name string, maxTrust mcpv1alpha1.TrustLevel, tools []mcpv1alpha1.ToolRule, prims []mcpv1alpha1.PrimitiveRule) *mcpv1alpha1.MCPAccessGrant {
+		return &mcpv1alpha1.MCPAccessGrant{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "servers"},
+			Spec: mcpv1alpha1.MCPAccessGrantSpec{
+				ServerRef:      mcpv1alpha1.ServerReference{Name: "docs", Namespace: "servers"},
+				Subject:        mcpv1alpha1.SubjectRef{AgentID: "agent-" + name},
+				MaxTrust:       maxTrust,
+				ToolRules:      tools,
+				PrimitiveRules: prims,
+			},
+		}
+	}
+	tests := []struct {
+		name         string
+		grant        *mcpv1alpha1.MCPAccessGrant
+		wantMaxTrust string
+		wantTools    []policy.ToolAccess
+		wantPrims    []policy.PrimitiveRule
+	}{
+		{
+			name: "empty decision renders allow and empty trust renders low",
+			grant: grant("empty", "", []mcpv1alpha1.ToolRule{
+				{Name: "search", Decision: ""},
+			}, []mcpv1alpha1.PrimitiveRule{
+				{Kind: "prompt", Pattern: "deploy", Decision: ""},
+			}),
+			wantMaxTrust: "low",
+			wantTools:    []policy.ToolAccess{{Name: "search", Decision: "allow", RequiredTrust: "low"}},
+			wantPrims:    []policy.PrimitiveRule{{Kind: "prompt", Pattern: "deploy", Decision: "allow"}},
+		},
+		{
+			name: "explicit deny stays deny and explicit trust is kept",
+			grant: grant("explicit", mcpv1alpha1.TrustLevelHigh, []mcpv1alpha1.ToolRule{
+				{Name: "search", Decision: mcpv1alpha1.PolicyDecisionDeny, RequiredTrust: mcpv1alpha1.TrustLevelMedium},
+			}, []mcpv1alpha1.PrimitiveRule{
+				{Kind: "resource", Pattern: "file:///secret/*", Decision: mcpv1alpha1.PolicyDecisionDeny},
+			}),
+			wantMaxTrust: "high",
+			wantTools:    []policy.ToolAccess{{Name: "search", Decision: "deny", RequiredTrust: "medium"}},
+			wantPrims:    []policy.PrimitiveRule{{Kind: "resource", Pattern: "file:///secret/*", Decision: "deny"}},
+		},
+		{
+			name: "explicit allow stays allow",
+			grant: grant("allow", mcpv1alpha1.TrustLevelMedium, []mcpv1alpha1.ToolRule{
+				{Name: "search", Decision: mcpv1alpha1.PolicyDecisionAllow},
+			}, nil),
+			wantMaxTrust: "medium",
+			wantTools:    []policy.ToolAccess{{Name: "search", Decision: "allow", RequiredTrust: "low"}},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			c := fake.NewClientBuilder().WithScheme(scheme).WithIndex(&mcpv1alpha1.MCPAccessGrant{}, grantTargetServerIndex, grantTargetServerKeys).WithObjects(server, tc.grant).Build()
+			r := MCPServerReconciler{GatewayProxyImage: "example.com/mcp-gateway:test", Client: c, Scheme: scheme}
+			doc, err := r.renderGatewayPolicy(context.Background(), server)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(doc.Grants) != 1 {
+				t.Fatalf("rendered %d grants, want 1", len(doc.Grants))
+			}
+			got := doc.Grants[0]
+			if got.MaxTrust != tc.wantMaxTrust {
+				t.Fatalf("max trust = %q, want %q", got.MaxTrust, tc.wantMaxTrust)
+			}
+			if !slices.Equal(got.ToolRules, tc.wantTools) {
+				t.Fatalf("tool rules = %+v, want %+v", got.ToolRules, tc.wantTools)
+			}
+			if !slices.Equal(got.PrimitiveRules, tc.wantPrims) {
+				t.Fatalf("primitive rules = %+v, want %+v", got.PrimitiveRules, tc.wantPrims)
+			}
+		})
+	}
+}
+
+func TestReconcilePolicyConfigMapFailsClosedOnUnpublishablePolicy(t *testing.T) {
+	const lastKnownGood = `{"last":"known-good"}`
+	tests := []struct {
+		name    string
+		mutate  func(*mcpv1alpha1.MCPServer)
+		grant   bool
+		wantErr string
+	}{
+		{
+			name: "header auth with a grant cannot render",
+			mutate: func(s *mcpv1alpha1.MCPServer) {
+				s.Spec.Auth = &mcpv1alpha1.AuthConfig{Mode: "header", Headers: []string{"X-Key"}}
+			},
+			grant:   true,
+			wantErr: "cannot use grants, sessions, or session identity",
+		},
+		{
+			name:    "credential bindings without an enforced policy fail validation",
+			mutate:  func(s *mcpv1alpha1.MCPServer) { s.Spec.CredentialBindings = []string{"binding-a"} },
+			wantErr: "is invalid",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			scheme := runtime.NewScheme()
+			_ = mcpv1alpha1.AddToScheme(scheme)
+			_ = corev1.AddToScheme(scheme)
+			server := &mcpv1alpha1.MCPServer{
+				ObjectMeta: metav1.ObjectMeta{Name: "pilot", Namespace: "servers", UID: "server-uid"},
+				Spec:       mcpv1alpha1.MCPServerSpec{Tools: []mcpv1alpha1.ToolConfig{{Name: "echo", SideEffect: mcpv1alpha1.ToolSideEffectRead}}},
+			}
+			tc.mutate(server)
+			existing := &corev1.ConfigMap{
+				ObjectMeta: metav1.ObjectMeta{Name: gatewayPolicyConfigMapName("pilot"), Namespace: "servers"},
+				Data:       map[string]string{gatewayPolicyFileName: lastKnownGood},
+			}
+			objs := []client.Object{server, existing}
+			if tc.grant {
+				objs = append(objs, &mcpv1alpha1.MCPAccessGrant{
+					ObjectMeta: metav1.ObjectMeta{Name: "g", Namespace: "servers"},
+					Spec: mcpv1alpha1.MCPAccessGrantSpec{
+						ServerRef: mcpv1alpha1.ServerReference{Name: "pilot", Namespace: "servers"},
+						Subject:   mcpv1alpha1.SubjectRef{AgentID: "agent-a"},
+					},
+				})
+			}
+			c := fake.NewClientBuilder().WithScheme(scheme).WithIndex(&mcpv1alpha1.MCPAccessGrant{}, grantTargetServerIndex, grantTargetServerKeys).WithObjects(objs...).Build()
+			r := MCPServerReconciler{GatewayProxyImage: "example.com/mcp-gateway:test", Client: c, Scheme: scheme}
+
+			err := r.reconcilePolicyConfigMap(context.Background(), server)
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("err = %v, want it to contain %q", err, tc.wantErr)
+			}
+			var got corev1.ConfigMap
+			if err := c.Get(context.Background(), client.ObjectKeyFromObject(existing), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Data[gatewayPolicyFileName] != lastKnownGood {
+				t.Fatalf("last-known-good policy was overwritten: %q", got.Data[gatewayPolicyFileName])
+			}
+		})
+	}
+}
+
+func TestReconcilePolicyConfigMapRemovedWhenGatewayDisabled(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = mcpv1alpha1.AddToScheme(scheme)
+	_ = corev1.AddToScheme(scheme)
+	server := &mcpv1alpha1.MCPServer{
+		ObjectMeta: metav1.ObjectMeta{Name: "pilot", Namespace: "servers"},
+		Spec:       mcpv1alpha1.MCPServerSpec{Gateway: &mcpv1alpha1.GatewayConfig{Enabled: mcpv1alpha1.BoolPtr(false)}},
+	}
+	configMap := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: gatewayPolicyConfigMapName("pilot"), Namespace: "servers"}}
+	other := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: gatewayPolicyConfigMapName("other"), Namespace: "servers"}}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(server, configMap, other).Build()
+	r := MCPServerReconciler{Client: c, Scheme: scheme}
+
+	for i := 0; i < 2; i++ { // the second pass finds nothing to delete and must not fail
+		if err := r.reconcilePolicyConfigMap(context.Background(), server); err != nil {
+			t.Fatalf("reconcile %d: %v", i, err)
+		}
+	}
+	if err := c.Get(context.Background(), client.ObjectKeyFromObject(configMap), &corev1.ConfigMap{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("policy ConfigMap of a gateway-less server must be deleted, got %v", err)
+	}
+	if err := c.Get(context.Background(), client.ObjectKeyFromObject(other), &corev1.ConfigMap{}); err != nil {
+		t.Fatalf("another server's policy ConfigMap must be kept: %v", err)
 	}
 }

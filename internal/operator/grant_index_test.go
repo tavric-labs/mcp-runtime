@@ -99,6 +99,33 @@ func TestGrantIndexRegistrationError(t *testing.T) {
 	}
 }
 
+func TestGrantTargetServerKeys(t *testing.T) {
+	tests := []struct {
+		name  string
+		grant *mcpv1alpha1.MCPAccessGrant
+		want  []string
+	}{
+		{name: "empty server namespace defaults to the grant namespace", grant: indexedGrant("g", "team-a", "server", ""), want: []string{"team-a/server"}},
+		{name: "whitespace-only server namespace defaults to the grant namespace", grant: indexedGrant("g", "team-a", "server", "  "), want: []string{"team-a/server"}},
+		{name: "cross-namespace reference targets the referenced namespace", grant: indexedGrant("g", "recipient", "server", "team-b"), want: []string{"team-b/server"}},
+		{name: "referenced namespace is trimmed", grant: indexedGrant("g", "recipient", "server", " team-b "), want: []string{"team-b/server"}},
+		{name: "grant without a server name is not indexed", grant: indexedGrant("g", "team-a", "", "team-b"), want: nil},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := grantTargetServerKeys(test.grant)
+			if len(got) != len(test.want) {
+				t.Fatalf("grantTargetServerKeys() = %v, want %v", got, test.want)
+			}
+			for i := range got {
+				if got[i] != test.want[i] {
+					t.Errorf("grantTargetServerKeys()[%d] = %q, want %q", i, got[i], test.want[i])
+				}
+			}
+		})
+	}
+}
+
 // BenchmarkGrantTargetLookup isolates the informer lookup and deep-copy work
 // replaced by MatchingFields. It does not measure full reconciliation or API I/O.
 func BenchmarkGrantTargetLookup(b *testing.B) {

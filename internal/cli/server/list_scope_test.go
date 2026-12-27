@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"go.uber.org/zap"
@@ -27,16 +28,18 @@ func TestListServersTeamFilter(t *testing.T) {
 		{"missing namespace fails closed", http.StatusOK, `{"team":{"slug":"acme"}}`, http.StatusOK, "has no namespace", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			teamCalls, listCalls := 0, 0
+			var mu sync.Mutex
+			requested := map[string]bool{}
 			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("content-type", "application/json")
+				mu.Lock()
+				requested[r.URL.Path] = true
+				mu.Unlock()
 				switch r.URL.Path {
 				case "/api/v1/runtime/teams/acme":
-					teamCalls++
 					w.WriteHeader(tc.teamStatus)
 					_, _ = w.Write([]byte(tc.teamBody))
 				case "/api/v1/runtime/servers":
-					listCalls++
 					if got := r.URL.Query().Get("namespace"); got != "mcp-team-acme" {
 						t.Errorf("namespace = %q", got)
 					}
@@ -61,8 +64,10 @@ func TestListServersTeamFilter(t *testing.T) {
 			} else if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("error = %v, want %q", err, tc.wantErr)
 			}
-			if teamCalls != 1 || (listCalls == 1) != tc.wantList {
-				t.Fatalf("team calls=%d list calls=%d", teamCalls, listCalls)
+			mu.Lock()
+			defer mu.Unlock()
+			if !requested["/api/v1/runtime/teams/acme"] || requested["/api/v1/runtime/servers"] != tc.wantList {
+				t.Fatalf("requested paths = %v, want team lookup and server list=%v", requested, tc.wantList)
 			}
 			if len(mock.Commands) != 0 {
 				t.Fatal("platform list fell back to kubectl")

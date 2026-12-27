@@ -3,6 +3,7 @@ package credentialbroker
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -46,9 +47,76 @@ func TestRegistryAcceptsOnlyKubernetesReaders(t *testing.T) {
 		if err := r.Register(kind, stubReader{}); err == nil {
 			t.Errorf("%s reader was registered", kind)
 		}
-		// Even a map literal that bypasses Register never yields a cloud reader.
-		if (Registry{kind: stubReader{}}).Reader(kind) != nil {
-			t.Errorf("%s reader resolved", kind)
-		}
+		t.Run("map literal bypassing Register never yields "+kind, func(t *testing.T) {
+			if (Registry{kind: stubReader{}}).Reader(kind) != nil {
+				t.Errorf("%s reader resolved", kind)
+			}
+		})
+	}
+}
+
+func TestRegistryRegister(t *testing.T) {
+	tests := []struct {
+		name       string
+		kind       string
+		reader     Provider
+		wantErr    string
+		wantIs     error
+		wantReader bool
+	}{
+		{name: "supported kind with reader is registered", kind: "kubernetes", reader: stubReader{}, wantReader: true},
+		{name: "nil reader is rejected", kind: "kubernetes", reader: nil, wantErr: "reader is required"},
+		{name: "nil reader is rejected before the kind check", kind: "gcp", reader: nil, wantErr: "reader is required"},
+		{name: "known unsupported kind is rejected", kind: "vault", reader: stubReader{}, wantIs: ErrProviderNotSupported, wantErr: `register "vault"`},
+		{name: "unknown kind is rejected", kind: "mystery", reader: stubReader{}, wantIs: ErrProviderNotSupported, wantErr: `register "mystery"`},
+		{name: "empty kind is rejected", kind: "", reader: stubReader{}, wantIs: ErrProviderNotSupported},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r := Registry{}
+			err := r.Register(tc.kind, tc.reader)
+			if tc.wantErr == "" && tc.wantIs == nil {
+				if err != nil {
+					t.Fatalf("Register() = %v, want nil", err)
+				}
+			} else {
+				if err == nil {
+					t.Fatalf("Register() = nil, want error")
+				}
+				if tc.wantIs != nil && !errors.Is(err, tc.wantIs) {
+					t.Fatalf("Register() = %v, want errors.Is %v", err, tc.wantIs)
+				}
+				if tc.wantErr != "" && !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("Register() = %v, want error containing %q", err, tc.wantErr)
+				}
+			}
+			if got := r.Reader(tc.kind) != nil; got != tc.wantReader {
+				t.Fatalf("Reader(%q) present = %v, want %v", tc.kind, got, tc.wantReader)
+			}
+			if !tc.wantReader && len(r) != 0 {
+				t.Fatalf("failed Register mutated the registry: %v", r)
+			}
+		})
+	}
+}
+
+func TestRegistryReaderIgnoresUnsupportedKinds(t *testing.T) {
+	tests := []struct {
+		name string
+		kind string
+		want bool
+	}{
+		{"supported kind resolves", "kubernetes", true},
+		{"pre-populated unsupported kind returns nil", "aws", false},
+		{"pre-populated unknown kind returns nil", "mystery", false},
+		{"unregistered unsupported kind returns nil", "other", false},
+	}
+	r := Registry{"kubernetes": stubReader{}, "aws": stubReader{}, "mystery": stubReader{}}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := r.Reader(tc.kind) != nil; got != tc.want {
+				t.Fatalf("Reader(%q) present = %v, want %v", tc.kind, got, tc.want)
+			}
+		})
 	}
 }

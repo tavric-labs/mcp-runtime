@@ -2,6 +2,7 @@ package operator
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,18 +32,25 @@ func TestRewriteRegistry(t *testing.T) {
 		registry string
 		want     string
 	}{
-		{
-			name:     "test-image",
-			image:    "test-image",
-			registry: "registry.local",
-			want:     "registry.local/test-image",
-		},
+		{name: "bare image gets registry prefix", image: "test-image", registry: "registry.local", want: "registry.local/test-image"},
+		{name: "tagged image keeps tag", image: "test-image:1.2.3", registry: "registry.local", want: "registry.local/test-image:1.2.3"},
+		{name: "digest image keeps digest", image: "test-image@sha256:abc123", registry: "registry.local", want: "registry.local/test-image@sha256:abc123"},
+		{name: "namespaced image without registry host is prefixed whole", image: "team/test-image:v1", registry: "registry.local", want: "registry.local/team/test-image:v1"},
+		{name: "dotted source registry is replaced", image: "docker.io/team/test-image:v1", registry: "registry.local", want: "registry.local/team/test-image:v1"},
+		{name: "same registry already prefixed is not doubled", image: "registry.local/team/test-image:v1", registry: "registry.local", want: "registry.local/team/test-image:v1"},
+		{name: "source registry with port is replaced", image: "10.0.0.5:5000/test-image:v1", registry: "registry.local", want: "registry.local/test-image:v1"},
+		{name: "host:port-only source registry is replaced", image: "registry:5000/test-image:v1", registry: "registry.local", want: "registry.local/test-image:v1"},
+		{name: "localhost source registry is replaced", image: "localhost/test-image", registry: "registry.local", want: "registry.local/test-image"},
+		{name: "empty registry leaves image unchanged", image: "docker.io/team/test-image:v1", registry: "", want: "docker.io/team/test-image:v1"},
+		{name: "empty registry and empty image stay empty", image: "", registry: "", want: ""},
 	}
 	for _, test := range tests {
-		got := rewriteRegistry(test.image, test.registry)
-		if got != test.want {
-			t.Errorf("rewriteRegistry(%q, %q) = %q, want %q", test.image, test.registry, got, test.want)
-		}
+		t.Run(test.name, func(t *testing.T) {
+			got := rewriteRegistry(test.image, test.registry)
+			if got != test.want {
+				t.Errorf("rewriteRegistry(%q, %q) = %q, want %q", test.image, test.registry, got, test.want)
+			}
+		})
 	}
 }
 
@@ -1234,33 +1242,50 @@ func TestReconcilePreservesObservedGenerationAcrossConcurrentSpecBump(t *testing
 }
 
 func TestDeterminePhase(t *testing.T) {
-	t.Run("succeeds with valid phase", func(t *testing.T) {
-		gatewayDisabledMCP := &mcpv1alpha1.MCPServer{}
-		phase, allReady := determinePhase(resourceReadiness{
-			Deployment: true,
-			Service:    true,
-			Ingress:    true,
-			Gateway:    true,
-			Policy:     true,
-			Canary:     true,
-		}, gatewayDisabledMCP)
-		assertEqual(t, "phase", phase, "Ready")
-		assertEqual(t, "allReady", allReady, true)
-	})
+	gatewayOn := &mcpv1alpha1.MCPServer{Spec: mcpv1alpha1.MCPServerSpec{
+		Gateway: &mcpv1alpha1.GatewayConfig{Enabled: mcpv1alpha1.BoolPtr(true)},
+	}}
+	canaryOn := &mcpv1alpha1.MCPServer{Spec: mcpv1alpha1.MCPServerSpec{
+		Gateway: &mcpv1alpha1.GatewayConfig{Enabled: mcpv1alpha1.BoolPtr(false)},
+		Rollout: &mcpv1alpha1.RolloutConfig{Strategy: mcpv1alpha1.RolloutStrategyCanary},
+	}}
+	plain := &mcpv1alpha1.MCPServer{Spec: mcpv1alpha1.MCPServerSpec{
+		Gateway: &mcpv1alpha1.GatewayConfig{Enabled: mcpv1alpha1.BoolPtr(false)},
+	}}
+	allReady := resourceReadiness{Deployment: true, Service: true, Ingress: true, Gateway: true, Policy: true, Canary: true}
+	without := func(mutate func(*resourceReadiness)) resourceReadiness {
+		r := allReady
+		mutate(&r)
+		return r
+	}
 
-	t.Run("returns pending when optional resources are disabled and core resources are not ready", func(t *testing.T) {
-		gatewayDisabledMCP := &mcpv1alpha1.MCPServer{}
-		phase, allReady := determinePhase(resourceReadiness{
-			Deployment: false,
-			Service:    false,
-			Ingress:    false,
-			Gateway:    false,
-			Policy:     false,
-			Canary:     false,
-		}, gatewayDisabledMCP)
-		assertEqual(t, "phase", phase, "Pending")
-		assertEqual(t, "allReady", allReady, false)
-	})
+	tests := []struct {
+		name      string
+		server    *mcpv1alpha1.MCPServer
+		readiness resourceReadiness
+		wantPhase string
+		wantReady bool
+	}{
+		{name: "everything ready", server: plain, readiness: allReady, wantPhase: "Ready", wantReady: true},
+		{name: "nothing ready", server: plain, readiness: resourceReadiness{}, wantPhase: "Pending", wantReady: false},
+		{name: "deployment not ready", server: plain, readiness: without(func(r *resourceReadiness) { r.Deployment = false }), wantPhase: "PartiallyReady", wantReady: false},
+		{name: "service not ready", server: plain, readiness: without(func(r *resourceReadiness) { r.Service = false }), wantPhase: "PartiallyReady", wantReady: false},
+		{name: "ingress not ready", server: plain, readiness: without(func(r *resourceReadiness) { r.Ingress = false }), wantPhase: "PartiallyReady", wantReady: false},
+		{name: "gateway disabled ignores gateway and policy readiness", server: plain, readiness: without(func(r *resourceReadiness) { r.Gateway = false; r.Policy = false; r.Canary = false }), wantPhase: "Ready", wantReady: true},
+		{name: "gateway enabled requires gateway readiness", server: gatewayOn, readiness: without(func(r *resourceReadiness) { r.Gateway = false }), wantPhase: "PartiallyReady", wantReady: false},
+		{name: "gateway enabled requires policy readiness", server: gatewayOn, readiness: without(func(r *resourceReadiness) { r.Policy = false }), wantPhase: "PartiallyReady", wantReady: false},
+		{name: "gateway enabled and all ready", server: gatewayOn, readiness: without(func(r *resourceReadiness) { r.Canary = false }), wantPhase: "Ready", wantReady: true},
+		{name: "canary enabled requires canary readiness", server: canaryOn, readiness: without(func(r *resourceReadiness) { r.Canary = false }), wantPhase: "PartiallyReady", wantReady: false},
+		{name: "canary disabled ignores canary readiness", server: plain, readiness: without(func(r *resourceReadiness) { r.Canary = false }), wantPhase: "Ready", wantReady: true},
+		{name: "only optional resource ready is partial", server: plain, readiness: resourceReadiness{Gateway: true}, wantPhase: "PartiallyReady", wantReady: false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			phase, ready := determinePhase(test.readiness, test.server)
+			assertEqual(t, "phase", phase, test.wantPhase)
+			assertEqual(t, "allReady", ready, test.wantReady)
+		})
+	}
 }
 
 func TestCheckDeploymentReady(t *testing.T) {
@@ -2066,24 +2091,224 @@ func TestReconcile(t *testing.T) {
 	})
 }
 
-func TestSetupWithManager(t *testing.T) {
-	// SetupWithManager requires a real manager which is typically tested
-	// via integration tests. This test verifies the reconciler struct
-	// is properly configured to be set up with a manager.
-	t.Run("reconciler has required fields for setup", func(t *testing.T) {
-		scheme := runtime.NewScheme()
-		_ = mcpv1alpha1.AddToScheme(scheme)
-
-		r := &MCPServerReconciler{
-			GatewayProxyImage: "example.com/mcp-gateway:test",
-			Scheme:            scheme,
+// reconcileTestScheme registers every type Reconcile reads or writes.
+func reconcileTestScheme(t *testing.T) *runtime.Scheme {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	for _, add := range []func(*runtime.Scheme) error{
+		mcpv1alpha1.AddToScheme,
+		appsv1.AddToScheme,
+		corev1.AddToScheme,
+		networkingv1.AddToScheme,
+		discoveryv1.AddToScheme,
+	} {
+		if err := add(scheme); err != nil {
+			t.Fatalf("failed to add scheme: %v", err)
 		}
+	}
+	return scheme
+}
 
-		// Verify the reconciler has the scheme set (required for SetupWithManager)
-		if r.Scheme == nil {
-			t.Fatal("Scheme should not be nil")
+// reconcileStored runs Reconcile for one MCPServer against a fake client that
+// holds the given objects and returns the result, the stored server afterwards
+// and the Reconcile error.
+func reconcileStored(t *testing.T, r MCPServerReconciler, key types.NamespacedName, objs ...client.Object) (ctrl.Result, *mcpv1alpha1.MCPServer, error) {
+	t.Helper()
+	scheme := reconcileTestScheme(t)
+	r.Client = fake.NewClientBuilder().
+		WithScheme(scheme).
+		WithStatusSubresource(&mcpv1alpha1.MCPServer{}).
+		WithIndex(&mcpv1alpha1.MCPAccessGrant{}, grantTargetServerIndex, grantTargetServerKeys).
+		WithObjects(objs...).
+		Build()
+	r.Scheme = scheme
+	result, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: key})
+	var stored mcpv1alpha1.MCPServer
+	if getErr := r.Get(context.Background(), key, &stored); getErr != nil {
+		t.Fatalf("failed to fetch stored MCPServer: %v", getErr)
+	}
+	return result, &stored, err
+}
+
+func TestReconcileRejectsMissingGatewayImageAndAnalyticsURL(t *testing.T) {
+	gatewayOff := &mcpv1alpha1.GatewayConfig{Enabled: mcpv1alpha1.BoolPtr(false)}
+	tests := []struct {
+		name        string
+		reconciler  MCPServerReconciler
+		spec        func(*mcpv1alpha1.MCPServerSpec)
+		wantMessage string // empty means reconcile must succeed
+	}{
+		{
+			name:        "gateway enabled without any gateway image",
+			reconciler:  MCPServerReconciler{},
+			spec:        func(*mcpv1alpha1.MCPServerSpec) {},
+			wantMessage: "gateway.image is required when gateway.enabled is true",
+		},
+		{
+			name:       "gateway disabled needs no gateway image",
+			reconciler: MCPServerReconciler{},
+			spec:       func(s *mcpv1alpha1.MCPServerSpec) { s.Gateway = gatewayOff },
+		},
+		{
+			name:       "per-server gateway image satisfies the requirement",
+			reconciler: MCPServerReconciler{},
+			spec: func(s *mcpv1alpha1.MCPServerSpec) {
+				s.Gateway = &mcpv1alpha1.GatewayConfig{Image: "example.com/proxy:1"}
+			},
+		},
+		{
+			name:       "analytics without any ingest URL",
+			reconciler: MCPServerReconciler{GatewayProxyImage: "example.com/mcp-gateway:test"},
+			spec: func(s *mcpv1alpha1.MCPServerSpec) {
+				s.Analytics = &mcpv1alpha1.AnalyticsConfig{Source: "test"}
+			},
+			wantMessage: "analytics.ingestURL is required when spec.analytics is set",
+		},
+		{
+			name:       "analytics with only whitespace URLs is still missing",
+			reconciler: MCPServerReconciler{GatewayProxyImage: "example.com/mcp-gateway:test", DefaultAnalyticsIngestURL: "  "},
+			spec: func(s *mcpv1alpha1.MCPServerSpec) {
+				s.Analytics = &mcpv1alpha1.AnalyticsConfig{IngestURL: " "}
+			},
+			wantMessage: "analytics.ingestURL is required when spec.analytics is set",
+		},
+		{
+			name:       "analytics disabled needs no ingest URL",
+			reconciler: MCPServerReconciler{GatewayProxyImage: "example.com/mcp-gateway:test"},
+			spec: func(s *mcpv1alpha1.MCPServerSpec) {
+				s.Analytics = &mcpv1alpha1.AnalyticsConfig{Disabled: true}
+			},
+		},
+		{
+			name:       "operator default ingest URL satisfies analytics",
+			reconciler: MCPServerReconciler{GatewayProxyImage: "example.com/mcp-gateway:test", DefaultAnalyticsIngestURL: "http://analytics.example.com/ingest"},
+			spec: func(s *mcpv1alpha1.MCPServerSpec) {
+				s.Analytics = &mcpv1alpha1.AnalyticsConfig{}
+			},
+		},
+		{
+			name:       "spec ingest URL satisfies analytics without operator default",
+			reconciler: MCPServerReconciler{GatewayProxyImage: "example.com/mcp-gateway:test"},
+			spec: func(s *mcpv1alpha1.MCPServerSpec) {
+				s.Analytics = &mcpv1alpha1.AnalyticsConfig{IngestURL: "http://analytics.example.com/ingest"}
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			server := &mcpv1alpha1.MCPServer{
+				ObjectMeta: metav1.ObjectMeta{Name: "test-server", Namespace: "default"},
+				Spec: mcpv1alpha1.MCPServerSpec{
+					Image:       "test-image",
+					IngressHost: "example.com",
+					IngressPath: "/test-server/mcp",
+				},
+			}
+			test.spec(&server.Spec)
+			_, stored, err := reconcileStored(t, test.reconciler, client.ObjectKeyFromObject(server), server)
+
+			if test.wantMessage == "" {
+				if err != nil {
+					t.Fatalf("Reconcile() error = %v, want nil", err)
+				}
+				if stored.Status.Phase == "Error" {
+					t.Fatalf("status.phase = Error (%q), want a non-error phase", stored.Status.Message)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), test.wantMessage) {
+				t.Fatalf("Reconcile() error = %v, want it to contain %q", err, test.wantMessage)
+			}
+			assertEqual(t, "status.phase", stored.Status.Phase, "Error")
+			if !strings.Contains(stored.Status.Message, test.wantMessage) {
+				t.Errorf("status.message = %q, want it to contain %q", stored.Status.Message, test.wantMessage)
+			}
+		})
+	}
+}
+
+func TestReconcileRecordsStatusForRefusedAndPendingServers(t *testing.T) {
+	created := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	owner := routedServer("team-a", "foo", "foo", "", created)
+	loser := routedServer("team-b", "foo", "foo", "", created.Add(time.Hour))
+	valid := func() *mcpv1alpha1.MCPServer {
+		return &mcpv1alpha1.MCPServer{
+			ObjectMeta: metav1.ObjectMeta{Name: "test-server", Namespace: "default"},
+			Spec: mcpv1alpha1.MCPServerSpec{
+				Image:       "test-image",
+				IngressHost: "example.com",
+				IngressPath: "/test-server/mcp",
+			},
 		}
-	})
+	}
+	withSpec := func(mutate func(*mcpv1alpha1.MCPServerSpec)) *mcpv1alpha1.MCPServer {
+		server := valid()
+		mutate(&server.Spec)
+		return server
+	}
+
+	tests := []struct {
+		name        string
+		server      *mcpv1alpha1.MCPServer
+		others      []client.Object
+		wantErr     string // substring of the Reconcile error; empty means nil
+		wantRequeue time.Duration
+		wantPhase   string
+		wantMessage string
+	}{
+		{
+			name:        "spec without an image is rejected before any resource is created",
+			server:      withSpec(func(s *mcpv1alpha1.MCPServerSpec) { s.Image = "" }),
+			wantErr:     "image is required",
+			wantPhase:   "Error",
+			wantMessage: "image is required",
+		},
+		{
+			name:        "OAuth server without an issuer is rejected",
+			server:      withSpec(func(s *mcpv1alpha1.MCPServerSpec) { s.Auth = &mcpv1alpha1.AuthConfig{} }),
+			wantErr:     "auth.issuerURL is required",
+			wantPhase:   "Error",
+			wantMessage: "auth.issuerURL is required",
+		},
+		{
+			name:        "later claimant of a public route is refused and rechecked in a minute",
+			server:      &loser,
+			others:      []client.Object{&owner},
+			wantRequeue: time.Minute,
+			wantPhase:   "Error",
+			wantMessage: "already served by MCPServer team-a/foo",
+		},
+		{
+			name:        "valid server whose workloads are not ready yet is requeued every 10s as partially ready",
+			server:      valid(),
+			wantRequeue: 10 * time.Second,
+			wantPhase:   "PartiallyReady",
+			wantMessage: "All resources reconciled",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			r := MCPServerReconciler{GatewayProxyImage: "example.com/mcp-gateway:test"}
+			key := client.ObjectKeyFromObject(test.server)
+			result, stored, err := reconcileStored(t, r, key, append([]client.Object{test.server}, test.others...)...)
+
+			if test.wantErr == "" && err != nil {
+				t.Fatalf("Reconcile() error = %v, want nil", err)
+			}
+			if test.wantErr != "" && (err == nil || !strings.Contains(err.Error(), test.wantErr)) {
+				t.Fatalf("Reconcile() error = %v, want it to contain %q", err, test.wantErr)
+			}
+			assertEqual(t, "result.RequeueAfter", result.RequeueAfter, test.wantRequeue)
+			assertEqual(t, "status.phase", stored.Status.Phase, test.wantPhase)
+			if !strings.Contains(stored.Status.Message, test.wantMessage) {
+				t.Errorf("status.message = %q, want it to contain %q", stored.Status.Message, test.wantMessage)
+			}
+			// No case has a ready Deployment: the fake cluster runs no kubelet.
+			if stored.Status.DeploymentReady {
+				t.Errorf("status.deploymentReady = true, want false")
+			}
+		})
+	}
 }
 
 func TestGatewayExternalBaseURLSchemeFollowsIngressTLS(t *testing.T) {

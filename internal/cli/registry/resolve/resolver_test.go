@@ -323,3 +323,39 @@ func clearRegistryResolveEnv(t *testing.T) {
 		t.Setenv(key, "")
 	}
 }
+
+func TestInternalPlatformURLFallbacksB2(t *testing.T) {
+	const dns = "registry.registry.svc.cluster.local"
+	cases := []struct {
+		name     string
+		testMode string
+		endpoint string
+		kubectl  fakeKubectl
+		want     string
+	}{
+		{name: "endpoint_equal_to_default_is_ignored", endpoint: "registry.local", kubectl: fakeKubectl{clusterIP: "10.0.0.7", port: "5001"}, want: "10.0.0.7:5001"},
+		{name: "endpoint_equal_to_ingress_host_is_ignored", endpoint: "registry.example.org", kubectl: fakeKubectl{clusterIP: "10.0.0.7", port: "5001"}, want: "10.0.0.7:5001"},
+		{name: "test_mode_without_port_uses_configured_port", testMode: "1", kubectl: fakeKubectl{clusterIP: "10.0.0.7", portErr: errors.New("no service")}, want: dns + ":5000"},
+		{name: "test_mode_with_empty_port_uses_configured_port", testMode: "1", kubectl: fakeKubectl{clusterIP: "10.0.0.7"}, want: dns + ":5000"},
+		{name: "port_without_cluster_ip_uses_service_dns", kubectl: fakeKubectl{clusterIPErr: errors.New("no ip"), port: "5001"}, want: dns + ":5001"},
+		{name: "empty_cluster_ip_uses_service_dns", kubectl: fakeKubectl{port: "5001"}, want: dns + ":5001"},
+		{name: "no_ip_and_no_port_uses_configured_port", kubectl: fakeKubectl{clusterIPErr: errors.New("no ip"), portErr: errors.New("no port")}, want: dns + ":5000"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			clearRegistryResolveEnv(t)
+			t.Setenv("MCP_RUNTIME_TEST_MODE", tc.testMode)
+			k := tc.kubectl
+			got := InternalPlatformURL(zap.NewNop(), k.commandArgs, Config{
+				RegistryEndpoint:        tc.endpoint,
+				DefaultRegistryEndpoint: "registry.local",
+				RegistryIngressHost:     "registry.example.org",
+				DefaultRegistryHost:     "registry.local",
+				RegistryPort:            5000,
+			})
+			if got != tc.want {
+				t.Fatalf("InternalPlatformURL = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

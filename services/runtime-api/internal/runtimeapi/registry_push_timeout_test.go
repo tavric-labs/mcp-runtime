@@ -41,6 +41,9 @@ func slowMultipartBody(t *testing.T, total time.Duration) (io.Reader, string) {
 			if _, err = part.Write([]byte(strings.Repeat("x", 1024))); err != nil {
 				return
 			}
+			// Real sleep on purpose: this paces an upload against net/http's
+			// wall-clock read deadline on a kernel socket, which neither an
+			// injected clock nor synctest can model.
 			time.Sleep(total / chunks)
 		}
 	}()

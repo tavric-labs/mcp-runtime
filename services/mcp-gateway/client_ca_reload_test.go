@@ -204,12 +204,6 @@ func TestClientCAWatchDetectsContentChangeWithUnchangedModtime(t *testing.T) {
 	if err := os.Chtimes(file, info.ModTime(), info.ModTime()); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if reloader.trust.Load() != previous {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatal("CA-only change with unchanged modtime was never observed")
+	waitFor(t, 3*time.Second, func() bool { return reloader.trust.Load() != previous },
+		"CA-only change with unchanged modtime was never observed")
 }

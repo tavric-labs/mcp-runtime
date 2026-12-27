@@ -1,6 +1,7 @@
 package assetpath
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -93,4 +94,61 @@ func TestResolveRepoAssetPath(t *testing.T) {
 			t.Fatal("expected error for missing asset")
 		}
 	})
+}
+
+func TestIsRepoRootRequiresAllMarkers(t *testing.T) {
+	cases := []struct {
+		name  string
+		files []string
+		dirs  []string
+		want  bool
+	}{
+		{"all markers", []string{"go.mod"}, []string{"services", "k8s"}, true},
+		{"missing go.mod", nil, []string{"services", "k8s"}, false},
+		{"missing services", []string{"go.mod"}, []string{"k8s"}, false},
+		{"missing k8s", []string{"go.mod"}, []string{"services"}, false},
+		{"empty directory", nil, nil, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for _, f := range tc.files {
+				if err := os.WriteFile(filepath.Join(dir, f), []byte("module x\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, d := range tc.dirs {
+				if err := os.Mkdir(filepath.Join(dir, d), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := IsRepoRoot(dir); got != tc.want {
+				t.Fatalf("IsRepoRoot() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestResolveRepoAssetPathFailsOutsideARepo(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	if _, err := ResolveRepoRoot(); err == nil {
+		t.Fatal("ResolveRepoRoot() succeeded outside a repository")
+	}
+	for _, in := range []string{".", "k8s/anything.yaml"} {
+		if got, err := ResolveRepoAssetPath(in); err == nil {
+			t.Fatalf("ResolveRepoAssetPath(%q) = %q, want an error outside a repository", in, got)
+		}
+	}
+}
+
+func TestResolveRepoAssetPathMissingAbsolutePath(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "absent.yaml")
+	got, err := ResolveRepoAssetPath(missing)
+	if err == nil {
+		t.Fatalf("ResolveRepoAssetPath(%q) = %q, want an error", missing, got)
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("err = %v, want it to wrap os.ErrNotExist", err)
+	}
 }

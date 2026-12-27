@@ -70,11 +70,11 @@ func TestIngestPreservesCrossTeamAuthorityAndActor(t *testing.T) {
 	}
 	var envelope events.Envelope
 	if err := json.Unmarshal(writer.messages[0].Value, &envelope); err != nil {
-		t.Fatal(err)
+		t.Fatalf("decode Kafka envelope: %v", err)
 	}
 	var payload map[string]string
 	if err := json.Unmarshal(envelope.Payload, &payload); err != nil {
-		t.Fatal(err)
+		t.Fatalf("decode envelope payload: %v", err)
 	}
 	if payload["subject_team_id"] != "actor-b" || payload["resource_team_id"] != "resource-a" || payload["team_id"] != "resource-a" || payload["namespace"] != "team-a" {
 		t.Fatalf("actor/authority conflated in Kafka transport: %v", payload)

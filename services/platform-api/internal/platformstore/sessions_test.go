@@ -61,13 +61,34 @@ func TestUnrevocationRejectsRetiredServerUID(t *testing.T) {
 	}
 }
 
-func TestValidateSessionRequiresSubjectAndRejectsBadExpiry(t *testing.T) {
-	for _, mutate := range []func(*sessionstate.Session){func(s *sessionstate.Session) { s.Binding = policy.Binding{Name: "sess"} }, func(s *sessionstate.Session) { s.Binding.TeamID = "" }, func(s *sessionstate.Session) { s.Binding.ExpiresAt = "tomorrow" }, func(s *sessionstate.Session) { s.Binding.Namespace = "other" }} {
-		item := sessionFixture()
-		mutate(&item)
-		if err := validateSession(item); !errors.Is(err, sessionstate.ErrInvalidSession) {
-			t.Fatalf("invalid session accepted: %+v err=%v", item, err)
-		}
+func TestPutSessionRejectsInvalidSessionBeforePersistence(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(*sessionstate.Session)
+	}{
+		{"missing binding name", func(s *sessionstate.Session) {
+			s.Binding = policy.Binding{Name: "", Namespace: "tenant", AgentID: "agent", TeamID: "team"}
+		}},
+		{"missing namespace", func(s *sessionstate.Session) { s.Namespace = "" }},
+		{"missing server namespace", func(s *sessionstate.Session) { s.ServerNamespace = "" }},
+		{"missing server name", func(s *sessionstate.Session) { s.ServerName = "" }},
+		{"missing server UID", func(s *sessionstate.Session) { s.ServerUID = "" }},
+		{"no subject", func(s *sessionstate.Session) { s.Binding.AgentID, s.Binding.TeamID, s.Binding.HumanID = "", "", "" }},
+		{"agent without team", func(s *sessionstate.Session) { s.Binding.TeamID = "" }},
+		{"slash in name", func(s *sessionstate.Session) { s.Binding.Name = "a/b" }},
+		{"backslash in namespace", func(s *sessionstate.Session) { s.Namespace, s.Binding.Namespace = `ten\ant`, `ten\ant` }},
+		{"binding namespace mismatch", func(s *sessionstate.Session) { s.Binding.Namespace = "other" }},
+		{"unparseable expiry", func(s *sessionstate.Session) { s.Binding.ExpiresAt = "tomorrow" }},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := sessionTestStore(t) // no expectations: any SQL fails the test
+			item := sessionFixture()
+			tc.mutate(&item)
+			if _, err := s.PutSession(context.Background(), item); !errors.Is(err, sessionstate.ErrInvalidSession) {
+				t.Fatalf("invalid session accepted or wrong error: err=%v", err)
+			}
+		})
 	}
 }
 
@@ -183,15 +204,17 @@ func TestPutSessionRejectsInactiveOrWrongTeam(t *testing.T) {
 	}
 }
 
+var errRevocationUnavailable = errors.New("postgres unavailable")
+
 func TestAgentDeactivationRollsBackWhenRevocationFails(t *testing.T) {
 	s, mock := sessionTestStore(t)
 	mock.ExpectBegin()
 	expectStateLock(mock)
 	mock.ExpectQuery("UPDATE agents SET status=").WithArgs("agent", "inactive", "actor").WillReturnRows(sqlmock.NewRows([]string{"id", "team", "name", "status", "created_by", "created_at", "updated_at", "deactivated_at", "deactivated_by"}).AddRow("agent", "team", "Agent", "inactive", "", time.Now(), time.Now(), time.Now(), "actor"))
-	mock.ExpectQuery("SELECT data FROM sessions WHERE NOT revoked AND true AND agent_id=").WithArgs("agent").WillReturnError(errors.New("postgres unavailable"))
+	mock.ExpectQuery("SELECT data FROM sessions WHERE NOT revoked AND true AND agent_id=").WithArgs("agent").WillReturnError(errRevocationUnavailable)
 	mock.ExpectRollback()
-	if _, err := s.SetAgentStatus(context.Background(), "agent", "inactive", "actor"); err == nil {
-		t.Fatal("deactivation succeeded without revocation")
+	if _, err := s.SetAgentStatus(context.Background(), "agent", "inactive", "actor"); !errors.Is(err, errRevocationUnavailable) {
+		t.Fatalf("deactivation must fail with the revocation error, got %v", err)
 	}
 }
 

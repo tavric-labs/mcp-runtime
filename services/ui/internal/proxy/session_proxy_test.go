@@ -13,6 +13,7 @@ import (
 )
 
 func TestSessionProxyWriteAllowlist(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		method string
 		path   string
@@ -45,6 +46,7 @@ func TestSessionProxyWriteAllowlist(t *testing.T) {
 }
 
 func TestSessionProxyRequiresCSRFForWritesAndForwardsBody(t *testing.T) {
+	t.Parallel()
 	var gotMethod, gotAuth, gotCSRF, gotBody string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotMethod = r.Method
@@ -88,6 +90,7 @@ func TestSessionProxyRequiresCSRFForWritesAndForwardsBody(t *testing.T) {
 }
 
 func TestParseRuntimeUpstream(t *testing.T) {
+	t.Parallel()
 	if _, err := ParseUpstream(""); err == nil {
 		t.Fatal("empty upstream should fail")
 	}
@@ -107,6 +110,7 @@ func TestParseRuntimeUpstream(t *testing.T) {
 }
 
 func TestSessionProxyUpstreamPathAllowlist(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		in   string
 		want string
@@ -135,6 +139,7 @@ func TestSessionProxyUpstreamPathAllowlist(t *testing.T) {
 }
 
 func TestSessionProxyInjectsBearerAndStripsClientAuth(t *testing.T) {
+	t.Parallel()
 	var gotPath, gotQuery, gotAuth, gotAPIKey, gotCookie, gotSource, gotForwardedHost, gotForwardedProto string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
@@ -214,6 +219,7 @@ func TestSessionProxyInjectsBearerAndStripsClientAuth(t *testing.T) {
 }
 
 func TestSessionProxyInjectsAPIKey(t *testing.T) {
+	t.Parallel()
 	var gotAuth, gotAPIKey string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotAuth = r.Header.Get("authorization")
@@ -249,6 +255,7 @@ func TestSessionProxyInjectsAPIKey(t *testing.T) {
 }
 
 func TestSessionProxyRoutesAnalyticsToAnalyticsUpstream(t *testing.T) {
+	t.Parallel()
 	var gotPath, gotAuth string
 	analytics := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
@@ -284,6 +291,7 @@ func TestSessionProxyRoutesAnalyticsToAnalyticsUpstream(t *testing.T) {
 }
 
 func TestSessionProxyPropagatesUpstreamStatus(t *testing.T) {
+	t.Parallel()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("content-type", "application/json")
 		w.WriteHeader(http.StatusForbidden)
@@ -307,6 +315,7 @@ func TestSessionProxyPropagatesUpstreamStatus(t *testing.T) {
 }
 
 func TestSessionProxyUnauthorizedWithoutSession(t *testing.T) {
+	t.Parallel()
 	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("upstream must not be called")
 	}))
@@ -324,6 +333,7 @@ func TestSessionProxyUnauthorizedWithoutSession(t *testing.T) {
 }
 
 func TestSessionProxyUnauthorizedForUnknownCookie(t *testing.T) {
+	t.Parallel()
 	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("upstream must not be called")
 	}))
@@ -340,6 +350,7 @@ func TestSessionProxyUnauthorizedForUnknownCookie(t *testing.T) {
 }
 
 func TestSessionProxyUnauthorizedForExpiredSession(t *testing.T) {
+	t.Parallel()
 	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("upstream must not be called")
 	}))
@@ -373,6 +384,7 @@ func TestSessionProxyUnauthorizedForExpiredSession(t *testing.T) {
 }
 
 func TestSessionProxyRejectsUnknownAndNestedPaths(t *testing.T) {
+	t.Parallel()
 	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("upstream must not be called")
 	}))
@@ -396,6 +408,7 @@ func TestSessionProxyRejectsUnknownAndNestedPaths(t *testing.T) {
 }
 
 func TestSessionProxyRejectsNonGET(t *testing.T) {
+	t.Parallel()
 	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("upstream must not be called")
 	}))
@@ -415,6 +428,7 @@ func TestSessionProxyRejectsNonGET(t *testing.T) {
 }
 
 func TestSessionProxyUpstreamError(t *testing.T) {
+	t.Parallel()
 	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	proxy := newTestSessionProxy(t, upstream.URL)
 	upstream.Close()

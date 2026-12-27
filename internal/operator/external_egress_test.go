@@ -2,6 +2,7 @@ package operator
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	mcpv1alpha1 "mcp-runtime/api/v1alpha1"
 )
@@ -312,4 +314,98 @@ func manyHosts(n int) []string {
 		hosts[i] = "host" + string(rune('a'+i/26)) + string(rune('a'+i%26)) + ".example.com"
 	}
 	return hosts
+}
+
+// A policy that is already gone when the operator deletes it (a racing
+// delete) must not fail the reconcile or hide the PendingApproval condition.
+func TestExternalEgressRevokedApprovalToleratesPolicyAlreadyDeleted(t *testing.T) {
+	ctx := context.Background()
+	server := externalEgressServer(true, []string{"www.googleapis.com"}, nil)
+	c := fake.NewClientBuilder().WithScheme(traefikEgressScheme(t)).WithStatusSubresource(server).WithObjects(server).
+		WithInterceptorFuncs(interceptor.Funcs{Delete: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+			if _, ok := obj.(*networkingv1.NetworkPolicy); ok {
+				return apierrors.NewNotFound(networkingv1.Resource("networkpolicies"), obj.GetName())
+			}
+			return cl.Delete(ctx, obj, opts...)
+		}}).Build()
+	r := &MCPServerReconciler{Client: c, Scheme: c.Scheme()}
+	if err := r.reconcileExternalEgress(ctx, server); err != nil {
+		t.Fatal(err)
+	}
+	latest := &mcpv1alpha1.MCPServer{}
+	if err := c.Get(ctx, client.ObjectKeyFromObject(server), latest); err != nil {
+		t.Fatal(err)
+	}
+	delete(latest.Annotations, EgressApprovedAnnotation)
+	if err := c.Update(ctx, latest); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.reconcileExternalEgress(ctx, latest); err != nil {
+		t.Fatalf("NotFound on delete must not fail the reconcile: %v", err)
+	}
+	if cond := externalEgressCondition(t, c, server); cond == nil || cond.Reason != ExternalEgressReasonPendingApproval {
+		t.Fatalf("condition = %+v, want PendingApproval", cond)
+	}
+}
+
+// A same-named policy that this server does not control (created by someone
+// else) must survive approval revocation and spec removal.
+func TestExternalEgressLeavesForeignPolicyAlone(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(*mcpv1alpha1.MCPServer)
+	}{
+		{name: "approval absent", mutate: func(s *mcpv1alpha1.MCPServer) { s.Annotations = nil }},
+		{name: "egress removed", mutate: func(s *mcpv1alpha1.MCPServer) { s.Spec.Egress = nil }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := externalEgressServer(true, []string{"www.googleapis.com"}, nil)
+			tc.mutate(server)
+			foreign := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{
+				Name: externalEgressPolicyName(server.Name), Namespace: server.Namespace,
+			}}
+			r, c := externalEgressFixture(t, server, foreign)
+			if err := r.reconcileExternalEgress(context.Background(), server); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := getExternalEgressPolicy(t, c, server); !ok {
+				t.Fatal("a policy not controlled by this server must not be deleted")
+			}
+		})
+	}
+}
+
+func TestExternalEgressPropagatesPolicyLookupAndDeleteErrors(t *testing.T) {
+	boom := errors.New("apiserver unavailable")
+	for _, tc := range []struct {
+		name string
+		fns  interceptor.Funcs
+	}{
+		{name: "get fails", fns: interceptor.Funcs{Get: func(ctx context.Context, cl client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if _, ok := obj.(*networkingv1.NetworkPolicy); ok {
+				return boom
+			}
+			return cl.Get(ctx, key, obj, opts...)
+		}}},
+		{name: "delete fails", fns: interceptor.Funcs{Delete: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+			if _, ok := obj.(*networkingv1.NetworkPolicy); ok {
+				return boom
+			}
+			return cl.Delete(ctx, obj, opts...)
+		}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := externalEgressServer(true, []string{"www.googleapis.com"}, nil)
+			owned := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{
+				Name: externalEgressPolicyName(server.Name), Namespace: server.Namespace,
+				OwnerReferences: []metav1.OwnerReference{{APIVersion: "mcpruntime.org/v1alpha1", Kind: "MCPServer", Name: server.Name, UID: server.UID, Controller: mcpv1alpha1.BoolPtr(true)}},
+			}}
+			server.Annotations = nil // approval revoked: the policy must be deleted
+			c := fake.NewClientBuilder().WithScheme(traefikEgressScheme(t)).WithStatusSubresource(server).WithObjects(server, owned).WithInterceptorFuncs(tc.fns).Build()
+			r := &MCPServerReconciler{Client: c, Scheme: c.Scheme()}
+			if err := r.reconcileExternalEgress(context.Background(), server); !errors.Is(err, boom) {
+				t.Fatalf("err = %v, want %v", err, boom)
+			}
+		})
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	goruntime "runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -233,7 +234,7 @@ func TestRuntimeServersReturnsLiveInventoryAfterAsyncProbe(t *testing.T) {
 		if len(got.Servers) == 1 && got.Servers[0].LiveInventory != nil {
 			break
 		}
-		time.Sleep(10 * time.Millisecond)
+		goruntime.Gosched()
 	}
 	if len(got.Servers) != 1 || got.Servers[0].LiveInventory == nil {
 		t.Fatalf("live inventory was not cached: %#v", got.Servers)
@@ -491,7 +492,7 @@ func waitForCachedInventory(t *testing.T, cache *liveInventoryCache, info contro
 		if inv, _ := cache.getOrStart(context.Background(), info); inv != nil {
 			return
 		}
-		time.Sleep(10 * time.Millisecond)
+		goruntime.Gosched()
 	}
 	t.Fatalf("timed out waiting for live inventory cache")
 }

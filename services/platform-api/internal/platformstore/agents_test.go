@@ -2,6 +2,7 @@ package platformstore
 
 import (
 	"bytes"
+	"encoding/base64"
 	"regexp"
 	"testing"
 	"time"
@@ -56,5 +57,42 @@ func TestAgentCursorRoundTripAndValidation(t *testing.T) {
 	}
 	if _, _, err := decodeAgentCursor("bad"); err == nil {
 		t.Fatal("malformed cursor unexpectedly accepted")
+	}
+}
+
+func TestAgentCursorRejectsMalformedValues(t *testing.T) {
+	encode := func(raw string) string { return base64.RawURLEncoding.EncodeToString([]byte(raw)) }
+	for _, tc := range []struct{ name, cursor string }{
+		{"not base64", "%%%"},
+		{"no separator", encode("2026-09-26T12:34:56Z")},
+		{"empty agent ID", encode("2026-09-26T12:34:56Z|")},
+		{"unparseable time", encode("yesterday|agt_x")},
+		{"empty", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, _, err := decodeAgentCursor(tc.cursor); err == nil {
+				t.Fatalf("cursor %q accepted", tc.cursor)
+			}
+		})
+	}
+}
+
+func TestAgentPageSizeIsClampedToSupportedRange(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		limit, want int
+	}{
+		{"negative uses default", -5, 50},
+		{"zero uses default", 0, 50},
+		{"smallest page", 1, 1},
+		{"in range", 120, 120},
+		{"largest page", 200, 200},
+		{"over maximum", 201, 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := clampAgentPageSize(tc.limit); got != tc.want {
+				t.Fatalf("clampAgentPageSize(%d)=%d want %d", tc.limit, got, tc.want)
+			}
+		})
 	}
 }

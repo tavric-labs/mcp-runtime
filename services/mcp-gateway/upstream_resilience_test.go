@@ -422,3 +422,58 @@ func TestUpstreamPreservesUpgradeDuplexBody(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Only upstream faults trip the breaker. A caller that goes away is not
+// evidence about the upstream; 503 and 504 are.
+func TestUpstreamBreakerCountsUpstreamFaultsNotCallerCancellation(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name     string
+		do       func(*resilientUpstreamTransport, *http.Request)
+		wantOpen bool
+	}{
+		{name: "status 503", wantOpen: true, do: func(tr *resilientUpstreamTransport, r *http.Request) { drainStatus(t, tr, r) }},
+		{name: "status 504", wantOpen: true, do: func(tr *resilientUpstreamTransport, r *http.Request) { drainStatus(t, tr, r) }},
+		{name: "caller cancellation", wantOpen: false, do: func(tr *resilientUpstreamTransport, r *http.Request) {
+			ctx, cancel := context.WithCancel(r.Context())
+			cancel()
+			if _, err := tr.RoundTrip(r.WithContext(ctx)); err == nil {
+				t.Error("cancelled request succeeded")
+			}
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			status := http.StatusServiceUnavailable
+			if tc.name == "status 504" {
+				status = http.StatusGatewayTimeout
+			}
+			base := upstreamRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if err := r.Context().Err(); err != nil {
+					return nil, err
+				}
+				return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("x")), Request: r}, nil
+			})
+			tr := newResilientUpstreamTransport(base, time.Second, 2, 1, 2, time.Hour)
+			r := httptest.NewRequest(http.MethodPost, "http://upstream.invalid", nil)
+			for i := 0; i < 3; i++ {
+				tc.do(tr, r)
+			}
+			_, ok := tr.breaker.acquire()
+			if open := !ok; open != tc.wantOpen {
+				t.Fatalf("breaker open = %v, want %v", open, tc.wantOpen)
+			}
+		})
+	}
+}
+
+func drainStatus(t *testing.T, tr *resilientUpstreamTransport, r *http.Request) {
+	t.Helper()
+	resp, err := tr.RoundTrip(r)
+	if err != nil {
+		return // breaker already open
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+}

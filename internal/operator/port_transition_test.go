@@ -2,6 +2,7 @@ package operator
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -12,7 +13,9 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	mcpv1alpha1 "mcp-runtime/api/v1alpha1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 // Pods are not watched, so readiness must come from the uncached APIReader
@@ -132,4 +135,144 @@ func TestServiceReadinessRequiresServingEndpointOnDesiredPort(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(false)
+}
+
+// A route only moves to a new serving port once a pod that really serves it is
+// running and Ready; every other candidate leaves the persisted route alone.
+func TestPortTransitionPromotesOnlyReallyServingCandidates(t *testing.T) {
+	const newPort = int32(8091)
+	servingPod := func(mutate func(*corev1.Pod)) *corev1.Pod {
+		pod := &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: "candidate", Namespace: "team", Labels: map[string]string{
+				LabelApp: "demo", LabelManagedBy: LabelManagedByValue, servingPortLabel: "8091", "mcpruntime.org/rollout-track": "stable",
+			}},
+			Spec:   corev1.PodSpec{Containers: []corev1.Container{{Name: "gateway", Ports: []corev1.ContainerPort{{ContainerPort: newPort}}}}},
+			Status: corev1.PodStatus{Phase: corev1.PodRunning, Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}},
+		}
+		if mutate != nil {
+			mutate(pod)
+		}
+		return pod
+	}
+	tests := []struct {
+		name        string
+		pod         *corev1.Pod
+		wantPromote bool
+	}{
+		{name: "running ready pod on the new port", pod: servingPod(nil), wantPromote: true},
+		{name: "no candidate pod", pod: nil, wantPromote: false},
+		{name: "terminating pod is not counted", pod: servingPod(func(p *corev1.Pod) {
+			now := metav1.Now()
+			p.DeletionTimestamp = &now
+			p.Finalizers = []string{"example.org/hold"}
+		}), wantPromote: false},
+		{name: "pending pod with a stale Ready condition is not counted", pod: servingPod(func(p *corev1.Pod) { p.Status.Phase = corev1.PodPending }), wantPromote: false},
+		{name: "pod without a Ready condition is not counted", pod: servingPod(func(p *corev1.Pod) { p.Status.Conditions = nil }), wantPromote: false},
+		{name: "pod that does not declare the new port is not counted", pod: servingPod(func(p *corev1.Pod) {
+			p.Spec.Containers[0].Ports[0].ContainerPort = 8081
+		}), wantPromote: false},
+		{name: "canary pod does not serve a stable-only server", pod: servingPod(func(p *corev1.Pod) { p.Labels["mcpruntime.org/rollout-track"] = "canary" }), wantPromote: false},
+		{name: "pod for another server is not counted", pod: servingPod(func(p *corev1.Pod) { p.Labels[LabelApp] = "other" }), wantPromote: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			scheme := runtime.NewScheme()
+			_ = corev1.AddToScheme(scheme)
+			_ = mcpv1alpha1.AddToScheme(scheme)
+			server := &mcpv1alpha1.MCPServer{ObjectMeta: metav1.ObjectMeta{Name: "demo", Namespace: "team"}, Spec: mcpv1alpha1.MCPServerSpec{Port: 8081, ServicePort: 80, Gateway: &mcpv1alpha1.GatewayConfig{Enabled: mcpv1alpha1.BoolPtr(true), Port: newPort}}}
+			service := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "demo", Namespace: "team"}, Spec: corev1.ServiceSpec{ClusterIP: "10.0.0.1", Selector: map[string]string{LabelApp: "demo", LabelManagedBy: LabelManagedByValue}, Ports: []corev1.ServicePort{{Name: "http", Port: 80, TargetPort: intstr.FromInt(8081)}}}}
+			objs := []client.Object{server, service}
+			if tc.pod != nil {
+				objs = append(objs, tc.pod)
+			}
+			c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
+			r := &MCPServerReconciler{Client: c, Scheme: scheme}
+			if err := r.reconcileService(ctx, server); err != nil {
+				t.Fatalf("reconcileService: %v", err)
+			}
+			got := &corev1.Service{}
+			if err := c.Get(ctx, types.NamespacedName{Name: "demo", Namespace: "team"}, got); err != nil {
+				t.Fatal(err)
+			}
+			wantTarget := int32(8081)
+			if tc.wantPromote {
+				wantTarget = newPort
+			}
+			if got.Spec.Ports[0].TargetPort.IntVal != wantTarget {
+				t.Fatalf("service targetPort = %d; want %d", got.Spec.Ports[0].TargetPort.IntVal, wantTarget)
+			}
+		})
+	}
+}
+
+func TestServingDeploymentStrategy(t *testing.T) {
+	newServer := func(rollout *mcpv1alpha1.RolloutConfig) *mcpv1alpha1.MCPServer {
+		return &mcpv1alpha1.MCPServer{ObjectMeta: metav1.ObjectMeta{Name: "demo", Namespace: "team"}, Spec: mcpv1alpha1.MCPServerSpec{Port: 8081, ServicePort: 80, Rollout: rollout, Gateway: &mcpv1alpha1.GatewayConfig{Enabled: mcpv1alpha1.BoolPtr(false)}}}
+	}
+	serviceTargeting := func(port int) *corev1.Service {
+		return &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "demo", Namespace: "team"}, Spec: corev1.ServiceSpec{Ports: []corev1.ServicePort{{Name: "http", Port: 80, TargetPort: intstr.FromInt(port)}}}}
+	}
+	recreate := &mcpv1alpha1.RolloutConfig{Strategy: mcpv1alpha1.RolloutStrategyRecreate}
+	tests := []struct {
+		name         string
+		server       *mcpv1alpha1.MCPServer
+		service      *corev1.Service
+		wantType     appsv1.DeploymentStrategyType
+		wantSurge    string
+		wantMaxUnavl string
+	}{
+		{name: "no service yet keeps the rolling default", server: newServer(nil), wantType: appsv1.RollingUpdateDeploymentStrategyType, wantSurge: "25%", wantMaxUnavl: "25%"},
+		{name: "no service yet keeps an explicit Recreate", server: newServer(recreate), wantType: appsv1.RecreateDeploymentStrategyType},
+		{name: "service already on the serving port keeps Recreate", server: newServer(recreate), service: serviceTargeting(8081), wantType: appsv1.RecreateDeploymentStrategyType},
+		{name: "service with no ports keeps the default", server: newServer(nil), service: &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "demo", Namespace: "team"}}, wantType: appsv1.RollingUpdateDeploymentStrategyType, wantSurge: "25%", wantMaxUnavl: "25%"},
+		{name: "port change forces surge-only rollout", server: newServer(nil), service: serviceTargeting(9000), wantType: appsv1.RollingUpdateDeploymentStrategyType, wantSurge: "1", wantMaxUnavl: "0"},
+		{name: "port change overrides Recreate", server: newServer(recreate), service: serviceTargeting(9000), wantType: appsv1.RollingUpdateDeploymentStrategyType, wantSurge: "1", wantMaxUnavl: "0"},
+		{name: "port change overrides explicit maxUnavailable", server: newServer(&mcpv1alpha1.RolloutConfig{Strategy: mcpv1alpha1.RolloutStrategyRollingUpdate, MaxUnavailable: "50%", MaxSurge: "50%"}), service: serviceTargeting(9000), wantType: appsv1.RollingUpdateDeploymentStrategyType, wantSurge: "1", wantMaxUnavl: "0"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			scheme := runtime.NewScheme()
+			_ = corev1.AddToScheme(scheme)
+			_ = mcpv1alpha1.AddToScheme(scheme)
+			builder := fake.NewClientBuilder().WithScheme(scheme)
+			if tc.service != nil {
+				builder = builder.WithObjects(tc.service)
+			}
+			r := &MCPServerReconciler{Client: builder.Build(), Scheme: scheme}
+			got, err := r.servingDeploymentStrategy(context.Background(), tc.server)
+			if err != nil {
+				t.Fatalf("servingDeploymentStrategy: %v", err)
+			}
+			if got.Type != tc.wantType {
+				t.Fatalf("strategy type = %q; want %q", got.Type, tc.wantType)
+			}
+			if tc.wantType == appsv1.RecreateDeploymentStrategyType {
+				if got.RollingUpdate != nil {
+					t.Fatalf("Recreate strategy carries rollingUpdate: %+v", got.RollingUpdate)
+				}
+				return
+			}
+			if got.RollingUpdate == nil || got.RollingUpdate.MaxSurge.String() != tc.wantSurge || got.RollingUpdate.MaxUnavailable.String() != tc.wantMaxUnavl {
+				t.Fatalf("rollingUpdate = %+v; want maxSurge %s maxUnavailable %s", got.RollingUpdate, tc.wantSurge, tc.wantMaxUnavl)
+			}
+		})
+	}
+}
+
+func TestServingDeploymentStrategyReturnsServiceLookupError(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = corev1.AddToScheme(scheme)
+	apiErr := errors.New("api unavailable")
+	c := fake.NewClientBuilder().WithScheme(scheme).WithInterceptorFuncs(interceptor.Funcs{
+		Get: func(ctx context.Context, cl client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			return apiErr
+		},
+	}).Build()
+	r := &MCPServerReconciler{Client: c, Scheme: scheme}
+	server := &mcpv1alpha1.MCPServer{ObjectMeta: metav1.ObjectMeta{Name: "demo", Namespace: "team"}, Spec: mcpv1alpha1.MCPServerSpec{Port: 8081, Gateway: &mcpv1alpha1.GatewayConfig{Enabled: mcpv1alpha1.BoolPtr(false)}}}
+
+	if _, err := r.servingDeploymentStrategy(context.Background(), server); !errors.Is(err, apiErr) {
+		t.Fatalf("servingDeploymentStrategy error = %v; want it to wrap %v", err, apiErr)
+	}
 }

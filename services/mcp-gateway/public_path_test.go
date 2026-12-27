@@ -20,16 +20,34 @@ type publicPathUpstream struct {
 	path    string
 	body    string
 	headers http.Header
+	// release unblocks a blocking handler; canceled is closed when a blocking
+	// handler sees its request context end.
+	release  chan struct{}
+	canceled chan struct{}
 }
 
-func (u *publicPathUpstream) handler(delay time.Duration) http.HandlerFunc {
+// snapshot returns the last recorded request under the lock.
+func (u *publicPathUpstream) snapshot() (method, path, body string, headers http.Header) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.method, u.path, u.body, u.headers
+}
+
+func (u *publicPathUpstream) handler(block bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		u.mu.Lock()
 		u.calls++
 		u.method, u.path, u.body, u.headers = r.Method, r.URL.Path, string(body), r.Header.Clone()
 		u.mu.Unlock()
-		time.Sleep(delay)
+		if block {
+			select {
+			case <-r.Context().Done():
+				close(u.canceled)
+			case <-u.release:
+			}
+			return
+		}
 		w.WriteHeader(http.StatusCreated)
 		_, _ = io.WriteString(w, `{"asset_id":"abc"}`)
 	}
@@ -43,16 +61,17 @@ func (u *publicPathUpstream) callCount() int {
 
 // publicPathGateway builds a gateway for an OAuth server that exposes one public
 // upload prefix. The authenticated pipeline's own upstream must never be hit.
-func publicPathGateway(t *testing.T, rule policypkg.PublicPath, delay time.Duration) (*gatewayServer, *publicPathUpstream) {
+func publicPathGateway(t *testing.T, rule policypkg.PublicPath, block bool) (*gatewayServer, *publicPathUpstream) {
 	t.Helper()
 	policy := oauthPolicy("https://issuer.example.com")
 	policy.Auth.PublicPaths = []policypkg.PublicPath{rule}
 	server := newTestGatewayServer(t, policy, func(http.ResponseWriter, *http.Request) {
 		t.Error("the authenticated upstream must not receive public-path traffic")
 	})
-	recorder := &publicPathUpstream{}
-	upstream := httptest.NewServer(recorder.handler(delay))
+	recorder := &publicPathUpstream{release: make(chan struct{}), canceled: make(chan struct{})}
+	upstream := httptest.NewServer(recorder.handler(block))
 	t.Cleanup(upstream.Close)
+	t.Cleanup(func() { close(recorder.release) }) // runs before upstream.Close so a blocked handler cannot hang it
 	target, err := url.Parse(upstream.URL)
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +85,7 @@ func publicRule() policypkg.PublicPath {
 }
 
 func TestPublicPathForwardsWithoutBearerAndStripsCredentials(t *testing.T) {
-	server, upstream := publicPathGateway(t, publicRule(), 0)
+	server, upstream := publicPathGateway(t, publicRule(), false)
 	server.stripPrefix = "/youtube"
 	server.verifiedSPIFFEHeader = "X-Verified-Spiffe"
 
@@ -80,22 +99,23 @@ func TestPublicPathForwardsWithoutBearerAndStripsCredentials(t *testing.T) {
 	if recorder.Code != http.StatusCreated {
 		t.Fatalf("status = %d body=%s, want 201 from the upstream", recorder.Code, recorder.Body.String())
 	}
-	if upstream.callCount() != 1 || upstream.method != http.MethodPost || upstream.path != "/mcp/media/u/tok123" || upstream.body != "video-bytes" {
-		t.Fatalf("upstream saw %d calls: %s %s %q", upstream.callCount(), upstream.method, upstream.path, upstream.body)
+	method, path, body, headers := upstream.snapshot()
+	if upstream.callCount() != 1 || method != http.MethodPost || path != "/mcp/media/u/tok123" || body != "video-bytes" {
+		t.Fatalf("upstream saw %d calls: %s %s %q", upstream.callCount(), method, path, body)
 	}
-	if upstream.headers.Get("Authorization") != "" {
+	if headers.Get("Authorization") != "" {
 		t.Error("Authorization reached the upstream on a public path")
 	}
-	if upstream.headers.Get("X-Verified-Spiffe") != "" {
+	if headers.Get("X-Verified-Spiffe") != "" {
 		t.Error("the verified-identity header reached the upstream on a public path")
 	}
-	if upstream.headers.Get("Content-Type") != "video/mp4" {
-		t.Errorf("Content-Type = %q, want it forwarded", upstream.headers.Get("Content-Type"))
+	if headers.Get("Content-Type") != "video/mp4" {
+		t.Errorf("Content-Type = %q, want it forwarded", headers.Get("Content-Type"))
 	}
 }
 
 func TestPublicPathLeavesEverythingElseAuthenticated(t *testing.T) {
-	server, upstream := publicPathGateway(t, publicRule(), 0)
+	server, upstream := publicPathGateway(t, publicRule(), false)
 	for _, tc := range []struct {
 		name, method, path, body string
 	}{
@@ -118,7 +138,7 @@ func TestPublicPathLeavesEverythingElseAuthenticated(t *testing.T) {
 }
 
 func TestPublicPathBoundsTheBody(t *testing.T) {
-	server, upstream := publicPathGateway(t, publicRule(), 0)
+	server, upstream := publicPathGateway(t, publicRule(), false)
 
 	tooBig := httptest.NewRequest(http.MethodPost, "/mcp/media/u/tok123", strings.NewReader(strings.Repeat("a", (1<<20)+1)))
 	recorder := httptest.NewRecorder()
@@ -145,16 +165,28 @@ func TestPublicPathBoundsTheBody(t *testing.T) {
 func TestPublicPathEnforcesItsOwnDeadline(t *testing.T) {
 	rule := publicRule()
 	rule.MaxDurationSeconds = 1
-	server, _ := publicPathGateway(t, rule, 3*time.Second)
+	server, upstream := publicPathGateway(t, rule, true)
 
-	started := time.Now()
 	recorder := httptest.NewRecorder()
-	server.handleGateway(recorder, httptest.NewRequest(http.MethodPost, "/mcp/media/u/tok123", strings.NewReader("abc")))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		server.handleGateway(recorder, httptest.NewRequest(http.MethodPost, "/mcp/media/u/tok123", strings.NewReader("abc")))
+	}()
+	select {
+	case <-done:
+	case <-time.After(2500 * time.Millisecond):
+		t.Fatal("request still running well past its 1s rule; want it cut off near 1s")
+	}
 	if recorder.Code != http.StatusGatewayTimeout {
 		t.Fatalf("status = %d, want 504 once the rule's duration passes", recorder.Code)
 	}
-	if elapsed := time.Since(started); elapsed > 2500*time.Millisecond {
-		t.Fatalf("took %s, want the request cut off near 1s", elapsed)
+	// The rule's granularity is whole seconds, so ~1s of real time remains here.
+	// The upstream must have seen the request cancelled, not run to completion.
+	select {
+	case <-upstream.canceled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the upstream request was never cancelled when the rule's duration passed")
 	}
 }
 
@@ -171,7 +203,7 @@ func TestPublicUploadTransportHasNoShortResponseTimeout(t *testing.T) {
 // The path carries the caller's single-use secret, so it must not appear in the
 // audit record, and every public-path request is audited even without RPC.
 func TestPublicPathAuditRedactsSecretAndAlwaysEmits(t *testing.T) {
-	server, _ := publicPathGateway(t, publicRule(), 0)
+	server, _ := publicPathGateway(t, publicRule(), false)
 	policy, _ := server.currentPolicy()
 	request := httptest.NewRequest(http.MethodPost, "/mcp/media/u/SECRET-TOKEN-VALUE", strings.NewReader("abc"))
 	ex := newExchange(httptest.NewRecorder(), request, "test-policy")
@@ -193,16 +225,21 @@ func TestPublicPathAuditRedactsSecretAndAlwaysEmits(t *testing.T) {
 // upload that is still inside its rule's own duration. The response writer is
 // wrapped by the exchange, so the per-request deadline must reach the server.
 func TestPublicPathUploadOutlivesServerReadTimeout(t *testing.T) {
-	server, upstream := publicPathGateway(t, publicRule(), 0)
+	server, upstream := publicPathGateway(t, publicRule(), false)
 	gateway := httptest.NewUnstartedServer(http.HandlerFunc(server.handleGateway))
 	gateway.Config.ReadTimeout = 300 * time.Millisecond
 	gateway.Start()
 	t.Cleanup(gateway.Close)
 
 	reader, writer := io.Pipe()
+	// Elapsed time is the property under test: the upload must span the server's
+	// ReadTimeout, so wait on a timer set past it instead of sleeping per chunk.
+	pastReadTimeout := make(chan struct{})
+	time.AfterFunc(gateway.Config.ReadTimeout+100*time.Millisecond, func() { close(pastReadTimeout) })
 	go func() {
-		for i := 0; i < 5; i++ {
-			time.Sleep(200 * time.Millisecond)
+		_, _ = writer.Write([]byte("abcd"))
+		<-pastReadTimeout
+		for i := 0; i < 4; i++ {
 			_, _ = writer.Write([]byte("abcd"))
 		}
 		_ = writer.Close()
@@ -212,7 +249,7 @@ func TestPublicPathUploadOutlivesServerReadTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	request.ContentLength = 20
-	response, err := http.DefaultClient.Do(request)
+	response, err := (&http.Client{Timeout: 10 * time.Second}).Do(request)
 	if err != nil {
 		t.Fatalf("slow upload failed: %v", err)
 	}
@@ -220,7 +257,7 @@ func TestPublicPathUploadOutlivesServerReadTimeout(t *testing.T) {
 	if response.StatusCode != http.StatusCreated {
 		t.Fatalf("status = %d, want 201: the server read timeout cut off an upload within its rule's duration", response.StatusCode)
 	}
-	if upstream.body != "abcdabcdabcdabcdabcd" {
-		t.Fatalf("upstream body = %q, want the full upload", upstream.body)
+	if _, _, body, _ := upstream.snapshot(); body != "abcdabcdabcdabcdabcd" {
+		t.Fatalf("upstream body = %q, want the full upload", body)
 	}
 }

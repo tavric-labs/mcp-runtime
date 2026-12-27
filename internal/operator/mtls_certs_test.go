@@ -214,3 +214,74 @@ func TestAdapterCertificateEntryPointsFollowOperatorDefault(t *testing.T) {
 		t.Fatalf("entryPoints = %v, want the operator's configured entrypoints", got)
 	}
 }
+
+func TestReconcilePlatformClientAuthCA(t *testing.T) {
+	ctx := context.Background()
+	scheme := runtime.NewScheme()
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatalf("scheme: %v", err)
+	}
+	key := types.NamespacedName{Name: platformClientAuthCASecret, Namespace: "traefik"}
+
+	t.Run("nothing to publish creates no Secret", func(t *testing.T) {
+		tests := []struct {
+			name      string
+			namespace string
+			ca        []byte
+		}{
+			{name: "empty namespace", namespace: "", ca: []byte("ca")},
+			{name: "blank namespace", namespace: "  ", ca: []byte("ca")},
+			{name: "empty CA", namespace: "traefik", ca: nil},
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				c := fake.NewClientBuilder().WithScheme(scheme).Build()
+				r := MCPServerReconciler{Client: c, DefaultIngressTLSSecretNamespace: tc.namespace}
+				if err := r.reconcilePlatformClientAuthCA(ctx, tc.ca); err != nil {
+					t.Fatalf("reconcilePlatformClientAuthCA: %v", err)
+				}
+				var list corev1.SecretList
+				if err := c.List(ctx, &list); err != nil {
+					t.Fatal(err)
+				}
+				if len(list.Items) != 0 {
+					t.Fatalf("created %d Secrets, want none", len(list.Items))
+				}
+			})
+		}
+	})
+
+	t.Run("creates a shared unowned Secret and updates it on CA change", func(t *testing.T) {
+		c := fake.NewClientBuilder().WithScheme(scheme).Build()
+		r := MCPServerReconciler{Client: c, DefaultIngressTLSSecretNamespace: "traefik"}
+		if err := r.reconcilePlatformClientAuthCA(ctx, []byte("ca-v1")); err != nil {
+			t.Fatalf("create: %v", err)
+		}
+		var got corev1.Secret
+		if err := c.Get(ctx, key, &got); err != nil {
+			t.Fatalf("get created Secret: %v", err)
+		}
+		if string(got.Data["tls.ca"]) != "ca-v1" || string(got.Data["ca.crt"]) != "ca-v1" {
+			t.Fatalf("data = %v, want tls.ca and ca.crt = ca-v1", got.Data)
+		}
+		if got.Labels["app.kubernetes.io/managed-by"] != "mcp-runtime" {
+			t.Fatalf("labels = %v, want managed-by mcp-runtime", got.Labels)
+		}
+		if len(got.OwnerReferences) != 0 {
+			t.Fatalf("ownerReferences = %v, want none (shared by all servers)", got.OwnerReferences)
+		}
+		if got.Type != corev1.SecretTypeOpaque {
+			t.Fatalf("type = %q, want Opaque", got.Type)
+		}
+
+		if err := r.reconcilePlatformClientAuthCA(ctx, []byte("ca-v2")); err != nil {
+			t.Fatalf("update: %v", err)
+		}
+		if err := c.Get(ctx, key, &got); err != nil {
+			t.Fatal(err)
+		}
+		if string(got.Data["tls.ca"]) != "ca-v2" || string(got.Data["ca.crt"]) != "ca-v2" {
+			t.Fatalf("data after CA change = %v, want ca-v2", got.Data)
+		}
+	})
+}

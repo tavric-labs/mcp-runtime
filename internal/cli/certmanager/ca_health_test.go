@@ -90,3 +90,39 @@ func TestGeneratedCAPassesValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestValidateCAKeyPairValidityWindowBoundaries(t *testing.T) {
+	// x509 timestamps have one-second resolution, so pin now to a whole second.
+	now := time.Now().Truncate(time.Second)
+	usage := x509.KeyUsageCertSign
+	cases := []struct {
+		name      string
+		notBefore time.Time
+		notAfter  time.Time
+		wantErr   error
+		near      bool
+	}{
+		{"not yet valid", now.Add(time.Hour), now.AddDate(5, 0, 0), core.ErrCASecretInvalid, false},
+		{"expires exactly now", now.AddDate(-1, 0, 0), now, core.ErrCAExpired, false},
+		{"exactly the minimum remaining lifetime is healthy", now.Add(-time.Hour), now.Add(MinCARemainingLifetime), nil, false},
+		{"one second under the minimum is near expiry", now.Add(-time.Hour), now.Add(MinCARemainingLifetime - time.Second), nil, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			certPEM, keyPEM := testCA(t, true, usage, tc.notBefore, tc.notAfter)
+			h, err := ValidateCAKeyPair(certPEM, keyPEM, now)
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("want %v, got %v", tc.wantErr, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if h.NearExpiry != tc.near {
+				t.Fatalf("NearExpiry=%v want %v (remaining %s)", h.NearExpiry, tc.near, h.Remaining)
+			}
+		})
+	}
+}

@@ -251,13 +251,11 @@ func TestRollbackRestoresPreviousWiring(t *testing.T) {
 	if err := refineObjectPlan(context.Background(), cs, plan); err != nil {
 		t.Fatal(err)
 	}
-	calls := 0
+	failedFirstWait := false
 	waiter := func(_ context.Context, ns, name string, _ time.Duration) error {
-		if name == "mcp-ingest" {
-			calls++
-			if calls == 1 {
-				return errors.New("rollout stuck")
-			}
+		if name == "mcp-ingest" && !failedFirstWait {
+			failedFirstWait = true
+			return errors.New("rollout stuck")
 		}
 		return nil
 	}

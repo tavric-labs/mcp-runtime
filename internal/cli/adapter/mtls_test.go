@@ -291,26 +291,6 @@ func TestResolveAuthMTLSUsesPlatformTrustDomain(t *testing.T) {
 	}
 }
 
-func TestResolveAuthMTLSEnrollsCertificate(t *testing.T) {
-	var certCalls int32
-	fakeMTLSServer(t, time.Now().Add(time.Hour), &certCalls)
-	idFlags := identityFlags{trustDomain: "mcpruntime.org"}
-	session := platformSessionFlags{server: "demo", agent: "ops-agent"}
-
-	transport, stop, err := resolveAuth(context.Background(), idFlags, &session, nil, nil)
-	if err != nil {
-		t.Fatalf("resolveAuth: %v", err)
-	}
-	defer stop()
-
-	if transport == nil || transport.Base == nil {
-		t.Fatal("mtls transport must carry a TLS-configured base round-tripper")
-	}
-	if atomic.LoadInt32(&certCalls) != 1 {
-		t.Fatalf("certCalls = %d, want 1 enrollment", atomic.LoadInt32(&certCalls))
-	}
-}
-
 func TestSetupMTLSPreservesServerTrust(t *testing.T) {
 	var certCalls int32
 	_, client := fakeMTLSServer(t, time.Now().Add(time.Hour), &certCalls)

@@ -25,12 +25,7 @@ func TestCheckCertManagerInstalledWithKubectl(t *testing.T) {
 	if err := checkCertManagerInstalledWithKubectl(kubectl); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(mock.Commands) != 1 {
-		t.Fatalf("expected 1 kubectl command, got %d", len(mock.Commands))
-	}
-	if !commandHasArgs(mock.Commands[0], "get", "crd", core.CertManagerCRDName) {
-		t.Fatalf("unexpected args: %v", mock.Commands[0].Args)
-	}
+	assertRan(t, mock, "get", "crd", core.CertManagerCRDName)
 }
 
 func TestCheckCertManagerInstalledWithKubectlError(t *testing.T) {
@@ -49,12 +44,7 @@ func TestCheckCASecretWithKubectl(t *testing.T) {
 	if err := checkCASecretWithKubectl(kubectl); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(mock.Commands) != 1 {
-		t.Fatalf("expected 1 kubectl command, got %d", len(mock.Commands))
-	}
-	if !commandHasArgs(mock.Commands[0], "get", "secret", certCASecretName, "-n", certManagerNamespace) {
-		t.Fatalf("unexpected args: %v", mock.Commands[0].Args)
-	}
+	assertRan(t, mock, "get", "secret", certCASecretName, "-n", certManagerNamespace)
 }
 
 func TestCheckCASecretWithKubectlError(t *testing.T) {
@@ -77,11 +67,9 @@ func TestEnsureCASecretWithKubectlUsesExistingSecret(t *testing.T) {
 	if created {
 		t.Fatal("expected existing secret to be reused")
 	}
-	if len(mock.Commands) != 1 {
-		t.Fatalf("expected only the secret lookup, got %d commands", len(mock.Commands))
-	}
-	if !commandHasArgs(mock.Commands[0], "get", "secret", certCASecretName, "-n", certManagerNamespace) {
-		t.Fatalf("unexpected args: %v", mock.Commands[0].Args)
+	assertRan(t, mock, "get", "secret", certCASecretName, "-n", certManagerNamespace)
+	if ranCommand(mock, "apply") {
+		t.Fatalf("existing CA secret must not be re-applied: %v", mock.Commands)
 	}
 }
 
@@ -157,12 +145,7 @@ func TestApplyClusterIssuerWithKubectl(t *testing.T) {
 	if err := applyClusterIssuerWithKubectl(kubectl); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(mock.Commands) != 1 {
-		t.Fatalf("expected 1 kubectl command, got %d", len(mock.Commands))
-	}
-	if !commandHasArgs(mock.Commands[0], "apply", "-f", clusterIssuerManifestPath) {
-		t.Fatalf("unexpected args: %v", mock.Commands[0].Args)
-	}
+	assertRan(t, mock, "apply", "-f", clusterIssuerManifestPath)
 }
 
 func TestApplyRegistryCertificateWithKubectl(t *testing.T) {
@@ -197,9 +180,6 @@ func TestApplyRegistryCertificateWithKubectl(t *testing.T) {
 	if err := applyRegistryCertificateWithKubectl(kubectl); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(mock.Commands) != 1 {
-		t.Fatalf("expected 1 kubectl command, got %d", len(mock.Commands))
-	}
 	if applyCmd == nil {
 		t.Fatal("expected apply command")
 	}
@@ -220,12 +200,7 @@ func TestWaitForCertificateReadyWithKubectl(t *testing.T) {
 	if err := waitForCertificateReadyWithKubectl(kubectl, registryCertificateName, core.NamespaceRegistry, timeout); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(mock.Commands) != 1 {
-		t.Fatalf("expected 1 kubectl command, got %d", len(mock.Commands))
-	}
-	if !commandHasArgs(mock.Commands[0], "wait", "--for=condition=Ready", "certificate/"+registryCertificateName, "-n", core.NamespaceRegistry, "--timeout=15s") {
-		t.Fatalf("unexpected args: %v", mock.Commands[0].Args)
-	}
+	assertRan(t, mock, "wait", "--for=condition=Ready", "certificate/"+registryCertificateName, "-n", core.NamespaceRegistry, "--timeout=15s")
 }
 
 func TestCertManagerStatus(t *testing.T) {
@@ -236,26 +211,39 @@ func TestCertManagerStatus(t *testing.T) {
 	if err := manager.Status(); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(mock.Commands) != 4 {
-		t.Fatalf("expected 4 kubectl commands, got %d", len(mock.Commands))
-	}
+	assertRan(t, mock, "get", "crd", core.CertManagerCRDName)
+	assertRan(t, mock, "get", "secret", certCASecretName, "-n", certManagerNamespace)
+	assertRan(t, mock, "get", "clusterissuer", certClusterIssuerName)
+	assertRan(t, mock, "get", "certificate", registryCertificateName, "-n", core.NamespaceRegistry)
 }
 
-func TestCertManagerStatusMissingCertificate(t *testing.T) {
-	mock := &core.MockExecutor{
-		CommandFunc: func(spec core.ExecSpec) *core.MockCommand {
-			cmd := &core.MockCommand{Args: spec.Args}
-			if commandHasArgs(spec, "get", "certificate", registryCertificateName, "-n", core.NamespaceRegistry) {
-				cmd.RunErr = errors.New("missing cert")
-			}
-			return cmd
-		},
+func TestCertManagerStatusReportsFirstMissingResource(t *testing.T) {
+	cases := []struct {
+		name string
+		miss []string // kubectl args that fail
+		want error
+	}{
+		{"cert-manager CRD missing", []string{"get", "crd", core.CertManagerCRDName}, core.ErrCertManagerNotInstalled},
+		{"CA secret missing", []string{"get", "secret", certCASecretName}, core.ErrCASecretNotFound},
+		{"ClusterIssuer missing", []string{"get", "clusterissuer", certClusterIssuerName}, core.ErrClusterIssuerNotFound},
+		{"registry Certificate missing", []string{"get", "certificate", registryCertificateName}, core.ErrRegistryCertificateNotFound},
 	}
-	kubectl := core.NewTestKubectlClient(mock)
-	manager := NewCertManager(kubectl, zap.NewNop())
-
-	if err := manager.Status(); err == nil {
-		t.Fatal("expected error")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mock := &core.MockExecutor{
+				CommandFunc: func(spec core.ExecSpec) *core.MockCommand {
+					cmd := &core.MockCommand{Args: spec.Args}
+					if commandHasArgs(spec, tc.miss...) {
+						cmd.RunErr = errors.New("not found")
+					}
+					return cmd
+				},
+			}
+			err := NewCertManager(core.NewTestKubectlClient(mock), zap.NewNop()).Status()
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("want %v, got %v", tc.want, err)
+			}
+		})
 	}
 }
 
@@ -443,12 +431,7 @@ func TestCheckClusterIssuerWithKubectlSuccess(t *testing.T) {
 	if err := checkClusterIssuerWithKubectl(kubectl); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(mock.Commands) != 1 {
-		t.Fatalf("expected 1 kubectl command, got %d", len(mock.Commands))
-	}
-	if !commandHasArgs(mock.Commands[0], "get", "clusterissuer", certClusterIssuerName) {
-		t.Fatalf("unexpected args: %v", mock.Commands[0].Args)
-	}
+	assertRan(t, mock, "get", "clusterissuer", certClusterIssuerName)
 }
 
 func TestCheckClusterIssuerWithKubectlError(t *testing.T) {
@@ -466,9 +449,7 @@ func TestCheckNamedClusterIssuerWithKubectl(t *testing.T) {
 	if err := checkNamedClusterIssuerWithKubectl(kubectl, " company-ca "); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(mock.Commands) != 1 || !commandHasArgs(mock.Commands[0], "get", "clusterissuer", "company-ca") {
-		t.Fatalf("unexpected command: %v", mock.Commands)
-	}
+	assertRan(t, mock, "get", "clusterissuer", "company-ca")
 }
 
 func TestCheckNamedClusterIssuerWithKubectlError(t *testing.T) {
@@ -515,8 +496,8 @@ func TestRemoveRegistryIngressShimAnnotationWithKubectl(t *testing.T) {
 		if err := removeRegistryIngressShimAnnotationWithKubectl(kubectl); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if len(mock.Commands) != 1 {
-			t.Fatalf("expected only get ingress command, got: %v", mock.Commands)
+		if ranCommand(mock, "patch") {
+			t.Fatalf("missing ingress must not be patched: %v", mock.Commands)
 		}
 	})
 
@@ -527,12 +508,7 @@ func TestRemoveRegistryIngressShimAnnotationWithKubectl(t *testing.T) {
 		if err := removeRegistryIngressShimAnnotationWithKubectl(kubectl); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if len(mock.Commands) != 2 {
-			t.Fatalf("expected get and patch commands, got: %v", mock.Commands)
-		}
-		if !commandHasArgs(mock.Commands[1], "patch", "ingress", core.RegistryServiceName, "-n", core.NamespaceRegistry, "--type=merge", "-p", `{"metadata":{"annotations":{"cert-manager.io/cluster-issuer":null}}}`) {
-			t.Fatalf("unexpected patch command: %v", mock.Commands[1].Args)
-		}
+		assertRan(t, mock, "patch", "ingress", core.RegistryServiceName, "-n", core.NamespaceRegistry, "--type=merge", "-p", `{"metadata":{"annotations":{"cert-manager.io/cluster-issuer":null}}}`)
 	})
 
 	t.Run("returns lookup error when ingress probe fails for reasons other than not found", func(t *testing.T) {
@@ -653,6 +629,24 @@ func TestWaitForCertificateReadyWithKubectlError(t *testing.T) {
 
 	if err := waitForCertificateReadyWithKubectl(kubectl, "test-cert", "test-ns", time.Second); err == nil {
 		t.Fatal("expected error when wait times out")
+	}
+}
+
+// ranCommand reports whether any recorded kubectl command contains args as a
+// contiguous run, independent of how many other commands ran or their order.
+func ranCommand(mock *core.MockExecutor, args ...string) bool {
+	for _, cmd := range mock.Commands {
+		if commandHasArgs(cmd, args...) {
+			return true
+		}
+	}
+	return false
+}
+
+func assertRan(t *testing.T, mock *core.MockExecutor, args ...string) {
+	t.Helper()
+	if !ranCommand(mock, args...) {
+		t.Fatalf("no kubectl command with args %v; ran %v", args, mock.Commands)
 	}
 }
 

@@ -12,41 +12,53 @@ import (
 	"mcp-runtime/pkg/sessionstate"
 )
 
+// fakeSessionStore records the last storage operation it served, so tests
+// assert resulting state; an empty op means the store was never reached.
 type fakeSessionStore struct {
 	Store
 	server     sessionstate.Server
 	item       sessionstate.Session
 	changesErr error
-	calls      int
-	enrollment []string
+	applied    appliedMutation
+	op         string
+}
+
+type appliedMutation struct {
+	op, namespace, name, uid, humanID string
 }
 
 func (s *fakeSessionStore) CompleteSessionEnrollment(_ context.Context, namespace, name, uid string) error {
-	s.calls++
-	s.enrollment = []string{"complete", namespace, name, uid}
+	s.op = "complete"
+	s.applied = appliedMutation{op: "complete", namespace: namespace, name: name, uid: uid}
 	return s.changesErr
 }
 
 func (s *fakeSessionStore) DeletePendingSession(_ context.Context, namespace, name, uid, humanID string) error {
-	s.calls++
-	s.enrollment = []string{"cleanup", namespace, name, uid, humanID}
+	s.op = "cleanup"
+	s.applied = appliedMutation{op: "cleanup", namespace: namespace, name: name, uid: uid, humanID: humanID}
 	return s.changesErr
 }
 
 func TestEnrollmentMutationsRequireControlAuthenticationAndImmutableIdentity(t *testing.T) {
 	for _, tc := range []struct {
-		method, path, body, token string
-		want                      int
-		operation                 string
+		name       string
+		method     string
+		path       string
+		body       string
+		token      string
+		wantStatus int
+		wantOp     appliedMutation
 	}{
-		{"PATCH", "/tenant/sess/enrollment", `{"uid":"session-uid"}`, "", 401, ""},
-		{"PATCH", "/tenant/sess/enrollment", `{}`, "control", 400, ""},
-		{"PATCH", "/tenant/sess/enrollment", `{"uid":"session-uid","revoked":false}`, "control", 400, ""},
-		{"PATCH", "/tenant/sess/enrollment", `{"uid":"session-uid"}`, "control", 204, "complete"},
-		{"DELETE", "/tenant/sess/enrollment?uid=session-uid", "", "control", 400, ""},
-		{"DELETE", "/tenant/sess/enrollment?uid=session-uid&human_id=owner", "", "control", 204, "cleanup"},
+		{name: "complete without token is unauthorized", method: "PATCH", path: "/tenant/sess/enrollment", body: `{"uid":"session-uid"}`, wantStatus: 401},
+		{name: "complete without uid is rejected", method: "PATCH", path: "/tenant/sess/enrollment", body: `{}`, token: "control", wantStatus: 400},
+		{name: "complete with revoked field is rejected", method: "PATCH", path: "/tenant/sess/enrollment", body: `{"uid":"session-uid","revoked":false}`, token: "control", wantStatus: 400},
+		{name: "complete applies uid", method: "PATCH", path: "/tenant/sess/enrollment", body: `{"uid":"session-uid"}`, token: "control", wantStatus: 204,
+			wantOp: appliedMutation{op: "complete", namespace: "tenant", name: "sess", uid: "session-uid"}},
+		{name: "cleanup without human id is rejected", method: "DELETE", path: "/tenant/sess/enrollment?uid=session-uid", token: "control", wantStatus: 400},
+		{name: "cleanup applies uid and human id", method: "DELETE", path: "/tenant/sess/enrollment?uid=session-uid&human_id=owner", token: "control", wantStatus: 204,
+			wantOp: appliedMutation{op: "cleanup", namespace: "tenant", name: "sess", uid: "session-uid", humanID: "owner"}},
 	} {
-		t.Run(tc.method+tc.path+tc.token+tc.body, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			store := &fakeSessionStore{}
 			mux := http.NewServeMux()
 			Handler{Token: "control", Store: store}.RegisterAccess(mux)
@@ -56,15 +68,14 @@ func TestEnrollmentMutationsRequireControlAuthenticationAndImmutableIdentity(t *
 			}
 			out := httptest.NewRecorder()
 			mux.ServeHTTP(out, req)
-			if out.Code != tc.want {
-				t.Fatalf("status=%d body=%s", out.Code, out.Body.String())
+			if out.Code != tc.wantStatus {
+				t.Fatalf("status=%d want %d body=%s", out.Code, tc.wantStatus, out.Body.String())
 			}
-			if tc.operation == "" {
-				if store.calls != 0 {
-					t.Fatal("invalid mutation reached store")
-				}
-			} else if len(store.enrollment) < 4 || store.enrollment[0] != tc.operation || store.enrollment[3] != "session-uid" {
-				t.Fatalf("mutation=%v", store.enrollment)
+			if store.applied != tc.wantOp {
+				t.Fatalf("applied mutation=%+v want %+v", store.applied, tc.wantOp)
+			}
+			if tc.wantOp.op == "" && store.op != "" {
+				t.Fatalf("rejected request reached store: op=%q", store.op)
 			}
 		})
 	}
@@ -72,16 +83,16 @@ func TestEnrollmentMutationsRequireControlAuthenticationAndImmutableIdentity(t *
 
 func (s *fakeSessionStore) SessionSnapshot(_ context.Context, server sessionstate.Server) (sessionstate.Snapshot, error) {
 	s.server = server
-	s.calls++
+	s.op = "snapshot"
 	return sessionstate.Snapshot{Epoch: "current", Sequence: 1, Sessions: []sessionstate.Session{s.item}}, nil
 }
 func (s *fakeSessionStore) SessionChanges(_ context.Context, server sessionstate.Server, _ string, _ int64) (sessionstate.Changes, error) {
 	s.server = server
-	s.calls++
+	s.op = "changes"
 	return sessionstate.Changes{Epoch: "current", Sequence: 1, Changes: []sessionstate.Change{}}, s.changesErr
 }
 func (s *fakeSessionStore) GetSession(_ context.Context, namespace, name string) (sessionstate.Session, bool, error) {
-	s.calls++
+	s.op = "get"
 	return s.item, namespace == s.item.Namespace && name == string(s.item.Binding.Name), nil
 }
 
@@ -108,8 +119,8 @@ func TestGatewayAudienceNeverAcceptsControlPlaneCredential(t *testing.T) {
 			t.Fatalf("token %q status=%d", token, rec.Code)
 		}
 	}
-	if store.calls != 0 {
-		t.Fatal("unauthenticated request reached storage")
+	if store.op != "" {
+		t.Fatalf("unauthenticated request reached storage: op=%q", store.op)
 	}
 }
 

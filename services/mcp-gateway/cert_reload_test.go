@@ -114,14 +114,11 @@ func TestCertReloaderWatchReloadsOnChange(t *testing.T) {
 	// forward on every poll so the watcher sees a fresh change regardless of when
 	// its goroutine started; that makes the reload deterministic rather than
 	// racing the goroutine start.
-	deadline := time.Now().Add(10 * time.Second)
-	for i := 1; time.Now().Before(deadline); i++ {
+	i := 0
+	waitFor(t, 10*time.Second, func() bool {
+		i++
 		future := time.Now().Add(time.Duration(i) * time.Second)
 		_ = os.Chtimes(certPath, future, future)
-		if string(servedLeaf(t, r)) == string(second) {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatal("watch did not reload the rotated certificate within the deadline")
+		return string(servedLeaf(t, r)) == string(second)
+	}, "watch did not reload the rotated certificate within the deadline")
 }

@@ -479,13 +479,12 @@ func TestPushDirectErrors(t *testing.T) {
 	})
 
 	t.Run("returns error when push fails", func(t *testing.T) {
-		callCount := 0
+		pushErr := errors.New("push failed")
 		mock := &core.MockExecutor{
 			CommandFunc: func(spec core.ExecSpec) *core.MockCommand {
-				callCount++
 				cmd := &core.MockCommand{Args: spec.Args}
-				if callCount > 1 { // First call is tag, second is push
-					cmd.RunErr = errors.New("push failed")
+				if spec.Name == "docker" && contains(spec.Args, "push") {
+					cmd.RunErr = pushErr
 				}
 				return cmd
 			},
@@ -496,6 +495,9 @@ func TestPushDirectErrors(t *testing.T) {
 		err := mgr.PushDirect("source:tag", "target:tag")
 		if err == nil {
 			t.Fatal("expected error when push fails")
+		}
+		if !errors.Is(err, pushErr) || !errors.Is(err, core.ErrPushImageFailed) {
+			t.Fatalf("error should wrap the push failure with ErrPushImageFailed, got %v", err)
 		}
 	})
 }
@@ -516,10 +518,8 @@ func TestPushInCluster(t *testing.T) {
 	})
 
 	t.Run("returns error when docker save fails", func(t *testing.T) {
-		callCount := 0
 		mock := &core.MockExecutor{
 			CommandFunc: func(spec core.ExecSpec) *core.MockCommand {
-				callCount++
 				cmd := &core.MockCommand{Args: spec.Args}
 				if spec.Name == "docker" && contains(spec.Args, "save") {
 					cmd.RunErr = errors.New("save failed")

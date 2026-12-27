@@ -10,67 +10,73 @@ import (
 	"mcp-runtime/pkg/passport/passporttest"
 )
 
-type fakePasswordUserEnsurer struct {
-	calls []ensurePasswordUserCall
-	err   error
+// memoryUserEnsurer is an in-memory account store: tests assert which accounts
+// exist afterwards, not how often or in what order it was called.
+type memoryUserEnsurer struct {
+	users   map[string]ensuredUser
+	failFor string // email whose EnsurePasswordUser fails
 }
 
-type ensurePasswordUserCall struct {
-	email    string
+type ensuredUser struct {
 	password string
 	role     string
 }
 
-func (f *fakePasswordUserEnsurer) EnsurePasswordUser(_ context.Context, email, password string, role string) (platformUser, error) {
-	f.calls = append(f.calls, ensurePasswordUserCall{email: email, password: password, role: role})
-	if f.err != nil {
-		return platformUser{}, f.err
+func newMemoryUserEnsurer() *memoryUserEnsurer {
+	return &memoryUserEnsurer{users: map[string]ensuredUser{}}
+}
+
+func (m *memoryUserEnsurer) EnsurePasswordUser(_ context.Context, email, password string, role string) (platformUser, error) {
+	if email == m.failFor {
+		return platformUser{}, errors.New("boom")
 	}
+	m.users[email] = ensuredUser{password: password, role: role}
 	return platformUser{Email: email, Role: role, Namespace: "user-test"}, nil
 }
 
 func TestSeedPlatformDevUsersFromEnvDisabledByDefault(t *testing.T) {
-	store := &fakePasswordUserEnsurer{}
+	store := newMemoryUserEnsurer()
 
 	if err := seedPlatformDevUsersFromEnv(context.Background(), store); err != nil {
 		t.Fatalf("seedPlatformDevUsersFromEnv() error = %v", err)
 	}
-	if len(store.calls) != 0 {
-		t.Fatalf("expected no dev users when disabled, got %#v", store.calls)
+	if len(store.users) != 0 {
+		t.Fatalf("expected no dev users when disabled, got %#v", store.users)
 	}
 }
 
 func TestSeedPlatformDevUsersFromEnvSeedsDefaultAccounts(t *testing.T) {
 	t.Setenv("PLATFORM_DEV_LOGIN_ENABLED", "true")
-	store := &fakePasswordUserEnsurer{}
+	store := newMemoryUserEnsurer()
 
 	if err := seedPlatformDevUsersFromEnv(context.Background(), store); err != nil {
 		t.Fatalf("seedPlatformDevUsersFromEnv() error = %v", err)
 	}
-	want := []ensurePasswordUserCall{
-		{email: defaultDevUserEmail, password: defaultDevUserPassword, role: roleUser},
-		{email: defaultDevAdminEmail, password: defaultDevAdminPassword, role: roleAdmin},
+	want := map[string]ensuredUser{
+		defaultDevUserEmail:  {password: defaultDevUserPassword, role: roleUser},
+		defaultDevAdminEmail: {password: defaultDevAdminPassword, role: roleAdmin},
 	}
-	if len(store.calls) != len(want) {
-		t.Fatalf("seed calls = %#v, want %#v", store.calls, want)
+	if len(store.users) != len(want) {
+		t.Fatalf("seeded accounts = %#v, want %#v", store.users, want)
 	}
-	for i := range want {
-		if store.calls[i] != want[i] {
-			t.Fatalf("seed call %d = %#v, want %#v", i, store.calls[i], want[i])
+	for email, wantUser := range want {
+		if got := store.users[email]; got != wantUser {
+			t.Fatalf("account %s = %#v, want %#v", email, got, wantUser)
 		}
 	}
 }
 
 func TestSeedPlatformDevUsersFromEnvPropagatesEnsureErrors(t *testing.T) {
 	t.Setenv("PLATFORM_DEV_LOGIN_ENABLED", "true")
-	store := &fakePasswordUserEnsurer{err: errors.New("boom")}
+	store := newMemoryUserEnsurer()
+	store.failFor = defaultDevUserEmail
 
 	err := seedPlatformDevUsersFromEnv(context.Background(), store)
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	if len(store.calls) != 1 {
-		t.Fatalf("expected seeding to stop at first failure, got calls %#v", store.calls)
+	if len(store.users) != 0 {
+		t.Fatalf("expected seeding to stop at the first failure, but accounts exist: %#v", store.users)
 	}
 }
 
@@ -85,21 +91,19 @@ func TestOpenPlatformStoreWithRetryRetriesUntilSuccess(t *testing.T) {
 	})
 
 	retrySigner, retryVerifier := passporttest.NewKeys(t)
-	calls := 0
+	failedOnce := false
+	want := newTestPlatformStore(retrySigner, retryVerifier)
 	store, err := openPlatformStoreWithRetry(context.Background(), "postgres://example", retrySigner, retryVerifier, func(context.Context, string, passport.Signer, passport.Verifier) (*platformStore, error) {
-		calls++
-		if calls == 1 {
+		if !failedOnce {
+			failedOnce = true
 			return nil, errors.New("postgres not ready")
 		}
-		return newTestPlatformStore(retrySigner, retryVerifier), nil
+		return want, nil
 	})
 	if err != nil {
 		t.Fatalf("openPlatformStoreWithRetry() error = %v", err)
 	}
-	if store == nil {
-		t.Fatal("expected platform store")
-	}
-	if calls != 2 {
-		t.Fatalf("open attempts = %d, want 2", calls)
+	if store != want {
+		t.Fatal("expected the store from the successful retry")
 	}
 }

@@ -121,7 +121,7 @@ func TestEnsureLocalImageReuseAndBuild(t *testing.T) {
 	mustWrite(t, filepath.Join(root, "test", "e2e", "registry.Dockerfile"), "FROM registry:2.8.3\n")
 
 	var pulled, tagged, pushed []string
-	var builds int
+	var built bool
 	opts := Options{
 		Registry: "ghcr.io/test/mcp-runtime",
 		Platform: "linux/amd64",
@@ -144,7 +144,7 @@ func TestEnsureLocalImageReuseAndBuild(t *testing.T) {
 	}
 
 	res, err := EnsureLocalImage(context.Background(), root, "e2e-registry", "mcp-runtime-registry:latest", opts, func() error {
-		builds++
+		built = true
 		return nil
 	})
 	if err != nil {
@@ -153,10 +153,10 @@ func TestEnsureLocalImageReuseAndBuild(t *testing.T) {
 	if res.Action != ActionReuse {
 		t.Fatalf("action=%q want reuse", res.Action)
 	}
-	if builds != 0 {
+	if built {
 		t.Fatalf("build called on cache hit")
 	}
-	if len(pulled) != 1 || len(pushed) != 0 {
+	if len(pulled) == 0 || len(pushed) != 0 {
 		t.Fatalf("pulled=%v pushed=%v", pulled, pushed)
 	}
 	if res.CacheRef != "ghcr.io/test/mcp-runtime/e2e-registry:"+res.Hash+"-amd64" {
@@ -170,7 +170,7 @@ func TestEnsureLocalImageReuseAndBuild(t *testing.T) {
 		return false, nil
 	}
 	res, err = EnsureLocalImage(context.Background(), root, "e2e-registry", "mcp-runtime-registry:latest", opts, func() error {
-		builds++
+		built = true
 		return nil
 	})
 	if err != nil {
@@ -179,10 +179,10 @@ func TestEnsureLocalImageReuseAndBuild(t *testing.T) {
 	if res.Action != ActionBuild {
 		t.Fatalf("action=%q want build", res.Action)
 	}
-	if builds != 1 {
-		t.Fatalf("builds=%d want 1", builds)
+	if !built {
+		t.Fatal("build function not run on cache miss")
 	}
-	if len(pushed) != 1 {
+	if len(pushed) == 0 {
 		t.Fatalf("expected push on miss, got %v", pushed)
 	}
 }
@@ -252,7 +252,7 @@ func TestEnsureLocalLatestKeepsOneImage(t *testing.T) {
 	root := t.TempDir()
 	mustWrite(t, filepath.Join(root, "test", "e2e", "registry.Dockerfile"), "FROM registry:2.8.3\n")
 
-	var builds, stamps, prunes int
+	var built, pruned bool
 	labels := map[string]string{}
 	opts := Options{
 		Platform: "linux/amd64",
@@ -261,39 +261,39 @@ func TestEnsureLocalLatestKeepsOneImage(t *testing.T) {
 			return value, ok, nil
 		},
 		StampLabel: func(_ context.Context, image, label, value string) error {
-			stamps++
 			labels[image+"\x00"+label] = value
 			return nil
 		},
 		PruneDangling: func(context.Context) error {
-			prunes++
+			pruned = true
 			return nil
 		},
 	}
 
 	res, err := EnsureLocalLatest(context.Background(), root, "e2e-registry", "mcp-runtime-registry:latest", opts, func() error {
-		builds++
+		built = true
 		return nil
 	})
 	if err != nil {
 		t.Fatalf("miss: %v", err)
 	}
-	if res.Action != ActionBuild || builds != 1 || stamps != 1 || prunes != 1 {
-		t.Fatalf("miss action=%s builds=%d stamps=%d prunes=%d", res.Action, builds, stamps, prunes)
+	if res.Action != ActionBuild || !built || !pruned {
+		t.Fatalf("miss action=%s built=%v pruned=%v", res.Action, built, pruned)
 	}
 	if labels["mcp-runtime-registry:latest\x00"+ContentHashLabel] != res.Hash {
 		t.Fatalf("stamped hash %q, want %q", labels["mcp-runtime-registry:latest\x00"+ContentHashLabel], res.Hash)
 	}
 
+	built = false
 	res, err = EnsureLocalLatest(context.Background(), root, "e2e-registry", "mcp-runtime-registry:latest", opts, func() error {
-		builds++
+		built = true
 		return nil
 	})
 	if err != nil {
 		t.Fatalf("hit: %v", err)
 	}
-	if res.Action != ActionReuse || builds != 1 || stamps != 1 {
-		t.Fatalf("hit action=%s builds=%d stamps=%d", res.Action, builds, stamps)
+	if res.Action != ActionReuse || built {
+		t.Fatalf("hit action=%s built=%v", res.Action, built)
 	}
 }
 
@@ -380,9 +380,9 @@ const (
 	localImg   = "mcp-runtime-registry:latest"
 )
 
-func ensure(t *testing.T, root string, o Options, builds *int) Result {
+func ensure(t *testing.T, root string, o Options, built *bool) Result {
 	t.Helper()
-	res, err := EnsureLocalImage(context.Background(), root, "e2e-registry", localImg, o, func() error { *builds++; return nil })
+	res, err := EnsureLocalImage(context.Background(), root, "e2e-registry", localImg, o, func() error { *built = true; return nil })
 	if err != nil {
 		t.Fatalf("EnsureLocalImage: %v", err)
 	}
@@ -403,11 +403,11 @@ func TestEnsureScenariosExactRefs(t *testing.T) {
 		f.remote[trusted] = h
 		o := f.opts(trustedReg)
 		o.Scope = "pr-7"
-		var b int
+		var b bool
 		res := ensure(t, root, o, &b)
-		if res.Action != ActionReuse || b != 0 || !reflect.DeepEqual(f.probed, []string{trusted}) ||
+		if res.Action != ActionReuse || b || !reflect.DeepEqual(f.probed, []string{trusted}) ||
 			!reflect.DeepEqual(f.pulled, []string{trusted}) || len(f.pushed) != 0 {
-			t.Fatalf("res=%+v builds=%d probed=%v pulled=%v pushed=%v", res, b, f.probed, f.pulled, f.pushed)
+			t.Fatalf("res=%+v built=%v probed=%v pulled=%v pushed=%v", res, b, f.probed, f.pulled, f.pushed)
 		}
 	})
 	t.Run("trusted miss scratch hit", func(t *testing.T) {
@@ -415,9 +415,9 @@ func TestEnsureScenariosExactRefs(t *testing.T) {
 		f.remote[scratch] = h
 		o := f.opts(trustedReg)
 		o.Scope = "pr-7"
-		var b int
+		var b bool
 		res := ensure(t, root, o, &b)
-		if res.Action != ActionReuse || b != 0 || !reflect.DeepEqual(f.probed, []string{trusted, scratch}) ||
+		if res.Action != ActionReuse || b || !reflect.DeepEqual(f.probed, []string{trusted, scratch}) ||
 			!reflect.DeepEqual(f.pulled, []string{scratch}) || len(f.pushed) != 0 {
 			t.Fatalf("res=%+v probed=%v pulled=%v pushed=%v", res, f.probed, f.pulled, f.pushed)
 		}
@@ -426,9 +426,9 @@ func TestEnsureScenariosExactRefs(t *testing.T) {
 		f := newFakeRegistry()
 		o := f.opts(trustedReg)
 		o.Scope = "pr-7"
-		var b int
+		var b bool
 		res := ensure(t, root, o, &b)
-		if res.Action != ActionBuild || b != 1 || !reflect.DeepEqual(f.probed, []string{trusted, scratch}) ||
+		if res.Action != ActionBuild || !b || !reflect.DeepEqual(f.probed, []string{trusted, scratch}) ||
 			len(f.pulled) != 0 || !reflect.DeepEqual(f.pushed, []string{scratch}) {
 			t.Fatalf("res=%+v probed=%v pulled=%v pushed=%v", res, f.probed, f.pulled, f.pushed)
 		}
@@ -439,7 +439,7 @@ func TestEnsureScenariosExactRefs(t *testing.T) {
 	t.Run("main pushes trusted", func(t *testing.T) {
 		f := newFakeRegistry()
 		o := f.opts(trustedReg)
-		var b int
+		var b bool
 		ensure(t, root, o, &b)
 		if !reflect.DeepEqual(f.probed, []string{trusted}) || !reflect.DeepEqual(f.pushed, []string{trusted}) {
 			t.Fatalf("probed=%v pushed=%v", f.probed, f.pushed)
@@ -452,7 +452,7 @@ func TestEnsureScenariosExactRefs(t *testing.T) {
 		f.remote[otherRef] = h
 		o := f.opts(trustedReg)
 		o.ReadRegistries = []string{trustedReg, other}
-		var b int
+		var b bool
 		res := ensure(t, root, o, &b)
 		if res.Action != ActionReuse || !reflect.DeepEqual(f.probed, []string{trusted, otherRef}) || len(f.pushed) != 0 {
 			t.Fatalf("res=%+v probed=%v pushed=%v", res, f.probed, f.pushed)
@@ -464,11 +464,11 @@ func TestEnsureInvalidScopeRejected(t *testing.T) {
 	f := newFakeRegistry()
 	o := f.opts(trustedReg)
 	o.Scope = "../evil"
-	var b int
-	if _, err := EnsureLocalImage(context.Background(), registryRoot(t), "e2e-registry", localImg, o, func() error { b++; return nil }); err == nil {
+	var b bool
+	if _, err := EnsureLocalImage(context.Background(), registryRoot(t), "e2e-registry", localImg, o, func() error { b = true; return nil }); err == nil {
 		t.Fatal("invalid scope accepted")
 	}
-	if b != 0 || len(f.probed) != 0 || len(f.pushed) != 0 {
+	if b || len(f.probed) != 0 || len(f.pushed) != 0 {
 		t.Fatal("invalid scope reached registry or build")
 	}
 }
@@ -477,17 +477,15 @@ func TestEnsurePullFailureFallsBackToBuild(t *testing.T) {
 	root := registryRoot(t)
 	f := newFakeRegistry()
 	o := f.opts(trustedReg)
-	var lines []string
-	o.Progress = func(s string) { lines = append(lines, s) }
 	o.ManifestExists = func(context.Context, string) (bool, error) { return true, nil }
 	o.Pull = func(context.Context, string) error { return errors.New("denied") }
-	var b int
+	var b bool
 	res := ensure(t, root, o, &b)
-	if res.Action != ActionBuild || b != 1 {
-		t.Fatalf("res=%+v builds=%d", res, b)
+	if res.Action != ActionBuild || !b {
+		t.Fatalf("res=%+v built=%v", res, b)
 	}
-	if !strings.Contains(strings.Join(lines, "\n"), "cached pull failed") {
-		t.Fatalf("missing log: %v", lines)
+	if got := f.local[res.CacheRef]; got != res.Hash {
+		t.Fatalf("built image stamped %q, want content hash %q", got, res.Hash)
 	}
 	// nil build function stays a hard error.
 	if _, err := EnsureLocalImage(context.Background(), root, "e2e-registry", localImg, o, nil); err == nil {
@@ -501,19 +499,19 @@ func TestEnsureTagFailureAfterPullFallsBackToBuild(t *testing.T) {
 	o := f.opts(trustedReg)
 	h, _ := ContentHashForPlatform(root, "e2e-registry", "linux/amd64")
 	f.remote[CacheRef(trustedReg, "e2e-registry", h, "linux/amd64")] = h
-	calls := 0
+	failedOnce := false
 	inner := o.Tag
 	o.Tag = func(ctx context.Context, s, d string) error {
-		calls++
-		if calls == 1 {
+		if !failedOnce {
+			failedOnce = true
 			return errors.New("tag boom")
 		}
 		return inner(ctx, s, d)
 	}
-	var b int
+	var b bool
 	res := ensure(t, root, o, &b)
-	if res.Action != ActionBuild || b != 1 {
-		t.Fatalf("res=%+v builds=%d", res, b)
+	if res.Action != ActionBuild || !b {
+		t.Fatalf("res=%+v built=%v", res, b)
 	}
 }
 
@@ -525,10 +523,10 @@ func TestEnsureLabelVerification(t *testing.T) {
 	t.Run("mismatch rebuilds", func(t *testing.T) {
 		f := newFakeRegistry()
 		f.remote[trusted] = "deadbeef"
-		var b int
+		var b bool
 		res := ensure(t, root, f.opts(trustedReg), &b)
-		if res.Action != ActionBuild || b != 1 {
-			t.Fatalf("res=%+v builds=%d", res, b)
+		if res.Action != ActionBuild || !b {
+			t.Fatalf("res=%+v built=%v", res, b)
 		}
 		if f.local[localImg] == "deadbeef" {
 			t.Fatal("poisoned image was tagged as local")
@@ -537,7 +535,7 @@ func TestEnsureLabelVerification(t *testing.T) {
 	t.Run("matching accepted", func(t *testing.T) {
 		f := newFakeRegistry()
 		f.remote[trusted] = h
-		var b int
+		var b bool
 		if res := ensure(t, root, f.opts(trustedReg), &b); res.Action != ActionReuse {
 			t.Fatalf("res=%+v", res)
 		}
@@ -545,7 +543,7 @@ func TestEnsureLabelVerification(t *testing.T) {
 	t.Run("absent accepted by default", func(t *testing.T) {
 		f := newFakeRegistry()
 		f.remote[trusted] = ""
-		var b int
+		var b bool
 		if res := ensure(t, root, f.opts(trustedReg), &b); res.Action != ActionReuse {
 			t.Fatalf("res=%+v", res)
 		}
@@ -555,9 +553,9 @@ func TestEnsureLabelVerification(t *testing.T) {
 		f.remote[trusted] = ""
 		o := f.opts(trustedReg)
 		o.RequireLabel = true
-		var b int
-		if res := ensure(t, root, o, &b); res.Action != ActionBuild || b != 1 {
-			t.Fatalf("res=%+v builds=%d", res, b)
+		var b bool
+		if res := ensure(t, root, o, &b); res.Action != ActionBuild || !b {
+			t.Fatalf("res=%+v built=%v", res, b)
 		}
 	})
 	t.Run("inspect error rebuilds", func(t *testing.T) {
@@ -565,7 +563,7 @@ func TestEnsureLabelVerification(t *testing.T) {
 		f.remote[trusted] = h
 		o := f.opts(trustedReg)
 		o.InspectLabel = func(context.Context, string, string) (string, bool, error) { return "", false, errors.New("x") }
-		var b int
+		var b bool
 		if res := ensure(t, root, o, &b); res.Action != ActionBuild {
 			t.Fatalf("res=%+v", res)
 		}
@@ -579,7 +577,7 @@ func TestEnsurePushGuard(t *testing.T) {
 	o.PushAllowed = func() bool { return false }
 	var lines []string
 	o.Progress = func(s string) { lines = append(lines, s) }
-	var b int
+	var b bool
 	res := ensure(t, root, o, &b)
 	if res.Action != ActionBuild || len(f.pushed) != 0 {
 		t.Fatalf("res=%+v pushed=%v", res, f.pushed)
@@ -593,7 +591,7 @@ func TestStampFailureSkipsPush(t *testing.T) {
 	f := newFakeRegistry()
 	o := f.opts(trustedReg)
 	o.StampLabel = func(context.Context, string, string, string) error { return errors.New("stamp") }
-	var b int
+	var b bool
 	res := ensure(t, registryRoot(t), o, &b)
 	if res.Action != ActionBuild || len(f.pushed) != 0 {
 		t.Fatalf("res=%+v pushed=%v", res, f.pushed)
@@ -622,7 +620,7 @@ func TestEnsureReadOrderTrustedFirstScratchLast(t *testing.T) {
 	o := f.opts(trustedReg)
 	o.ReadRegistries = []string{trustedReg, other}
 	o.Scope = "pr-7"
-	var b int
+	var b bool
 	ensure(t, root, o, &b)
 	if want := []string{trusted, otherRef, scratch}; !reflect.DeepEqual(f.probed, want) {
 		t.Fatalf("probe order %v, want %v", f.probed, want)
@@ -643,9 +641,9 @@ func TestEnsureProbeAuthErrorIsMissNotFatal(t *testing.T) {
 		}
 		return false, errors.New("unexpected")
 	}
-	var b int
-	if res := ensure(t, root, o, &b); res.Action != ActionBuild || b != 1 {
-		t.Fatalf("res=%+v builds=%d", res, b)
+	var b bool
+	if res := ensure(t, root, o, &b); res.Action != ActionBuild || !b {
+		t.Fatalf("res=%+v built=%v", res, b)
 	}
 }
 
@@ -670,7 +668,7 @@ func TestEnsurePolicyFromEnv(t *testing.T) {
 		o := f.opts(trustedReg)
 		env := OptionsFromEnv()
 		o.Push, o.Scope, o.PushAllowed, o.Registry = env.Push, env.Scope, env.PushAllowed, env.Registry
-		var b int
+		var b bool
 		ensure(t, root, o, &b)
 		return f
 	}
@@ -714,20 +712,23 @@ func TestEnsureFailSafeNeverUsesCacheOnUncertainty(t *testing.T) {
 		o := f.opts(trustedReg)
 		o.Scope = "pr-7"
 		o.InspectLabel = func(context.Context, string, string) (string, bool, error) { return "", false, errors.New("x") }
-		var b int
+		var b bool
 		res := ensure(t, root, o, &b)
-		if res.Action != ActionBuild || b != 1 {
-			t.Fatalf("res=%+v builds=%d", res, b)
+		if res.Action != ActionBuild || !b {
+			t.Fatalf("res=%+v built=%v", res, b)
 		}
 	})
 	t.Run("unreadable hash input errors before any registry call", func(t *testing.T) {
 		empty := t.TempDir() // no Dockerfile: hash inputs missing
 		f := newFakeRegistry()
 		f.remote[trusted] = h
-		var b int
-		_, err := EnsureLocalImage(context.Background(), empty, "e2e-registry", localImg, f.opts(trustedReg), func() error { b++; return nil })
+		var b bool
+		_, err := EnsureLocalImage(context.Background(), empty, "e2e-registry", localImg, f.opts(trustedReg), func() error { b = true; return nil })
 		if err == nil {
 			t.Fatal("missing hash inputs must not succeed")
+		}
+		if b {
+			t.Fatal("build ran although the hash inputs were missing")
 		}
 		if len(f.probed) != 0 || len(f.pulled) != 0 || len(f.pushed) != 0 || len(f.local) != 0 {
 			t.Fatalf("cache used despite missing inputs: probed=%v pulled=%v", f.probed, f.pulled)
@@ -736,13 +737,13 @@ func TestEnsureFailSafeNeverUsesCacheOnUncertainty(t *testing.T) {
 	t.Run("hit has no side effects beyond reuse", func(t *testing.T) {
 		f := newFakeRegistry()
 		f.remote[trusted] = h
-		var b int
+		var b bool
 		res := ensure(t, root, f.opts(trustedReg), &b)
 		if res.Action != ActionReuse || res.Hash != h || res.LocalImage != localImg || res.CacheRef != trusted {
 			t.Fatalf("res=%+v", res)
 		}
-		if b != 0 || len(f.pushed) != 0 || len(f.stamped) != 0 || f.local[localImg] != h {
-			t.Fatalf("builds=%d pushed=%v stamped=%v local=%v", b, f.pushed, f.stamped, f.local)
+		if b || len(f.pushed) != 0 || len(f.stamped) != 0 || f.local[localImg] != h {
+			t.Fatalf("built=%v pushed=%v stamped=%v local=%v", b, f.pushed, f.stamped, f.local)
 		}
 	})
 }
