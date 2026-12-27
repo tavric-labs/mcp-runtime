@@ -46,11 +46,12 @@ func TestVerifyRejectsInvalidClaims(t *testing.T) {
 		t.Fatal("expected wrong audience rejection")
 	}
 
-	expired, err := Sign(signer, p, time.Nanosecond, []string{AudiencePlatform})
-	if err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(time.Millisecond)
+	expired := signRawClaims(t, signer, Claims{RegisteredClaims: jwt.RegisteredClaims{
+		Issuer:    Issuer,
+		Subject:   p.Subject,
+		Audience:  jwt.ClaimStrings{AudiencePlatform},
+		ExpiresAt: jwt.NewNumericDate(time.Now().Add(-time.Minute)),
+	}})
 	if _, err := verifier.Verify(expired, AudiencePlatform); err == nil {
 		t.Fatal("expected expired token rejection")
 	}
