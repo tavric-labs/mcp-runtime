@@ -5,7 +5,7 @@ Status: accepted design, delivered in phases. Tracks
 
 | Phase | Scope | State |
 | --- | --- | --- |
-| 1 | The gateway service: routing, tenant admission, target isolation, identity relay, tracing. Unit-tested. | Implemented in `services/mcp-central-gateway`. Not deployed by `setup`. |
+| 1 | The gateway service: routing, tenant admission, target isolation, identity relay, tracing. | Implemented in `services/mcp-central-gateway`; unit-tested. |
 | 2 | Operator: route table, route objects, sidecar peer pin and NetworkPolicy for every server. | Not started |
 | 3 | `setup`, release wiring, images and the Kind pilot from #1006. | Not started |
 | 4 | Latency and stream-concurrency measurement against the direct route; rollback drill. | Not started |

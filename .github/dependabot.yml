@@ -13,6 +13,7 @@ updates:
       - /
       - /services/analytics-api
       - /services/ingest
+      - /services/mcp-central-gateway
       - /services/mcp-gateway
       - /services/platform-api
       - /services/processor
