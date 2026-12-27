@@ -222,7 +222,7 @@ func ensureCentralGatewayCertificate(ctx context.Context, clients *k8sclient.Cli
 		return err
 	}
 	if current.GetLabels()["app.kubernetes.io/managed-by"] != "mcp-runtime" {
-		return fmt.Errorf("Certificate %s/%s is not managed by MCP Runtime", namespace, certificate.name)
+		return fmt.Errorf("certificate %s/%s is not managed by MCP Runtime", namespace, certificate.name)
 	}
 	current.Object["spec"] = spec
 	_, err = resource.Update(ctx, current, metav1.UpdateOptions{})
