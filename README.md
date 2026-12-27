@@ -183,6 +183,67 @@ one system:
    scoped access with a required expiry. The server stays with its owner, and
    the grant and every call made under it are audited.
 
+#### What MCP Runtime has that the closest projects do not
+
+Three things set MCP Runtime apart from the projects nearest to it:
+
+- **Access that ends on its own.** A grant or session carries an expiry on the
+  authorization itself, and can be revoked at any moment. A session never
+  outlives its grant.
+- **Policy that weighs trust against what a tool does.** Each tool declares its
+  side effect (read, write or destructive) and the trust it needs. A caller's
+  trust ceiling decides which of those it may run, in addition to per-tool
+  allow and deny rules.
+- **Sharing that leaves the owner in charge.** The team that owns a server
+  grants another team access to named tools, with a required expiry. No
+  administrator has to hand the server over.
+
+| Capability | MCP Runtime | [Obot](https://docs.obot.ai/) | [ToolHive](https://docs.stacklok.com/toolhive/) | [Archestra](https://archestra.ai/docs/) | [Microsoft MCP Gateway](https://github.com/microsoft/mcp-gateway) | [IBM ContextForge](https://ibm.github.io/mcp-context-forge/) |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|
+| Runs your MCP servers in your own Kubernetes cluster | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Private catalog of your organisation's servers | ✅ | ✅ | ✅ | ✅ | ◐ | ✅ |
+| Agents are named identities that access rules can target | ✅ | ✅ | ◐ | ◐ | — | — |
+| Per-tool allow and deny rules | ✅ | ◐ | ✅ | ◐ | ◐ | ◐ |
+| Trust ceiling combined with tool side effects (read, write, destructive) | ✅ | — | ◐ | ◐ | — | — |
+| Access grants and sessions that expire on their own, plus revocation | ✅ | ◐ | — | ◐ | — | ◐ |
+| Owning team shares a server with another team, with an expiry | ✅ | — | — | ◐ | — | — |
+| Every allow and deny decision recorded per call | ✅ | ◐ | ✅ | ◐ | — | ◐ |
+| Upstream credentials stay server-side, never with the agent | ✅ | ✅ | ✅ | ✅ | ◐ | ✅ |
+| Every feature free when self-hosted, with no user cap | ✅ | ◐ | ◐ | ◐ | ✅ | ✅ |
+
+✅ documented · ◐ partly, or with a limit (see notes) · — not found in the
+project's documentation. Read from each project's own documentation, README
+and pricing page on 2026-12-27; these projects move quickly, so check their
+current documentation, and open an issue if a cell is out of date.
+
+Notes on the partial marks:
+
+- **Obot:** access profiles grant tools but have no deny rule; expiry applies
+  to API keys, not to access policies; the audit log records requests and
+  filter rejections. The free Community edition is capped at 100 users.
+- **ToolHive:** policies can read a tool's read-only and destructive hints but
+  there is no caller trust level; agents are matched through token claims.
+  Turnkey Okta and Entra ID sign-on and central audit reporting are in the
+  paid Enterprise edition.
+- **Archestra:** an owner can share an item with another team, without an
+  expiry; grants can be removed but do not expire; trust describes a session's
+  content. Role-based access control, single sign-on and guardrails are under
+  an enterprise licence that is free below 30 users.
+- **Microsoft MCP Gateway:** access is by Entra ID application role per
+  registered tool or adapter; it lists what a caller can reach but has no
+  catalog product.
+- **IBM ContextForge:** federates servers that run elsewhere; tool access is by
+  visibility and role; API tokens expire and can be revoked.
+
+#### Free, and always free for small teams
+
+MCP Runtime is open source under Apache 2.0. Every feature above is in this
+repository: there is no user cap, no licence key and no feature held back for a
+paid edition. Running it yourself is free, and it will always be free for small
+teams.
+
+#### How other projects map to the three layers
+
 Many projects work on one or two of these layers. The table places each by the
 layers its own documentation emphasises; it is not a feature audit. Project
 status was last checked against each repository on 2026-12-27.
