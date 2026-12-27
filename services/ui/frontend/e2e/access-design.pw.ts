@@ -9,10 +9,10 @@ async function fixture(page: Page, role = "admin", empty = false) {
     const request = route.request();
     const path = new URL(request.url()).pathname.replace("/api/ui/v1", "");
     if (request.method() !== "GET") writes.push(path);
-    const grant = { name: "build-read", namespace: "team-acme", serverRef: { name: "docs" }, subject: { humanID: "alice@example.test", agentID: "agt_build", teamID: "acme" }, mode: "enforce", maxTrust: "low", allowedSideEffects: ["read"], disabled: false };
-    const session = { name: "build-session", namespace: "team-acme", serverRef: { name: "docs" }, subject: { humanID: "alice@example.test", agentID: "agt_build" }, consentedTrust: "low", revoked: false };
-    const json = path === "/runtime/grants" ? { grants: empty ? [] : [grant, { ...grant, name: "expired", expiresAt: "2020-01-01T00:00:00Z" }, { ...grant, name: "disabled", disabled: true }] } :
-      path === "/runtime/sessions" ? { sessions: empty ? [] : [session, { ...session, name: "expired-session", expiresAt: "2020-01-01T00:00:00Z" }] } :
+    const grant = { name: "build-read", namespace: "team-acme", server_ref: { name: "docs" }, subject: { human_id: "alice@example.test", agent_id: "agt_build", team_id: "acme" }, mode: "enforce", max_trust: "low", allowed_side_effects: ["read"], disabled: false };
+    const session = { name: "build-session", namespace: "team-acme", server_ref: { name: "docs" }, subject: { human_id: "alice@example.test", agent_id: "agt_build" }, consented_trust: "low", revoked: false };
+    const json = path === "/runtime/grants" ? { grants: empty ? [] : [grant, { ...grant, name: "expired", expires_at: "2020-01-01T00:00:00Z" }, { ...grant, name: "disabled", disabled: true }] } :
+      path === "/runtime/sessions" ? { sessions: empty ? [] : [session, { ...session, name: "expired-session", expires_at: "2020-01-01T00:00:00Z" }] } :
       path === "/runtime/teams" ? { teams: [{ id: "acme", slug: "acme", name: "Acme", namespace: "team-acme", role: "member" }] } :
       path === "/runtime/namespaces" ? { namespaces: [{ namespace: "team-acme" }] } :
       path === "/runtime/servers" ? { servers: [] } : path === "/runtime/tools" ? { tools: [] } : {};

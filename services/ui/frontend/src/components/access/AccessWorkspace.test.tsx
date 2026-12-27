@@ -33,19 +33,19 @@ const GRANTS = {
     {
       name: "acme-readonly",
       namespace: "mcp-servers-org",
-      serverRef: { name: "workspace-assistant" },
-      subject: { humanID: "alice@example.com", teamID: "acme" },
-      maxTrust: "low",
-      allowedSideEffects: ["read"],
+      server_ref: { name: "workspace-assistant" },
+      subject: { human_id: "alice@example.com", team_id: "acme" },
+      max_trust: "low",
+      allowed_side_effects: ["read"],
       disabled: false,
     },
     {
       name: "acme-retired",
       namespace: "mcp-servers-org",
-      serverRef: { name: "workspace-assistant" },
-      subject: { humanID: "bob@example.com" },
-      maxTrust: "high",
-      allowedSideEffects: ["read", "write"],
+      server_ref: { name: "workspace-assistant" },
+      subject: { human_id: "bob@example.com" },
+      max_trust: "high",
+      allowed_side_effects: ["read", "write"],
       disabled: true,
     },
   ],
@@ -56,11 +56,11 @@ const SESSIONS = {
     {
       name: "sess-1",
       namespace: "mcp-servers-org",
-      serverRef: { name: "workspace-assistant" },
-      subject: { humanID: "alice@example.com", agentID: "agent-7" },
-      consentedTrust: "low",
+      server_ref: { name: "workspace-assistant" },
+      subject: { human_id: "alice@example.com", agent_id: "agent-7" },
+      consented_trust: "low",
       revoked: false,
-      expiresAt: "2099-10-01T00:00:00Z",
+      expires_at: "2099-10-01T00:00:00Z",
     },
   ],
 };
@@ -459,7 +459,7 @@ it("does not loop on loading when a tenant's namespace read keeps failing", asyn
 
 it("shows an expired grant as expired on its detail page", async () => {
   const user = userEvent.setup();
-  stubAccessApi({ "/runtime/grants": { body: { grants: [{ ...GRANTS.grants[0], expiresAt: "2020-01-01T00:00:00Z" }] } } });
+  stubAccessApi({ "/runtime/grants": { body: { grants: [{ ...GRANTS.grants[0], expires_at: "2020-01-01T00:00:00Z" }] } } });
   renderAccess(ADMIN);
   await screen.findByTestId("grants-table");
   await user.click(screen.getByTestId("grant-drilldown"));
@@ -487,7 +487,7 @@ describe("AccessWorkspace guidance", () => {
 
   it("warns that restoring a session of a retired server will be refused", async () => {
     const user = userEvent.setup();
-    stubAccessApi({ "/runtime/sessions": sessionsWith({ revoked: true, revocationCause: "server_retired" }) });
+    stubAccessApi({ "/runtime/sessions": sessionsWith({ revoked: true, revocation_cause: "server_retired" }) });
     renderAccess(ADMIN);
     await screen.findByTestId("sessions-table");
     expect(screen.getByTestId("sessions-table")).toHaveTextContent("Server was retired");
@@ -498,7 +498,7 @@ describe("AccessWorkspace guidance", () => {
 
   it("warns that restoring a session of a deactivated agent will be refused", async () => {
     const user = userEvent.setup();
-    stubAccessApi({ "/runtime/sessions": sessionsWith({ revoked: true, revocationCause: "agent_deactivated" }) });
+    stubAccessApi({ "/runtime/sessions": sessionsWith({ revoked: true, revocation_cause: "agent_deactivated" }) });
     renderAccess(ADMIN);
     await screen.findByTestId("sessions-table");
     await user.click(screen.getByLabelText("Actions for session sess-1"));
@@ -508,7 +508,7 @@ describe("AccessWorkspace guidance", () => {
 
   it("says restoring an expired session will not make it usable", async () => {
     const user = userEvent.setup();
-    stubAccessApi({ "/runtime/sessions": sessionsWith({ revoked: true, revocationCause: "manual", expiresAt: "2020-01-01T00:00:00Z" }) });
+    stubAccessApi({ "/runtime/sessions": sessionsWith({ revoked: true, revocation_cause: "manual", expires_at: "2020-01-01T00:00:00Z" }) });
     renderAccess(ADMIN);
     await screen.findByTestId("sessions-table");
     await user.click(screen.getByLabelText("Actions for session sess-1"));
@@ -518,7 +518,7 @@ describe("AccessWorkspace guidance", () => {
 
   it("keeps the plain restore wording for a manually revoked live session", async () => {
     const user = userEvent.setup();
-    stubAccessApi({ "/runtime/sessions": sessionsWith({ revoked: true, revocationCause: "manual" }) });
+    stubAccessApi({ "/runtime/sessions": sessionsWith({ revoked: true, revocation_cause: "manual" }) });
     renderAccess(ADMIN);
     await screen.findByTestId("sessions-table");
     await user.click(screen.getByLabelText("Actions for session sess-1"));
@@ -556,7 +556,7 @@ describe("AccessWorkspace guidance", () => {
   });
   it("shows next steps for denial reasons and says when a revocation time is not recorded", async () => {
     stubAccessApi({
-      "/runtime/sessions": sessionsWith({ revoked: true, revocationCause: "access_revoked" }),
+      "/runtime/sessions": sessionsWith({ revoked: true, revocation_cause: "access_revoked" }),
       "/events": { body: { events: [{ timestamp: new Date().toISOString(), namespace: "mcp-servers-org", tool_name: "add", decision: "deny", payload: { reason: "session_expired", matched_session: "sess-1", matched_session_namespace: "mcp-servers-org" } }] } },
     });
     render(<AppProviders><AccessWorkspace auth={ADMIN} onSignIn={() => {}} params={{ kind: "session", namespace: "mcp-servers-org", name: "sess-1" }} /></AppProviders>);
@@ -568,21 +568,21 @@ describe("AccessWorkspace guidance", () => {
 
 
 describe("access control clarity", () => {
-  const EXPIRED_GRANT = { ...GRANTS.grants[0], name: "acme-lapsed", expiresAt: "2020-01-01T00:00:00Z" };
+  const EXPIRED_GRANT = { ...GRANTS.grants[0], name: "acme-lapsed", expires_at: "2020-01-01T00:00:00Z" };
   const RULED_GRANT = {
     ...GRANTS.grants[0],
     name: "acme-ruled",
-    toolRules: [
-      { name: "search_docs", decision: "allow", requiredTrust: "high" },
+    tool_rules: [
+      { name: "search_docs", decision: "allow", required_trust: "high" },
       { name: "delete_docs", decision: "deny" },
     ],
   };
-  const LINKED_SESSION = { ...SESSIONS.sessions[0], grantName: "acme-readonly", grantNamespace: "mcp-servers-org" };
+  const LINKED_SESSION = { ...SESSIONS.sessions[0], grant_name: "acme-readonly", grant_namespace: "mcp-servers-org" };
 
   it("says why grants and sessions are not active, in the summary and on each row", async () => {
     stubAccessApi({
       "/runtime/grants": { body: { grants: [...GRANTS.grants, EXPIRED_GRANT] } },
-      "/runtime/sessions": { body: { sessions: [LINKED_SESSION, { ...LINKED_SESSION, name: "sess-old", expiresAt: "2020-01-01T00:00:00Z" }, { ...LINKED_SESSION, name: "sess-gone", revoked: true, revocationCause: "manual" }] } },
+      "/runtime/sessions": { body: { sessions: [LINKED_SESSION, { ...LINKED_SESSION, name: "sess-old", expires_at: "2020-01-01T00:00:00Z" }, { ...LINKED_SESSION, name: "sess-gone", revoked: true, revocation_cause: "manual" }] } },
     });
     renderAccess(ADMIN);
     const table = await screen.findByTestId("grants-table");

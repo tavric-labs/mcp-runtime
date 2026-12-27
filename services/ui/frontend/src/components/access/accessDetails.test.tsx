@@ -25,7 +25,7 @@ it("uses explicit access attribution without guessing from the server namespace"
 it("links exact recorded grants and labels unlinked sessions explicitly", () => {
   const view = render(<AuthorizingGrant session={{ name: "s", namespace: "n", revoked: false }} />);
   expect(screen.getByText(/Unknown — no grant linkage/)).toBeInTheDocument();
-  view.rerender(<AuthorizingGrant session={{ name: "s", namespace: "n", revoked: false, grantName: "same", grantNamespace: "grant-a" }} />);
+  view.rerender(<AuthorizingGrant session={{ name: "s", namespace: "n", revoked: false, grant_name: "same", grant_namespace: "grant-a" }} />);
   expect(screen.getByRole("link")).toHaveAttribute("href", "#/access?kind=grant&namespace=grant-a&name=same");
   view.rerender(<EventAccessLink event={{ ...event, payload: { matched_grant: "same" } }} kind="grant" />);
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
@@ -36,7 +36,7 @@ it("resolves shared deep links within the agent API scope and queries exact acti
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     const data = url.includes("/runtime/agents/agt-b") ? { agent: {}, grants: [], can_manage: false, sessions: [
-      { name: "sess", namespace: "session-b", revoked: false, subject: { humanID: "alice" }, grantName: "same", grantNamespace: "grant-a" },
+      { name: "sess", namespace: "session-b", revoked: false, subject: { human_id: "alice" }, grant_name: "same", grant_namespace: "grant-a" },
       { name: "sess", namespace: "other", revoked: true },
     ] } : url.includes("/events") ? { events: [event] } : {};
     return new Response(JSON.stringify(data));

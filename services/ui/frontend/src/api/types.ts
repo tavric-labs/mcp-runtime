@@ -327,9 +327,9 @@ export function isServerReady(server: ServerSummary): boolean {
 // --- Phase 4: admin governance and operations -------------------------------
 
 export type SubjectRef = {
-  humanID?: string;
-  agentID?: string;
-  teamID?: string;
+  human_id?: string;
+  agent_id?: string;
+  team_id?: string;
 };
 
 export type ServerRef = {
@@ -341,11 +341,11 @@ export type GrantSummary = {
   mode?: "enforce" | "monitor";
   name: string;
   namespace: string;
-  serverRef?: ServerRef;
+  server_ref?: ServerRef;
   subject?: SubjectRef;
-  maxTrust?: string;
-  allowedSideEffects?: string[];
-  expiresAt?: string;
+  max_trust?: string;
+  allowed_side_effects?: string[];
+  expires_at?: string;
   disabled: boolean;
   created_at?: string;
 };
@@ -353,16 +353,16 @@ export type GrantSummary = {
 export type SessionSummary = {
   name: string;
   namespace: string;
-  serverRef?: ServerRef;
+  server_ref?: ServerRef;
   subject?: SubjectRef;
-  consentedTrust?: string;
+  consented_trust?: string;
   revoked: boolean;
-  expiresAt?: string;
-  grantName?: string;
-  grantNamespace?: string;
-  revokedAt?: string;
-  revocationCause?: string;
-  policyVersion?: string;
+  expires_at?: string;
+  grant_name?: string;
+  grant_namespace?: string;
+  revoked_at?: string;
+  revocation_cause?: string;
+  policy_version?: string;
   created_at?: string;
 };
 
@@ -530,7 +530,7 @@ export function subjectLabel(subject: SubjectRef | undefined): string {
   if (!subject) {
     return "—";
   }
-  return [subject.humanID, subject.agentID, subject.teamID].filter(Boolean).join(" / ") || "—";
+  return [subject.human_id, subject.agent_id, subject.team_id].filter(Boolean).join(" / ") || "—";
 }
 
 export function accessKey(item: { name: string; namespace: string }): string {

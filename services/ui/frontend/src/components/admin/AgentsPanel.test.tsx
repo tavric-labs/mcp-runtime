@@ -178,8 +178,8 @@ describe("AgentsPanel", () => {
   it("fills the connect commands from the single usable grant and explains the client step", async () => {
     const user = userEvent.setup();
     setup({ grants: [
-      { name: "g1", namespace: "mcp-team-acme", serverRef: { name: "demo" }, disabled: false },
-      { name: "old", namespace: "mcp-team-acme", serverRef: { name: "stale" }, disabled: false, expiresAt: "2000-01-01T00:00:00Z" },
+      { name: "g1", namespace: "mcp-team-acme", server_ref: { name: "demo" }, disabled: false },
+      { name: "old", namespace: "mcp-team-acme", server_ref: { name: "stale" }, disabled: false, expires_at: "2000-01-01T00:00:00Z" },
     ] });
     await user.click(await screen.findByTestId("agent-open"));
     expect(await screen.findByText("Expired")).toBeInTheDocument();

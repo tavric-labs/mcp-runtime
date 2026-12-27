@@ -1411,10 +1411,13 @@ qa_session_update() {
   python3 - "${current}" "${patch}" "${manifest}" <<'PY'
 import json, sys
 session = json.load(open(sys.argv[1]))
-spec = {k: session[k] for k in ("serverRef", "subject", "consentedTrust", "revoked", "expiresAt", "policyVersion") if k in session}
+# The CLI prints the API summary (snake_case); a manifest spec keeps Kubernetes names.
+spec = {manifest: session[api] for api, manifest in (("server_ref", "serverRef"), ("consented_trust", "consentedTrust"), ("revoked", "revoked"), ("expires_at", "expiresAt"), ("policy_version", "policyVersion")) if api in session}
+if "subject" in session:
+    spec["subject"] = {manifest: session["subject"][api] for api, manifest in (("human_id", "humanID"), ("agent_id", "agentID"), ("team_id", "teamID")) if session["subject"].get(api)}
 spec.update(json.loads(sys.argv[2]))
 annotations = {}
-for field, key in (("grantName", "mcpruntime.org/access-grant-name"), ("grantNamespace", "mcpruntime.org/access-grant-namespace"), ("serverUID", "mcpruntime.org/server-uid")):
+for field, key in (("grant_name", "mcpruntime.org/access-grant-name"), ("grant_namespace", "mcpruntime.org/access-grant-namespace"), ("server_uid", "mcpruntime.org/server-uid")):
     if session.get(field):
         annotations[key] = session[field]
 with open(sys.argv[3], "w") as output:
@@ -1456,7 +1459,7 @@ emit_cert_session_deny_reasons() {
   fi
 
   local expires_backup
-  expires_backup="$(qa_platform_cli access session get "${ADAPTER_SESSION_NAME}" --namespace mcp-servers-org | python3 -c 'import json,sys; print(json.load(sys.stdin).get("expiresAt") or "")')"
+  expires_backup="$(qa_platform_cli access session get "${ADAPTER_SESSION_NAME}" --namespace mcp-servers-org | python3 -c 'import json,sys; print(json.load(sys.stdin).get("expires_at") or "")')"
 
   log_line mcp "emitting session_revoked via adapter certificate"
   qa_platform_cli access session revoke "${ADAPTER_SESSION_NAME}" --namespace mcp-servers-org
@@ -4316,7 +4319,7 @@ if checkpoint_enabled "policy"; then
   qa_platform_cli access session apply --file "${WORKDIR}/access-session.yaml"
 
   qa_platform_cli access session get "${SESSION_ID}" --namespace mcp-servers-org >/dev/null
-  qa_session_assert_field "${SESSION_ID}" consentedTrust low
+  qa_session_assert_field "${SESSION_ID}" consented_trust low
   print_gateway_policy_debug
   ./bin/mcp-runtime server --use-kube policy inspect "${SERVER_NAME}" \
     --namespace mcp-servers-org >"${WORKDIR}/server-policy.json"
@@ -4331,7 +4334,7 @@ if checkpoint_enabled "policy"; then
     qa_platform_cli access session list --namespace mcp-servers-org >"${WORKDIR}/access-session-list.txt"
     assert_file_contains "${SESSION_ID}" "${WORKDIR}/access-session-list.txt"
     qa_platform_cli access session get "${SESSION_ID}" --namespace mcp-servers-org >"${WORKDIR}/access-session-get.yaml"
-    assert_file_contains '"consentedTrust": "low"' "${WORKDIR}/access-session-get.yaml"
+    assert_file_contains '"consented_trust": "low"' "${WORKDIR}/access-session-get.yaml"
 
     cat >"${WORKDIR}/access-temp.yaml" <<EOF
 apiVersion: mcpruntime.org/v1alpha1
@@ -4494,7 +4497,7 @@ print(json.dumps({"email": os.environ["PLATFORM_ADMIN_EMAIL"], "password": os.en
     log_line policy "raising adapter consented trust to medium; upper should become allowed while add stays ungranted"
     qa_session_update "${ADAPTER_SESSION_NAME}" '{"consentedTrust":"medium"}'
 
-    qa_session_assert_field "${ADAPTER_SESSION_NAME}" consentedTrust medium
+    qa_session_assert_field "${ADAPTER_SESSION_NAME}" consented_trust medium
     print_gateway_policy_debug
     log_line mcp "waiting for updated consented trust to reach the gateway"
     wait_for_mcp_tool_result "${MCP_TRUST_SESSION_URL}" "upper" '{"message":"governance"}' 200 "GOVERNANCE"
@@ -5523,7 +5526,7 @@ for item in json.load(sys.stdin)["items"]:
 import json,sys
 name = sys.argv[1]
 for item in json.load(sys.stdin).get("sessions", []):
-    ref = item.get("serverRef", {})
+    ref = item["server_ref"]
     if (ref.get("namespace") or item["namespace"]) == "mcp-servers-org" and ref.get("name") == name:
         raise SystemExit("retirement left platform session: " + item["name"])
 ' "${OAUTH_SERVER_NAME}"

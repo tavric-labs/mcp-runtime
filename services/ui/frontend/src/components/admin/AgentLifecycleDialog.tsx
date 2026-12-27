@@ -34,7 +34,7 @@ export function AgentLifecycleDialog({ agent, onClose, onChanged }: { agent: Age
     setBusy(false);
   }
   if (result) {
-    const changed = result.sessions.filter((session) => session.revoked && session.revocationCause === "agent_deactivated" && result.before.some((prior) => prior.namespace === session.namespace && prior.name === session.name && !prior.revoked));
+    const changed = result.sessions.filter((session) => session.revoked && session.revocation_cause === "agent_deactivated" && result.before.some((prior) => prior.namespace === session.namespace && prior.name === session.name && !prior.revoked));
     const settled = result.verified && !result.error;
     const resultTitle = settled && deactivating && result.status === "inactive" ? "Agent deactivated"
       : settled && !deactivating && result.status === "active" ? "Agent reactivated"

@@ -64,7 +64,7 @@ func (s *AccessService) handleRuntimeGrantApply(w http.ResponseWriter, r *http.R
 	var req accessGrantRequest
 	r.Body = http.MaxBytesReader(w, r.Body, accessApplyMaxBytes)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeBodyDecodeError(w, err)
+		writeAccessBodyDecodeError(w, err)
 		return
 	}
 	if p, ok := principalFromContext(r.Context()); ok && p.Role != roleAdmin && strings.TrimSpace(req.Namespace) == "" {

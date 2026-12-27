@@ -50,9 +50,9 @@ spec:
 	if err := client.ApplyAccessFromYAMLFile(context.Background(), manifest); err != nil {
 		t.Fatal(err)
 	}
-	rules, _ := sent["primitiveRules"].([]any)
+	rules, _ := sent["primitive_rules"].([]any)
 	if len(rules) != 2 {
-		t.Fatalf("primitiveRules not sent: %v", sent)
+		t.Fatalf("primitive_rules not sent: %v", sent)
 	}
 	first := rules[0].(map[string]any)
 	if first["kind"] != "resource" || first["pattern"] != "file:///docs/*" || first["decision"] != "allow" {

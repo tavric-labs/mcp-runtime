@@ -38,32 +38,34 @@ type sessionGetResponse struct {
 	Session mcpaccess.SessionSummary `json:"session"`
 }
 
+// grantAPIBody and sessionAPIBody are the snake_case API bodies. They keep
+// their own omitted-field semantics, so they are not GrantApplyRequest.
 type grantAPIBody struct {
 	Mode               mcpaccess.GrantMode        `json:"mode,omitempty"`
 	Name               string                     `json:"name"`
 	Namespace          string                     `json:"namespace"`
-	ServerRef          mcpaccess.ServerReference  `json:"serverRef"`
-	Subject            mcpaccess.SubjectRef       `json:"subject"`
-	MaxTrust           mcpaccess.TrustLevel       `json:"maxTrust"`
-	ExpiresAt          *mcpaccess.Time            `json:"expiresAt,omitempty"`
-	AllowedSideEffects []mcpaccess.ToolSideEffect `json:"allowedSideEffects,omitempty"`
-	PolicyVersion      string                     `json:"policyVersion,omitempty"`
+	ServerRef          mcpaccess.ServerReference  `json:"server_ref"`
+	Subject            mcpaccess.APISubject       `json:"subject"`
+	MaxTrust           mcpaccess.TrustLevel       `json:"max_trust"`
+	ExpiresAt          *mcpaccess.Time            `json:"expires_at,omitempty"`
+	AllowedSideEffects []mcpaccess.ToolSideEffect `json:"allowed_side_effects,omitempty"`
+	PolicyVersion      string                     `json:"policy_version,omitempty"`
 	Disabled           *bool                      `json:"disabled,omitempty"`
-	ToolRules          []mcpaccess.ToolRule       `json:"toolRules"`
-	PrimitiveRules     []mcpaccess.PrimitiveRule  `json:"primitiveRules,omitempty"`
+	ToolRules          []mcpaccess.APIToolRule    `json:"tool_rules"`
+	PrimitiveRules     []mcpaccess.PrimitiveRule  `json:"primitive_rules,omitempty"`
 }
 
 type sessionAPIBody struct {
 	Name           string                    `json:"name"`
 	Namespace      string                    `json:"namespace"`
-	ServerRef      mcpaccess.ServerReference `json:"serverRef"`
-	Subject        mcpaccess.SubjectRef      `json:"subject"`
-	ConsentedTrust mcpaccess.TrustLevel      `json:"consentedTrust"`
-	ExpiresAt      *mcpaccess.Time           `json:"expiresAt,omitempty"`
+	ServerRef      mcpaccess.ServerReference `json:"server_ref"`
+	Subject        mcpaccess.APISubject      `json:"subject"`
+	ConsentedTrust mcpaccess.TrustLevel      `json:"consented_trust"`
+	ExpiresAt      *mcpaccess.Time           `json:"expires_at,omitempty"`
 	Revoked        *bool                     `json:"revoked,omitempty"`
-	PolicyVersion  string                    `json:"policyVersion"`
-	GrantName      string                    `json:"grantName,omitempty"`
-	GrantNamespace string                    `json:"grantNamespace,omitempty"`
+	PolicyVersion  string                    `json:"policy_version"`
+	GrantName      string                    `json:"grant_name,omitempty"`
+	GrantNamespace string                    `json:"grant_namespace,omitempty"`
 }
 
 func (c *PlatformClient) ListGrants(ctx context.Context, namespace string) ([]mcpaccess.GrantSummary, error) {
@@ -151,7 +153,7 @@ func (c *PlatformClient) GetSession(ctx context.Context, namespace, name string)
 func (c *PlatformClient) postGrant(ctx context.Context, body grantAPIBody) error {
 	// Validate the same request contract as runtime-api without rewriting the
 	// manifest payload or changing omitted state-field semantics.
-	req := mcpaccess.GrantApplyRequest{Name: body.Name, Namespace: body.Namespace, ServerRef: body.ServerRef, Subject: body.Subject, MaxTrust: body.MaxTrust, ExpiresAt: body.ExpiresAt, AllowedSideEffects: append([]mcpaccess.ToolSideEffect(nil), body.AllowedSideEffects...), PolicyVersion: body.PolicyVersion, Disabled: body.Disabled, ToolRules: append([]mcpaccess.ToolRule(nil), body.ToolRules...), PrimitiveRules: append([]mcpaccess.PrimitiveRule(nil), body.PrimitiveRules...)}
+	req := mcpaccess.GrantApplyRequest{Name: body.Name, Namespace: body.Namespace, ServerRef: body.ServerRef, Subject: mcpaccess.SubjectRef(body.Subject), MaxTrust: body.MaxTrust, ExpiresAt: body.ExpiresAt, AllowedSideEffects: append([]mcpaccess.ToolSideEffect(nil), body.AllowedSideEffects...), PolicyVersion: body.PolicyVersion, Disabled: body.Disabled, ToolRules: append([]mcpaccess.ToolRule(nil), mcpaccess.ToolRulesFromAPI(body.ToolRules)...), PrimitiveRules: append([]mcpaccess.PrimitiveRule(nil), body.PrimitiveRules...)}
 	if body.Mode != "" {
 		mode := body.Mode
 		req.Mode = &mode
@@ -176,7 +178,7 @@ func (c *PlatformClient) postGrant(ctx context.Context, body grantAPIBody) error
 }
 
 func (c *PlatformClient) postSession(ctx context.Context, body sessionAPIBody) error {
-	req := mcpaccess.SessionApplyRequest{Name: body.Name, Namespace: body.Namespace, ServerRef: body.ServerRef, Subject: body.Subject, ConsentedTrust: body.ConsentedTrust, ExpiresAt: body.ExpiresAt, Revoked: body.Revoked, PolicyVersion: body.PolicyVersion, GrantName: body.GrantName, GrantNamespace: body.GrantNamespace}
+	req := mcpaccess.SessionApplyRequest{Name: body.Name, Namespace: body.Namespace, ServerRef: body.ServerRef, Subject: mcpaccess.SubjectRef(body.Subject), ConsentedTrust: body.ConsentedTrust, ExpiresAt: body.ExpiresAt, Revoked: body.Revoked, PolicyVersion: body.PolicyVersion, GrantName: body.GrantName, GrantNamespace: body.GrantNamespace}
 	if err := mcpaccess.ValidateSessionApplyRequest(&req); err != nil {
 		return err
 	}
@@ -346,13 +348,13 @@ func grantFromV1(g *mcpv1alpha1.MCPAccessGrant) grantAPIBody {
 		Name:               g.Name,
 		Namespace:          ns,
 		ServerRef:          mcpaccess.ServerReference{Name: mcpaccess.ServerName(g.Spec.ServerRef.Name), Namespace: mcpaccess.Namespace(g.Spec.ServerRef.Namespace)},
-		Subject:            mcpaccess.SubjectRef{HumanID: mcpaccess.HumanID(g.Spec.Subject.HumanID), AgentID: mcpaccess.AgentID(g.Spec.Subject.AgentID), TeamID: mcpaccess.TeamID(g.Spec.Subject.TeamID)},
+		Subject:            mcpaccess.APISubject{HumanID: mcpaccess.HumanID(g.Spec.Subject.HumanID), AgentID: mcpaccess.AgentID(g.Spec.Subject.AgentID), TeamID: mcpaccess.TeamID(g.Spec.Subject.TeamID)},
 		MaxTrust:           trust,
 		ExpiresAt:          accessTime(g.Spec.ExpiresAt),
 		AllowedSideEffects: allowedSideEffects,
 		PolicyVersion:      g.Spec.PolicyVersion,
 		Disabled:           &dis,
-		ToolRules:          rules,
+		ToolRules:          mcpaccess.APIToolRules(rules),
 		PrimitiveRules:     primitives,
 	}
 }
@@ -382,7 +384,7 @@ func sessionFromManifest(s *sessionManifest) sessionAPIBody {
 		Name:           s.Name,
 		Namespace:      ns,
 		ServerRef:      mcpaccess.ServerReference{Name: mcpaccess.ServerName(s.Spec.ServerRef.Name), Namespace: mcpaccess.Namespace(s.Spec.ServerRef.Namespace)},
-		Subject:        mcpaccess.SubjectRef{HumanID: mcpaccess.HumanID(s.Spec.Subject.HumanID), AgentID: mcpaccess.AgentID(s.Spec.Subject.AgentID), TeamID: mcpaccess.TeamID(s.Spec.Subject.TeamID)},
+		Subject:        mcpaccess.APISubject{HumanID: mcpaccess.HumanID(s.Spec.Subject.HumanID), AgentID: mcpaccess.AgentID(s.Spec.Subject.AgentID), TeamID: mcpaccess.TeamID(s.Spec.Subject.TeamID)},
 		ConsentedTrust: mcpaccess.TrustLevel(s.Spec.ConsentedTrust),
 		PolicyVersion:  s.Spec.PolicyVersion,
 		Revoked:        &rev,

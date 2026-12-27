@@ -197,10 +197,10 @@ assert 'explicit-kubeconfig' not in str(p)
 
     def test_demo_session_selection_preserves_other_agents_and_servers(self):
         rows = {'sessions': [
-            {'name': 'ours', 'serverRef': {'name': 'demo-run'}, 'subject': {'agentID': 'agent-a'}},
-            {'name': 'other-agent', 'serverRef': {'name': 'demo-run'}, 'subject': {'agentID': 'real-agent'}},
-            {'name': 'other-server', 'serverRef': {'name': 'real-server'}, 'subject': {'agentID': 'agent-a'}},
-            {'name': 'anonymous', 'serverRef': {'name': 'demo-run'}, 'subject': {}}]}
+            {'name': 'ours', 'server_ref': {'name': 'demo-run'}, 'subject': {'agent_id': 'agent-a'}},
+            {'name': 'other-agent', 'server_ref': {'name': 'demo-run'}, 'subject': {'agent_id': 'real-agent'}},
+            {'name': 'other-server', 'server_ref': {'name': 'real-server'}, 'subject': {'agent_id': 'agent-a'}},
+            {'name': 'anonymous', 'server_ref': {'name': 'demo-run'}, 'subject': {}}]}
         result = subprocess.run(['bash', '-c', f'source "{ROOT}/hack/lib/demo-sessions.sh"; mcpruntime_demo_session_names demo-run agent-a agent-b'],
                                 input=json.dumps(rows), env=self.env, text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)

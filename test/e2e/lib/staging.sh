@@ -1757,7 +1757,7 @@ staging_adapter_enroll() {
     return 1
   }
   local session_ref
-  session_ref="$("${BIN}" access session get "${session}" --namespace "${ns}" | jq -r '.serverRef.name + "/" + .subject.agentID')" || return 1
+  session_ref="$("${BIN}" access session get "${session}" --namespace "${ns}" | jq -r '.server_ref.name + "/" + .subject.agent_id')" || return 1
   [[ "${session_ref}" == "${server}/${agent}" ]] || {
     staging_err "platform session ${ns}/${session} is for ${session_ref:-<missing>}, want ${server}/${agent}"
     return 1

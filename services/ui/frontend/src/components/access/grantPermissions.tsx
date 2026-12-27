@@ -4,8 +4,8 @@ import type { GrantSummary } from "../../api/types";
 // The runtime API's grant summary (pkg/access/summaries.go) also carries the
 // grant's per-tool rules. They are read here as an optional field so the
 // console can say what a grant permits without changing the shared API type.
-export type GrantToolRule = { name: string; decision: string; requiredTrust?: string };
-export type GrantWithRules = GrantSummary & { toolRules?: GrantToolRule[] };
+export type GrantToolRule = { name: string; decision: string; required_trust?: string };
+export type GrantWithRules = GrantSummary & { tool_rules?: GrantToolRule[] };
 
 const SIDE_EFFECT_PHRASES: Record<string, string> = {
   read: "read data",
@@ -14,7 +14,7 @@ const SIDE_EFFECT_PHRASES: Record<string, string> = {
 };
 
 export function toolRulesOf(grant: GrantSummary): GrantToolRule[] {
-  const rules = (grant as GrantWithRules).toolRules;
+  const rules = (grant as GrantWithRules).tool_rules;
   return Array.isArray(rules) ? rules.filter((rule) => rule && typeof rule.name === "string" && rule.name) : [];
 }
 
@@ -50,7 +50,7 @@ export function sideEffectSentence(effects: string[] | undefined): string {
 // tools a rule allows, and a deny rule blocks its tool outright.
 export function grantPermissionLines(grant: GrantSummary): string[] {
   const rules = toolRulesOf(grant);
-  const server = grant.serverRef?.name || "its server";
+  const server = grant.server_ref?.name || "its server";
   const lines: string[] = [];
   lines.push(
     rules.length === 0
@@ -58,11 +58,11 @@ export function grantPermissionLines(grant: GrantSummary): string[] {
       : `Only the tools named in the tool rules below. Any other tool on ${server} is not covered by this grant.`
   );
   lines.push(
-    grant.maxTrust
-      ? `Tools that need up to ${grant.maxTrust} trust. A session's consented trust can lower this, never raise it.`
+    grant.max_trust
+      ? `Tools that need up to ${grant.max_trust} trust. A session's consented trust can lower this, never raise it.`
       : "No maximum trust is reported, so the gateway cannot allow calls under this grant."
   );
-  lines.push(sideEffectSentence(grant.allowedSideEffects));
+  lines.push(sideEffectSentence(grant.allowed_side_effects));
   if (grant.mode === "monitor") {
     lines.push("Monitor mode: calls outside these limits are recorded as “would be denied” but are not blocked by this grant.");
   }
@@ -81,8 +81,8 @@ export function GrantToolRules({ grant }: { grant: GrantSummary }) {
           <span className="cell-detail">
             {isDeny(rule)
               ? "Blocked, even if another grant allows it"
-              : rule.requiredTrust
-                ? `Needs ${rule.requiredTrust} trust`
+              : rule.required_trust
+                ? `Needs ${rule.required_trust} trust`
                 : "Within the grant's limits"}
           </span>
         </li>

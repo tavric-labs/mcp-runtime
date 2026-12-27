@@ -136,7 +136,7 @@ export function AccessDetail({ selection, onBack, sectionLabel }: AccessDetailPr
   const session = !isGrant ? item as SessionSummary : null;
   const grant = isGrant ? item as GrantSummary : null;
   const status = grant ? grantStatus(grant) : sessionState(item as SessionSummary);
-  const expiresAt = (grant ?? session)?.expiresAt;
+  const expiresAt = (grant ?? session)?.expires_at;
 
   return (
     <div data-testid="access-detail">
@@ -162,7 +162,7 @@ export function AccessDetail({ selection, onBack, sectionLabel }: AccessDetailPr
         {isGrant ? <div><dt>Policy mode</dt><dd>{grant?.mode === "monitor" ? "Monitor" : "Enforce"}<span className="cell-detail">{grant?.mode === "monitor" ? "Records calls it would deny; does not block them" : "Blocks calls outside its limits"}</span></dd></div> : null}
         <div>
           <dt>Server</dt>
-          <dd>{item.serverRef?.name || "—"}</dd>
+          <dd>{item.server_ref?.name || "—"}</dd>
         </div>
         <div>
           <dt>Subject</dt>
@@ -170,12 +170,12 @@ export function AccessDetail({ selection, onBack, sectionLabel }: AccessDetailPr
         </div>
         <div>
           <dt>{isGrant ? "Maximum trust" : "Consented trust"}</dt>
-          <dd>{(isGrant ? grant?.maxTrust : session?.consentedTrust) || "—"}</dd>
+          <dd>{(isGrant ? grant?.max_trust : session?.consented_trust) || "—"}</dd>
         </div>
         {grant ? (
           <div>
             <dt>Allowed side effects</dt>
-            <dd>{(grant.allowedSideEffects || []).join(", ") || "—"}</dd>
+            <dd>{(grant.allowed_side_effects || []).join(", ") || "—"}</dd>
           </div>
         ) : null}
         <div>
@@ -208,9 +208,9 @@ export function AccessDetail({ selection, onBack, sectionLabel }: AccessDetailPr
         </section>
       ) : null}
       {session ? <dl className="detail-grid" style={{ marginBottom: "var(--space-6)" }}>
-        <div><dt>Authorizing human</dt><dd className="wrap-anywhere">{session.subject?.humanID || "Unknown — no human recorded"}</dd></div>
+        <div><dt>Authorizing human</dt><dd className="wrap-anywhere">{session.subject?.human_id || "Unknown — no human recorded"}</dd></div>
         <div><dt>Authorizing grant</dt><dd><AuthorizingGrant session={session} /></dd></div>
-        {session.revoked ? <><div><dt>Revocation cause</dt><dd>{revocationLabel(session)}</dd></div><div><dt>Revoked at</dt><dd>{session.revokedAt ? formatTimestamp(session.revokedAt) : "Not recorded"}</dd></div></> : null}
+        {session.revoked ? <><div><dt>Revocation cause</dt><dd>{revocationLabel(session)}</dd></div><div><dt>Revoked at</dt><dd>{session.revoked_at ? formatTimestamp(session.revoked_at) : "Not recorded"}</dd></div></> : null}
       </dl> : null}
 
       <section className="section">

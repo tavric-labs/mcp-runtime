@@ -696,7 +696,7 @@ export function SessionForm({
   // Only claim anything about grants when the loaded list covers the draft's namespace.
   const grantsKnown = Boolean(activeGrants && serverName && (!activeGrantsNamespace || activeGrantsNamespace === draft.namespace));
   const serverGrants = grantsKnown
-    ? (activeGrants ?? []).filter((grant) => grant.namespace === draft.namespace && grant.serverRef?.name === serverName)
+    ? (activeGrants ?? []).filter((grant) => grant.namespace === draft.namespace && grant.server_ref?.name === serverName)
     : [];
   const crossTeam = subjectIsCrossTeam(servers, draft);
   const updateDraft = (next: SessionDraft) => onChange(withCrossTeamExpiry(draft, next, servers));

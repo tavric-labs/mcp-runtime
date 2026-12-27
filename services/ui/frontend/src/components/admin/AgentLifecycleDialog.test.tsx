@@ -8,9 +8,9 @@ import type { SessionSummary } from "../../api/types";
 
 const agent = { id: "agt-one", name: "Demo", status: "active", team_id: "B", team_slug: "b" } as const;
 const sessions: SessionSummary[] = [
-  { name: "live", namespace: "team-a", subject: { humanID: "alice", agentID: agent.id }, revoked: false, expiresAt: "2099-01-01T00:00:00Z" },
-  { name: "expired", namespace: "team-a", revoked: false, expiresAt: "2000-01-01T00:00:00Z" },
-  { name: "old", namespace: "team-a", revoked: true, revocationCause: "manual" },
+  { name: "live", namespace: "team-a", subject: { human_id: "alice", agent_id: agent.id }, revoked: false, expires_at: "2099-01-01T00:00:00Z" },
+  { name: "expired", namespace: "team-a", revoked: false, expires_at: "2000-01-01T00:00:00Z" },
+  { name: "old", namespace: "team-a", revoked: true, revocation_cause: "manual" },
 ];
 function setup(options: { partial?: boolean; unavailable?: boolean; impactError?: boolean } = {}) {
   let changed = false;
@@ -22,7 +22,7 @@ function setup(options: { partial?: boolean; unavailable?: boolean; impactError?
       return new Response(JSON.stringify({ agent: { ...agent, status: "inactive" } }));
     }
     if (options.impactError || (changed && options.unavailable)) return new Response("unavailable", { status: 503 });
-    return new Response(JSON.stringify({ agent: { ...agent, status: changed ? "inactive" : "active" }, can_manage: true, grants: [], sessions: changed ? sessions.map((s) => s.name === "live" ? { ...s, revoked: true, revocationCause: "agent_deactivated" } : s) : sessions }));
+    return new Response(JSON.stringify({ agent: { ...agent, status: changed ? "inactive" : "active" }, can_manage: true, grants: [], sessions: changed ? sessions.map((s) => s.name === "live" ? { ...s, revoked: true, revocation_cause: "agent_deactivated" } : s) : sessions }));
   });
   vi.stubGlobal("fetch", fetchMock);
   const view = render(<AppProviders><AgentLifecycleDialog agent={agent} onClose={onClose} onChanged={onChanged} /></AppProviders>);

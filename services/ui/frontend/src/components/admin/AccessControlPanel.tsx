@@ -75,7 +75,7 @@ export function sessionState(session: SessionSummary, now = Date.now()) {
   if (session.revoked) {
     return { tone: "attention" as const, label: "Revoked", detail: revocationLabel(session) };
   }
-  switch (expiryState(session.expiresAt, now)) {
+  switch (expiryState(session.expires_at, now)) {
     case "expired":
       return { tone: "attention" as const, label: "Expired", detail: EXPIRED_DETAIL };
     case "unparseable":
@@ -87,7 +87,7 @@ export function sessionState(session: SessionSummary, now = Date.now()) {
 
 export function grantStatus(grant: GrantSummary, now = Date.now()) {
   if (grant.disabled) return { tone: "attention" as const, label: "Disabled", detail: "Turned off by an operator; enable it to restore access" };
-  switch (expiryState(grant.expiresAt, now)) {
+  switch (expiryState(grant.expires_at, now)) {
     case "expired":
       return { tone: "attention" as const, label: "Expired", detail: EXPIRED_DETAIL };
     case "unparseable":
@@ -109,16 +109,16 @@ function reasonBreakdown(labels: string[], order: Array<[string, string]>): stri
 }
 
 function restoreNote(session: SessionSummary): string {
-  if (session.revocationCause === "server_retired") {
+  if (session.revocation_cause === "server_retired") {
     return "Restoring will be refused while the server remains retired. Create a new session once the server is available.";
   }
-  if (session.revocationCause === "agent_deactivated") {
+  if (session.revocation_cause === "agent_deactivated") {
     return "Restoring will be refused while the agent remains deactivated. Create a new session instead.";
   }
-  if (expiryState(session.expiresAt) === "expired") {
-    return `This session expired (${expiryText(session.expiresAt)}), so restoring it will not make it usable. Create a new session.`;
+  if (expiryState(session.expires_at) === "expired") {
+    return `This session expired (${expiryText(session.expires_at)}), so restoring it will not make it usable. Create a new session.`;
   }
-  return `The session becomes usable again until its expiry (${expiryText(session.expiresAt)}).`;
+  return `The session becomes usable again until its expiry (${expiryText(session.expires_at)}).`;
 }
 
 export function expiryText(value: string | undefined): string {
@@ -135,7 +135,7 @@ export function expiryText(value: string | undefined): string {
 // One labelled rendering of a grant or session subject, shared by the lists and
 // the detail page.
 export function SubjectList({ subject }: { subject: GrantSummary["subject"] }) {
-  const entries = [["Human", subject?.humanID], ["Agent", subject?.agentID], ["Team ID", subject?.teamID]].filter(([, value]) => value);
+  const entries = [["Human", subject?.human_id], ["Agent", subject?.agent_id], ["Team ID", subject?.team_id]].filter(([, value]) => value);
   return entries.length ? <dl className="access-subject">{entries.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl> : <span className="muted">Unreported subject</span>;
 }
 
@@ -174,11 +174,11 @@ export function AccessControlPanel({
 
   const visibleGrants = grants.filter((grant) =>
     matchesStatus(grantStatus(grant).label) &&
-    matches([grant.name, grant.namespace, grant.serverRef?.name, subjectLabel(grant.subject)])
+    matches([grant.name, grant.namespace, grant.server_ref?.name, subjectLabel(grant.subject)])
   );
   const visibleSessions = sessions.filter((session) =>
     matchesStatus(sessionState(session).label) &&
-    matches([session.name, session.namespace, session.serverRef?.name, subjectLabel(session.subject), session.grantName])
+    matches([session.name, session.namespace, session.server_ref?.name, subjectLabel(session.subject), session.grant_name])
   );
 
   const grantsLoaded = grantsQuery.isSuccess;
@@ -215,8 +215,8 @@ export function AccessControlPanel({
     setConfirm({
       title: `${disable ? "Disable" : "Enable"} grant "${grant.name}"?`,
       body: disable
-        ? `The gateway will stop matching this grant, so ${subjectLabel(grant.subject)} loses access to ${grant.serverRef?.name || "its server"} unless another grant allows it.`
-        : `The gateway will match this grant again, restoring ${subjectLabel(grant.subject)}'s access up to ${grant.maxTrust || "its"} trust.`,
+        ? `The gateway will stop matching this grant, so ${subjectLabel(grant.subject)} loses access to ${grant.server_ref?.name || "its server"} unless another grant allows it.`
+        : `The gateway will match this grant again, restoring ${subjectLabel(grant.subject)}'s access up to ${grant.max_trust || "its"} trust.`,
       confirmLabel: disable ? "Disable grant" : "Enable grant",
       destructive: disable,
       onConfirm: () =>
@@ -260,7 +260,7 @@ export function AccessControlPanel({
   }
 
   function askRevokeGrantSessions(grant: GrantSummary) {
-    const linked = sessions.filter((session) => session.grantName === grant.name && session.grantNamespace === grant.namespace && sessionState(session).label === "Active").length;
+    const linked = sessions.filter((session) => session.grant_name === grant.name && session.grant_namespace === grant.namespace && sessionState(session).label === "Active").length;
     setConfirm({
       title: `Revoke sessions created from grant "${grant.name}"?`,
       body: <>Every active session issued under this grant will be revoked, and tool calls made with them are denied immediately.{sessionsLoaded ? ` ${linked} active ${linked === 1 ? "session" : "sessions"} listed here ${linked === 1 ? "is" : "are"} affected.` : ""} The grant itself remains enabled, so agents can connect again and get new sessions. Revoked sessions can only be restored one at a time.</>,
@@ -278,10 +278,10 @@ export function AccessControlPanel({
   // correct for the memoized columns.
   const grantColumns = useMemo(() => buildColumns<GrantSummary>([
     { id: "name", header: "Grant", rowHeader: true, sortValue: grant => grant.name, cell: grant => <><button type="button" className="link-button" data-testid="grant-drilldown" onClick={() => onSelect({ kind: "grant", item: grant })}>{grant.name}</button><span className="cell-detail">{grant.namespace}</span></> },
-    { id: "server", header: "Server", sortValue: grant => grant.serverRef?.name || "", cell: grant => grant.serverRef?.name || "—" },
+    { id: "server", header: "Server", sortValue: grant => grant.server_ref?.name || "", cell: grant => grant.server_ref?.name || "—" },
     { id: "subject", header: "Subject", cell: grant => <SubjectList subject={grant.subject} /> },
-    { id: "limits", header: "What it permits", cell: grant => <div className="access-permits"><span>{toolScopeLabel(grant)}</span><span className="cell-detail">Maximum trust: {grant.maxTrust || "unreported"}</span><span className="cell-detail" title={sideEffectSentence(grant.allowedSideEffects)}>Side effects: {(grant.allowedSideEffects || []).join(", ") || "none reported"}</span></div> },
-    { id: "expires", header: "Expires", sortValue: grant => grant.expiresAt || "", cell: grant => grant.expiresAt ? formatTimestamp(grant.expiresAt) : "No expiry" },
+    { id: "limits", header: "What it permits", cell: grant => <div className="access-permits"><span>{toolScopeLabel(grant)}</span><span className="cell-detail">Maximum trust: {grant.max_trust || "unreported"}</span><span className="cell-detail" title={sideEffectSentence(grant.allowed_side_effects)}>Side effects: {(grant.allowed_side_effects || []).join(", ") || "none reported"}</span></div> },
+    { id: "expires", header: "Expires", sortValue: grant => grant.expires_at || "", cell: grant => grant.expires_at ? formatTimestamp(grant.expires_at) : "No expiry" },
     { id: "status", header: "Status", sortValue: grant => grantStatus(grant).label, cell: grant => { const status = grantStatus(grant); return <><StatusBadge tone={status.tone}>{status.label}</StatusBadge>{status.detail ? <span className="cell-detail access-status-reason">{status.detail}</span> : null}<span className="cell-detail">{grant.mode === "monitor" ? "Monitor mode: records, does not block" : "Enforce mode"}</span></>; } },
     { id: "actions", header: "Actions", cell: grant => canManage ? <RowActions label={`Actions for grant ${grant.name}`}>
       <Button variant="ghost" size="sm" data-testid="grant-toggle" title={grant.disabled ? "Match this grant again at the gateway" : "Stop the gateway matching this grant."} busy={busyKey === `grant:${accessKey(grant)}`} onClick={() => askToggleGrant(grant)}>{grant.disabled ? "Enable grant" : "Disable grant"}</Button>
@@ -292,11 +292,11 @@ export function AccessControlPanel({
   ]).filter(column => canManage || column.id !== "actions"), [busyKey, onSelect, canManage, sessions, sessionsLoaded]);
   const sessionColumns = useMemo(() => buildColumns<SessionSummary>([
     { id: "name", header: "Session", rowHeader: true, sortValue: session => session.name, cell: session => <><button type="button" className="link-button" data-testid="session-drilldown" onClick={() => onSelect({ kind: "session", item: session })}>{session.name}</button><span className="cell-detail">{session.namespace}</span></> },
-    { id: "server", header: "Server", sortValue: session => session.serverRef?.name || "", cell: session => session.serverRef?.name || "—" },
+    { id: "server", header: "Server", sortValue: session => session.server_ref?.name || "", cell: session => session.server_ref?.name || "—" },
     { id: "subject", header: "Subject", cell: session => <SubjectList subject={session.subject} /> },
-    { id: "grant", header: "Issued under grant", sortValue: session => session.grantName || "", cell: session => session.grantName && session.grantNamespace ? <AccessLink kind="grant" namespace={session.grantNamespace} name={session.grantName} agent={session.subject?.agentID} /> : <span className="muted">Grant not recorded</span> },
-    { id: "trust", header: "Consented trust", sortValue: session => session.consentedTrust || "", cell: session => session.consentedTrust || "—" },
-    { id: "expires", header: "Expires", sortValue: session => Date.parse(session.expiresAt || "") || 0, cell: session => <span title={formatAbsolute(session.expiresAt)}>{expiryText(session.expiresAt)}</span> },
+    { id: "grant", header: "Issued under grant", sortValue: session => session.grant_name || "", cell: session => session.grant_name && session.grant_namespace ? <AccessLink kind="grant" namespace={session.grant_namespace} name={session.grant_name} agent={session.subject?.agent_id} /> : <span className="muted">Grant not recorded</span> },
+    { id: "trust", header: "Consented trust", sortValue: session => session.consented_trust || "", cell: session => session.consented_trust || "—" },
+    { id: "expires", header: "Expires", sortValue: session => Date.parse(session.expires_at || "") || 0, cell: session => <span title={formatAbsolute(session.expires_at)}>{expiryText(session.expires_at)}</span> },
     { id: "status", header: "Status", sortValue: session => sessionState(session).label, cell: session => { const state = sessionState(session); return <><StatusBadge tone={state.tone}>{state.label}</StatusBadge>{state.detail ? <span className="cell-detail access-status-reason">{state.detail}</span> : null}</>; } },
     { id: "actions", header: "Actions", cell: session => canManage ? <RowActions label={`Actions for session ${session.name}`}><Button variant={session.revoked ? "secondary" : "danger-outline"} size="sm" data-testid="session-toggle" title={session.revoked ? "Try to make this session usable again" : "Deny all further tool calls made with this session"} busy={busyKey === `session:${accessKey(session)}`} onClick={() => askToggleSession(session)}>{session.revoked ? "Restore" : "Revoke"}</Button></RowActions> : null },
   ]).filter(column => canManage || column.id !== "actions"), [busyKey, onSelect, canManage]);
@@ -447,15 +447,15 @@ export function AccessControlPanel({
                 mode: grantDraft.mode || "enforce",
                 name: grantDraft.name.trim(),
                 namespace: grantDraft.namespace.trim(),
-                serverRef: { name: grantDraft.server.trim() },
+                server_ref: { name: grantDraft.server.trim() },
                 subject: {
-                  humanID: grantDraft.humanID.trim() || undefined,
-                  agentID: grantDraft.agentID.trim() || undefined,
-                  teamID: grantDraft.teamID.trim() || undefined,
+                  human_id: grantDraft.humanID.trim() || undefined,
+                  agent_id: grantDraft.agentID.trim() || undefined,
+                  team_id: grantDraft.teamID.trim() || undefined,
                 },
-                maxTrust: grantDraft.maxTrust,
-                allowedSideEffects: grantDraft.allowedSideEffects,
-                expiresAt: grantDraft.expiresAt ? new Date(grantDraft.expiresAt).toISOString() : undefined,
+                max_trust: grantDraft.maxTrust,
+                allowed_side_effects: grantDraft.allowedSideEffects,
+                expires_at: grantDraft.expiresAt ? new Date(grantDraft.expiresAt).toISOString() : undefined,
               });
               setGrantDraft(null);
             })
@@ -531,14 +531,14 @@ export function AccessControlPanel({
               await createSession({
                 name: sessionDraft.name.trim(),
                 namespace: sessionDraft.namespace.trim(),
-                serverRef: { name: sessionDraft.server.trim() },
+                server_ref: { name: sessionDraft.server.trim() },
                 subject: {
-                  humanID: sessionDraft.humanID.trim() || undefined,
-                  agentID: sessionDraft.agentID.trim() || undefined,
-                  teamID: sessionDraft.teamID.trim() || undefined,
+                  human_id: sessionDraft.humanID.trim() || undefined,
+                  agent_id: sessionDraft.agentID.trim() || undefined,
+                  team_id: sessionDraft.teamID.trim() || undefined,
                 },
-                consentedTrust: sessionDraft.consentedTrust,
-                expiresAt: sessionDraft.expiresAt
+                consented_trust: sessionDraft.consentedTrust,
+                expires_at: sessionDraft.expiresAt
                   ? new Date(sessionDraft.expiresAt).toISOString()
                   : undefined,
               });

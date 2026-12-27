@@ -136,7 +136,7 @@ func TestWireFormatSummaries(t *testing.T) {
 	if err := json.Unmarshal([]byte(grantInput), &grant); err != nil {
 		t.Fatal(err)
 	}
-	const wantGrantSummary = `{"mode":"enforce","name":"g1","namespace":"mcp-servers-org","serverRef":{"name":"srv","namespace":"mcp-servers-org"},"subject":{"humanID":"h1","teamID":"t1"},"maxTrust":"medium","allowedSideEffects":["read"],"expiresAt":"2026-10-27T04:30:00Z","disabled":false,"created_at":"2026-10-27T04:30:00Z","policyVersion":"v1","toolRules":[{"name":"echo","decision":"deny"}]}`
+	const wantGrantSummary = `{"mode":"enforce","name":"g1","namespace":"mcp-servers-org","server_ref":{"name":"srv","namespace":"mcp-servers-org"},"subject":{"human_id":"h1","team_id":"t1"},"max_trust":"medium","allowed_side_effects":["read"],"expires_at":"2026-10-27T04:30:00Z","disabled":false,"created_at":"2026-10-27T04:30:00Z","policy_version":"v1","tool_rules":[{"name":"echo","decision":"deny"}]}`
 	if got := jsonOf(t, ToGrantSummary(grant)); got != wantGrantSummary {
 		t.Fatalf("grant summary changed:\n got  %s\n want %s", got, wantGrantSummary)
 	}
@@ -145,7 +145,7 @@ func TestWireFormatSummaries(t *testing.T) {
 	if err := json.Unmarshal([]byte(sessionInput), &session); err != nil {
 		t.Fatal(err)
 	}
-	const wantSessionSummary = `{"name":"s1","namespace":"mcp-servers-org","serverRef":{"name":"srv"},"subject":{"humanID":"h1","agentID":"a1"},"consentedTrust":"low","revoked":true,"created_at":"2026-10-27T10:00:00Z","policyVersion":"v1","serverUID":"u1"}`
+	const wantSessionSummary = `{"name":"s1","namespace":"mcp-servers-org","server_ref":{"name":"srv"},"subject":{"human_id":"h1","agent_id":"a1"},"consented_trust":"low","revoked":true,"created_at":"2026-10-27T10:00:00Z","policy_version":"v1","server_uid":"u1"}`
 	if got := jsonOf(t, ToSessionSummary(session)); got != wantSessionSummary {
 		t.Fatalf("session summary changed:\n got  %s\n want %s", got, wantSessionSummary)
 	}

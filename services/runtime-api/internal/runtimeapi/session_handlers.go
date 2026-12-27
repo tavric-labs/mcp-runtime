@@ -62,7 +62,7 @@ func (s *AccessService) handleRuntimeSessionApply(w http.ResponseWriter, r *http
 	var req accessSessionRequest
 	r.Body = http.MaxBytesReader(w, r.Body, accessApplyMaxBytes)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeBodyDecodeError(w, err)
+		writeAccessBodyDecodeError(w, err)
 		return
 	}
 	if p, ok := principalFromContext(r.Context()); ok && p.Role != roleAdmin && strings.TrimSpace(req.Namespace) == "" {

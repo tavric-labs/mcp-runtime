@@ -27,7 +27,7 @@ Each API service also serves unauthenticated `GET /health` and `GET /ready` outs
 ### Conventions
 
 - **Request IDs.** Every response from every service carries `X-Request-Id`. A caller's well-formed id (letters, digits, `.`, `_`, `-`, up to 128 characters) is kept so a trace can span services; anything else is replaced. Audit rows store the same id in `request_id`, and the service access log records it as `request_id`. Quote it when reporting a problem.
-- **JSON field names.** API responses use snake_case (`created_at`, `image_tag`, `runtime_status`). Two things keep other styles on purpose. Kubernetes-style manifests that you apply, and the grant and session payloads that mirror them, use camelCase (`serverRef`, `maxTrust`, `policyVersion`); session payloads retain that shape even though sessions are stored in Postgres, not as CRDs. Embedded third-party formats are passed through unchanged: MCP protocol objects inside `live_inventory` (`inputSchema`, `mimeType`) and the client config snippet in `access_json` (`mcpServers`). A field never changes style between endpoints of the same resource.
+- **JSON field names.** API request and response bodies use snake_case (`created_at`, `image_tag`, `server_ref`, `max_trust`, `consented_trust`). Two things keep other styles on purpose. Kubernetes-style manifests that you apply with `-f` (`MCPServer`, `MCPAccessGrant`, session YAML) and the `spec` sent when creating a server use Kubernetes camelCase (`serverRef`, `maxTrust`, `policyVersion`); the CLI translates a manifest into the API body for you. Embedded third-party formats are passed through unchanged: MCP protocol objects inside `live_inventory` (`inputSchema`, `mimeType`), the client config snippet in `access_json` (`mcpServers`) and OpenTelemetry span `attributes`. Grant and session apply bodies reject unknown fields with `400` and name the field, so a manifest-style name such as `expiresAt` cannot be dropped silently.
 - **Errors.** Every API returns `{"error": "<code>", "message": "<text>"}`. Branch on `error`, not on `message`.
 - **Specs.** Each service serves its OpenAPI document at `/api/v1/openapi.yaml`. platform-api's tests fail when a public route is added without a spec entry; the routes still missing are listed in `route_spec_coverage_test.go`.
 
@@ -447,7 +447,7 @@ without authentication receive `401` in every platform mode. `POST` requests cre
 that the operator renders into the gateway policy ConfigMap. Server redeploys
 must opt in with `update: true`; grants and sessions remain create-or-update.
 
-For `POST /api/v1/runtime/grants` and admin-only direct `POST /api/v1/runtime/sessions`, the API resolves `serverRef` to an `MCPServer` in the cluster. If that server does not exist, the call returns `400` with an `unknown serverRef` message. The server lookup is **not** in the same transaction as the grant/session write, so a concurrent delete can leave a stale reference (same as `kubectl apply`). Kubernetes apply errors are surfaced with the status the API server would use, when available. Non-admin grant mutations and session item mutations require the caller to be the server owner or a team owner for the server namespace; normal adapter flows use `POST /api/v1/runtime/adapter/sessions`.
+For `POST /api/v1/runtime/grants` and admin-only direct `POST /api/v1/runtime/sessions`, the API resolves `server_ref` to an `MCPServer` in the cluster. If that server does not exist, the call returns `400` with an `unknown serverRef` message. The server lookup is **not** in the same transaction as the grant/session write, so a concurrent delete can leave a stale reference (same as `kubectl apply`). Kubernetes apply errors are surfaced with the status the API server would use, when available. Non-admin grant mutations and session item mutations require the caller to be the server owner or a team owner for the server namespace; normal adapter flows use `POST /api/v1/runtime/adapter/sessions`.
 
 ```text
 GET  /api/v1/runtime/servers              # List MCP catalog entries
@@ -564,18 +564,20 @@ identify the human principal that should own the `MCPAgentSession`.
 
 ### Grant apply body
 
+API bodies are snake_case. The manifest you apply with `access grant apply -f` keeps its Kubernetes field names; the CLI converts it. Grant and session responses use the same snake_case names, plus `created_at`, and for sessions `server_uid`, `grant_name`, `grant_namespace`, `revoked_at` and `revocation_cause`.
+
 ```json
 {
   "name": "payments-ops-agent",
   "namespace": "mcp-servers-org",
-  "serverRef": {"name": "payments", "namespace": "mcp-servers-org"},
-  "subject": {"humanID": "user-123", "agentID": "agt_01arz3ndektsv4rrffq69g5fav"},
-  "maxTrust": "high",
-  "allowedSideEffects": ["read", "destructive"],
-  "policyVersion": "v1",
-  "toolRules": [
+  "server_ref": {"name": "payments", "namespace": "mcp-servers-org"},
+  "subject": {"human_id": "user-123", "agent_id": "agt_01arz3ndektsv4rrffq69g5fav"},
+  "max_trust": "high",
+  "allowed_side_effects": ["read", "destructive"],
+  "policy_version": "v1",
+  "tool_rules": [
     {"name": "list_invoices", "decision": "allow"},
-    {"name": "refund_invoice", "decision": "allow", "requiredTrust": "high"}
+    {"name": "refund_invoice", "decision": "allow", "required_trust": "high"}
   ]
 }
 ```
@@ -586,11 +588,11 @@ identify the human principal that should own the `MCPAgentSession`.
 {
   "name": "sess-8f1b9d",
   "namespace": "mcp-servers-org",
-  "serverRef": {"name": "payments", "namespace": "mcp-servers-org"},
-  "subject": {"humanID": "user-123", "agentID": "agt_01arz3ndektsv4rrffq69g5fav"},
-  "consentedTrust": "medium",
-  "policyVersion": "v1",
-  "expiresAt": "2030-12-31T23:59:00Z"
+  "server_ref": {"name": "payments", "namespace": "mcp-servers-org"},
+  "subject": {"human_id": "user-123", "agent_id": "agt_01arz3ndektsv4rrffq69g5fav"},
+  "consented_trust": "medium",
+  "policy_version": "v1",
+  "expires_at": "2030-12-31T23:59:00Z"
 }
 ```
 
