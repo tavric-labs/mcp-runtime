@@ -3183,3 +3183,64 @@ func TestCheckDoctorTLSClusterIssuerVerdicts(t *testing.T) {
 		})
 	}
 }
+
+func TestPlatformAPIIngressPolicyRestrictsPodSelectors(t *testing.T) {
+	policy := func(podSelector string) string {
+		return `{"spec":{"ingress":[{"from":[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"mcp-platform"}}` + podSelector + `}]}]}}`
+	}
+	cases := []struct {
+		name   string
+		policy string
+		wantOK bool
+	}{
+		{"no pod selector admits the whole namespace", policy(""), true},
+		{"empty matchLabels admits the whole namespace", policy(`,"podSelector":{"matchLabels":{}}`), true},
+		{"platform API pods", policy(`,"podSelector":{"matchLabels":{"app":"mcp-platform-api"}}`), true},
+		{"runtime API pods", policy(`,"podSelector":{"matchLabels":{"app":"mcp-runtime-api"}}`), true},
+		{"analytics API pods", policy(`,"podSelector":{"matchLabels":{"app":"mcp-analytics-api"}}`), true},
+		{"unrelated pods only", policy(`,"podSelector":{"matchLabels":{"app":"some-other-app"}}`), false},
+		{"selector without an app label", policy(`,"podSelector":{"matchLabels":{"tier":"api"}}`), false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := checkPlatformAPILiveInventoryNetworkPolicy(scriptedKubectl(
+				kubectlReply{match: "mcpservers", out: "mcp-team-acme\n"},
+				kubectlReply{match: "networkpolicy", out: tc.policy},
+			))
+			if got.OK != tc.wantOK {
+				t.Fatalf("OK = %v, want %v (detail %q)", got.OK, tc.wantOK, got.Detail)
+			}
+		})
+	}
+}
+
+func TestCheckRegistryIngressHostsVerdicts(t *testing.T) {
+	ingress := func(rule, tls string) string {
+		tlsBlock := ""
+		if tls != "" {
+			tlsBlock = fmt.Sprintf(`,"tls":[{"hosts":[%q]}]`, tls)
+		}
+		return fmt.Sprintf(`{"spec":{"rules":[{"host":%q}]%s}}`, rule, tlsBlock)
+	}
+	cfg := func(host, domain string) []kubectlReply {
+		return []kubectlReply{{match: "MCP_REGISTRY_INGRESS_HOST", out: host}, {match: "MCP_PLATFORM_DOMAIN", out: domain}}
+	}
+	cases := []struct {
+		name      string
+		replies   []kubectlReply
+		wantOK    bool
+		detailHas string
+		remedyHas string
+	}{
+		{"kubectl error", []kubectlReply{{match: "get ingress", err: errors.New("refused")}}, false, "kubectl error: refused", "kubeconfig"},
+		{"no bundled ingress", []kubectlReply{{match: "get ingress", out: "  "}}, true, "no bundled registry Ingress", ""},
+		{"malformed ingress JSON", []kubectlReply{{match: "get ingress", out: "{"}}, false, "decode registry Ingress", "kubectl get ingress registry"},
+		{"consistent public install", append([]kubectlReply{{match: "get ingress", out: ingress("registry.example.org", "registry.example.org")}}, cfg("registry.example.org", "example.org")...), true, "platform=\"registry.example.org\"", ""},
+		{"rule host downgraded to placeholder", append([]kubectlReply{{match: "get ingress", out: ingress("registry.local", "registry.example.org")}}, cfg("registry.example.org", "example.org")...), false, `rule host "registry.local" is not in TLS hosts`, `"value":"registry.example.org"`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertVerdict(t, checkRegistryIngressHosts(scriptedKubectl(tc.replies...)), registryIngressHostsCheckName, tc.wantOK, tc.detailHas, tc.remedyHas)
+		})
+	}
+}
