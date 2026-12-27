@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
 	"os"
@@ -22,9 +21,7 @@ import (
 
 	clickhousepkg "mcp-runtime/pkg/clickhouse"
 	"mcp-runtime/pkg/envcfg"
-	"mcp-runtime/pkg/events"
 	"mcp-runtime/pkg/telemetry"
-	"mcp-runtime/pkg/telemetry/kafkatrace"
 	"mcp-runtime/pkg/transport/tlsconfig"
 )
 
@@ -118,36 +115,7 @@ func main() {
 	ticker := time.NewTicker(flushInterval)
 	defer ticker.Stop()
 
-	batch := make([]events.Envelope, 0, batchSize)
-	batchMessages := make([]kafka.Message, 0, batchSize)
-	batchSpanContexts := make([]trace.SpanContext, 0, batchSize)
-	pausedForFlush := false
-
-	flush := func(parent context.Context) {
-		if len(batch) == 0 {
-			return
-		}
-		batchAttributes := clickhouseBatchTraceAttributes(batchMessages, len(batch))
-		eventSpans := startClickHouseEventSpans(tracer, parent, batchSpanContexts, len(batch))
-		flushCtx, spanOpts := clickhouseFlushTraceContext(parent, batchSpanContexts, batchAttributes)
-		flushCtx, span := tracer.Start(flushCtx, "clickhouse.insert_batch", spanOpts...)
-		if err := clickhouseClient.InsertEvents(flushCtx, batch); err != nil {
-			log.Printf("insert failed: %v", err)
-			span.RecordError(err)
-			span.End()
-			endClickHouseEventSpans(eventSpans, err)
-			return
-		}
-		if err := reader.CommitMessages(flushCtx, batchMessages...); err != nil {
-			log.Printf("commit failed: %v", err)
-			span.RecordError(err)
-		}
-		span.End()
-		endClickHouseEventSpans(eventSpans, nil)
-		batch = batch[:0]
-		batchMessages = batchMessages[:0]
-		batchSpanContexts = batchSpanContexts[:0]
-	}
+	eventBatcher := newBatcher(clickhouseClient, reader, tracer, batchSize)
 
 	msgChan := make(chan kafka.Message, 100)
 	errChan := make(chan error, 1)
@@ -170,63 +138,7 @@ func main() {
 		}
 	}()
 
-	for {
-		messageInput := messageInputForBatch(len(batch), batchSize, msgChan)
-		if messageInput == nil && !pausedForFlush {
-			log.Printf("batch reached BATCH_SIZE=%d; pausing Kafka intake until ClickHouse insert succeeds", batchSize)
-			pausedForFlush = true
-			processorIntakePaused.Set(1)
-			processorIntakePauseTransitions.Inc()
-		} else if messageInput != nil {
-			pausedForFlush = false
-			processorIntakePaused.Set(0)
-		}
-
-		select {
-		case <-ticker.C:
-			flush(ctx)
-		case err := <-errChan:
-			log.Printf("read failed: %v", err)
-		case <-ctx.Done():
-			log.Printf("shutdown signal received, flushing final batch...")
-			shutdownFlushCtx, shutdownFlushCancel := context.WithTimeout(context.Background(), 10*time.Second)
-			flush(shutdownFlushCtx)
-			shutdownFlushCancel()
-			return
-		case msg := <-messageInput:
-			consumeCtx := kafkatrace.ExtractKafkaHeaders(ctx, msg.Headers)
-			consumeCtx, span := tracer.Start(consumeCtx, "kafka.consume",
-				trace.WithSpanKind(trace.SpanKindConsumer),
-				trace.WithAttributes(
-					attribute.String("kafka.topic", msg.Topic),
-					attribute.Int("kafka.partition", msg.Partition),
-					attribute.Int64("kafka.offset", msg.Offset),
-				),
-			)
-
-			var payload events.Envelope
-			if err := json.Unmarshal(msg.Value, &payload); err != nil {
-				log.Printf("invalid message: %v", err)
-				span.RecordError(err)
-				span.End()
-				if err := reader.CommitMessages(ctx, msg); err != nil {
-					log.Printf("commit failed: %v", err)
-				}
-				continue
-			}
-
-			payload.EnsureTimestamp(time.Now().UTC())
-			payload.SetTraceID(telemetry.TraceIDFromContext(consumeCtx))
-
-			batch = append(batch, payload)
-			batchMessages = append(batchMessages, msg)
-			batchSpanContexts = append(batchSpanContexts, trace.SpanContextFromContext(consumeCtx))
-			span.End()
-			if len(batch) >= batchSize {
-				flush(ctx)
-			}
-		}
-	}
+	eventBatcher.run(ctx, msgChan, errChan, ticker.C)
 }
 
 // normalizeBatchConfig replaces non-positive batch settings with their defaults.
