@@ -869,6 +869,39 @@ func TestRuntimeServerApplyAllowsLegacyUnlabeledOrgCatalogServer(t *testing.T) {
 	}
 }
 
+// The active-server quota must fail closed when MCPServers cannot be read: a
+// throttled list is not evidence that the user has no servers.
+func TestEvaluateServerPublishPolicyFailsClosedWhenMCPServerListIsThrottled(t *testing.T) {
+	t.Setenv(envActiveServerLimit, "2")
+	t.Setenv(envPushCooldown, "0s")
+	scheme := runtime.NewScheme()
+	if err := mcpv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatalf("AddToScheme: %v", err)
+	}
+	dynamicClient := dynamicfake.NewSimpleDynamicClient(scheme,
+		ownedTestMCPServer("one", "user-1", "user-1"),
+		ownedTestMCPServer("two", "user-1", "user-1"),
+	)
+	dynamicClient.Fake.PrependReactor("list", "mcpservers", func(ktesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewTooManyRequests("apiserver is throttling", 1)
+	})
+	server := &RuntimeServer{
+		k8sClients: &k8sclient.Clients{Dynamic: dynamicClient, Clientset: kubernetesfake.NewSimpleClientset()},
+	}
+	p := principal{Role: roleUser, Subject: "user-1", Namespace: "user-1", AllowedNamespaces: []string{"user-1"}}
+
+	rejection, err := server.Deployments().evaluateServerPublishPolicy(context.Background(), p, "user-1", "three", nil, time.Now())
+	if err == nil {
+		t.Fatalf("a throttled MCPServer list must fail the quota check, got rejection=%+v err=nil (publish allowed)", rejection)
+	}
+	if !apierrors.IsTooManyRequests(err) {
+		t.Fatalf("err = %v, want the MCPServer list error", err)
+	}
+	if status := server.Deployments().publishPolicyStatusForPrincipal(context.Background(), p); status.CanPublish {
+		t.Fatalf("publish status must not report can-publish when the count is unknown: %+v", status)
+	}
+}
+
 func TestRuntimeServerApplyRejectsActiveServerLimit(t *testing.T) {
 	t.Setenv(envActiveServerLimit, "2")
 	t.Setenv(envPushCooldown, "0s")

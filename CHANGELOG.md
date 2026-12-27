@@ -19,6 +19,14 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
   recovery command, and `--json` output gains `configMapRollbackErrors` in that
   case. A live ConfigMap without data no longer crashes the rollback
   ([#1019](https://github.com/tavric-labs/mcp-runtime/issues/1019)).
+- The per-user active-server limit can no longer be bypassed while the
+  Kubernetes API throttles, denies or fails `MCPServer` reads. Server listing
+  used to answer such a failure from Deployments, which counted as zero servers
+  and let the publish through; it now falls back to Deployments only when the
+  `MCPServer` resource is not installed. During such a failure a publish that
+  needs the limit check is refused and server lists return an error instead of
+  Deployment-only data
+  ([#1020](https://github.com/tavric-labs/mcp-runtime/issues/1020)).
 
 ## [0.25.0] - 2026-12-27
 
