@@ -28,6 +28,13 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
   cause. It used to answer 400 with the raw Kubernetes error text, which made a
   transient platform failure look like a permanent client mistake.
   ([#1018](https://github.com/tavric-labs/mcp-runtime/issues/1018))
+- Gateway sessions: a session revoked or removed moments after enrollment can
+  no longer authorize a tool call that was already waiting on the gateway's
+  one-off session lookup. The gateway now prefers what its change feed applied
+  during that lookup and keeps a revocation seen by either source; if the feed
+  advanced without a row for the session, the call is denied as temporarily
+  unavailable and succeeds on retry.
+  ([#1028](https://github.com/tavric-labs/mcp-runtime/issues/1028))
 
 ## [0.25.0] - 2026-12-27
 

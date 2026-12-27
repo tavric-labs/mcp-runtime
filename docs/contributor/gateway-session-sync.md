@@ -128,7 +128,11 @@ for the bounded VM comparison and its limits.
 Refreshes and get-on-miss lookups are fenced against concurrent invalidation.
 A response started before an identity rejection or reset cannot restore cached
 authority, even after a replacement snapshot has loaded. Overlapping refreshes
-also cannot overwrite a newer cursor with an older response.
+also cannot overwrite a newer cursor with an older response. A get-on-miss
+response is also fenced against deltas applied while it was in flight: if the
+change feed delivered a row for that session the gateway uses it, keeping a
+revocation seen by either copy, and if the cursor advanced without leaving a
+row the lookup is denied as unavailable so the caller retries.
 
 A known epoch/cursor reset or an explicit `401`/`403` identity rejection
 immediately invalidates cached authority. It cannot keep serving the old
