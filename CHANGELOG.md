@@ -20,6 +20,15 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
   400 before the image is uploaded. Deploy with an ordinary `mcp-runtime
   update`. ([#1015](https://github.com/tavric-labs/mcp-runtime/issues/1015))
 
+### Fixed
+
+- Registry push: when the platform cannot confirm the push helper namespace
+  (Kubernetes API outage, timeout, RBAC drift or a missing namespace), the push
+  API now answers 503 `registry helper namespace unavailable` and logs the
+  cause. It used to answer 400 with the raw Kubernetes error text, which made a
+  transient platform failure look like a permanent client mistake.
+  ([#1018](https://github.com/tavric-labs/mcp-runtime/issues/1018))
+
 ## [0.25.0] - 2026-12-27
 
 This release is breaking: API request and response bodies are now snake_case,

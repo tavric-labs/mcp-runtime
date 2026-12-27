@@ -243,7 +243,8 @@ func (s *RegistryPushService) HandleRuntimeRegistryPush(w http.ResponseWriter, r
 		return
 	}
 	if err := registrypush.EnsureHelperNamespace(ctx, clients.Clientset, helperNS); err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		log.Printf("registry helper namespace check failed: helper_ns=%q: %v", helperNS, err)
+		writeAPIError(w, http.StatusServiceUnavailable, "registry helper namespace unavailable")
 		return
 	}
 
