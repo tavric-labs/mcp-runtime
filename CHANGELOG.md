@@ -7,6 +7,14 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ## [Unreleased]
 
+### Fixed
+
+- QA E2E and the Cilium scoped-observability fixture preload `postgres:16-alpine`
+  through the local registry mirror like the other third-party images. Kind
+  nodes previously pulled it from Docker Hub at run time, so a rate-limited
+  runner (HTTP 429) failed setup after a 19-minute rollout wait. An offline
+  check now fails when a `k8s/` image is missing from the mirror list.
+
 ### Added
 
 - `auth remove <profile>` deletes one saved platform profile; it refuses to remove the current profile while others exist, and removing the last one deletes the credentials file. `auth use <profile> --check` verifies the profile's API key with the platform before switching and leaves the current profile unchanged if it is rejected. `auth use` without `--check` is unchanged and stays offline.
