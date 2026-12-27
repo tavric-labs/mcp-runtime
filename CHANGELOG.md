@@ -14,6 +14,13 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
   The operator now removes the refused server's Traefik route, not only its
   plain Ingress
   ([#1027](https://github.com/tavric-labs/mcp-runtime/issues/1027)).
+- The operator no longer rewrites a server's Deployment on every reconcile. A
+  `kubectl rollout restart` is no longer undone by a second rollout, and a
+  paused Deployment or a changed `revisionHistoryLimit`,
+  `progressDeadlineSeconds` or `minReadySeconds` is kept. The pod template's
+  annotations are now left to other tools; everything else in the pod template
+  is still reset to what the MCPServer asks for
+  ([#1027](https://github.com/tavric-labs/mcp-runtime/issues/1027)).
 
 ## [0.25.0] - 2026-12-27
 

@@ -10,6 +10,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -56,50 +57,7 @@ func (r *MCPServerReconciler) reconcileDeployment(ctx context.Context, mcpServer
 	}
 
 	op, err := controllerutil.CreateOrUpdate(ctx, r.Client, deployment, func() error {
-		selectorLabels := map[string]string{
-			"app":                          mcpServer.Name,
-			"mcpruntime.org/rollout-track": "stable",
-		}
-		templateLabels := map[string]string{
-			kubeworkload.ServerUIDLabel:    string(mcpServer.UID),
-			servingPortLabel:               strconv.Itoa(int(servingPort(mcpServer))),
-			"app":                          mcpServer.Name,
-			"app.kubernetes.io/managed-by": "mcp-runtime",
-			"mcpruntime.org/rollout-track": "stable",
-		}
-		replicas := desiredStableReplicas(mcpServer)
-
-		deployment.Labels = map[string]string{
-			"app":                          mcpServer.Name,
-			"app.kubernetes.io/managed-by": "mcp-runtime",
-			"mcpruntime.org/rollout-track": "stable",
-		}
-
-		deployment.Spec = appsv1.DeploymentSpec{
-			Replicas: &replicas,
-			Selector: &metav1.LabelSelector{
-				MatchLabels: selectorLabels,
-			},
-			Strategy: strategy,
-		}
-		deployment.Spec.Template.ObjectMeta.Labels = templateLabels
-
-		containers, volumes, err := r.buildDeploymentContainers(mcpServer, image)
-		if err != nil {
-			return err
-		}
-		deployment.Spec.Template.Spec = corev1.PodSpec{
-			ImagePullSecrets: r.buildImagePullSecrets(mcpServer),
-			Containers:       containers,
-			Volumes:          volumes,
-		}
-		kubeworkload.ApplyRestrictedPodDefaults(&deployment.Spec.Template.Spec)
-
-		if err := ctrl.SetControllerReference(mcpServer, deployment, r.Scheme); err != nil {
-			return err
-		}
-
-		return nil
+		return r.mutateServingDeployment(deployment, mcpServer, image, "stable", desiredStableReplicas(mcpServer), strategy)
 	})
 
 	if err != nil {
@@ -151,43 +109,7 @@ func (r *MCPServerReconciler) reconcileCanaryDeployment(ctx context.Context, mcp
 		if mcpServer.Spec.Rollout != nil && mcpServer.Spec.Rollout.CanaryReplicas != nil {
 			replicas = *mcpServer.Spec.Rollout.CanaryReplicas
 		}
-		selectorLabels := map[string]string{
-			"app":                          mcpServer.Name,
-			"mcpruntime.org/rollout-track": "canary",
-		}
-		deployment.Labels = map[string]string{
-			"app":                          mcpServer.Name,
-			"app.kubernetes.io/managed-by": "mcp-runtime",
-			"mcpruntime.org/rollout-track": "canary",
-		}
-		deployment.Spec = appsv1.DeploymentSpec{
-			Replicas: &replicas,
-			Selector: &metav1.LabelSelector{
-				MatchLabels: selectorLabels,
-			},
-			Strategy: strategy,
-		}
-		deployment.Spec.Template.ObjectMeta.Labels = map[string]string{
-			kubeworkload.ServerUIDLabel:    string(mcpServer.UID),
-			servingPortLabel:               strconv.Itoa(int(servingPort(mcpServer))),
-			"app":                          mcpServer.Name,
-			"app.kubernetes.io/managed-by": "mcp-runtime",
-			"mcpruntime.org/rollout-track": "canary",
-		}
-		containers, volumes, err := r.buildDeploymentContainers(mcpServer, image)
-		if err != nil {
-			return err
-		}
-		deployment.Spec.Template.Spec = corev1.PodSpec{
-			ImagePullSecrets: r.buildImagePullSecrets(mcpServer),
-			Containers:       containers,
-			Volumes:          volumes,
-		}
-		kubeworkload.ApplyRestrictedPodDefaults(&deployment.Spec.Template.Spec)
-		if err := ctrl.SetControllerReference(mcpServer, deployment, r.Scheme); err != nil {
-			return err
-		}
-		return nil
+		return r.mutateServingDeployment(deployment, mcpServer, image, "canary", replicas, strategy)
 	})
 	if err != nil {
 		return err
@@ -196,6 +118,135 @@ func (r *MCPServerReconciler) reconcileCanaryDeployment(ctx context.Context, mcp
 		logger.Info("Canary deployment reconciled", "operation", op, "name", deployment.Name)
 	}
 	return nil
+}
+
+// mutateServingDeployment sets the fields the operator owns on a stable or
+// canary Deployment and leaves the rest of the fetched object alone, so a
+// reconcile of an already-converged Deployment changes nothing and
+// CreateOrUpdate sends no Update.
+//
+// The operator owns the Deployment's labels, replicas, selector and strategy,
+// the pod template's labels and the whole pod spec. It does not own the pod
+// template's annotations (kubectl rollout restart writes one) or the
+// Deployment's other rollout controls (paused, revisionHistoryLimit,
+// progressDeadlineSeconds, minReadySeconds).
+func (r *MCPServerReconciler) mutateServingDeployment(deployment *appsv1.Deployment, mcpServer *mcpv1alpha1.MCPServer, image, track string, replicas int32, strategy appsv1.DeploymentStrategy) error {
+	deployment.Labels = map[string]string{
+		"app":                          mcpServer.Name,
+		"app.kubernetes.io/managed-by": "mcp-runtime",
+		"mcpruntime.org/rollout-track": track,
+	}
+	deployment.Spec.Replicas = &replicas
+	deployment.Spec.Selector = &metav1.LabelSelector{
+		MatchLabels: map[string]string{
+			"app":                          mcpServer.Name,
+			"mcpruntime.org/rollout-track": track,
+		},
+	}
+	deployment.Spec.Strategy = strategy
+	deployment.Spec.Template.ObjectMeta = metav1.ObjectMeta{
+		Annotations: deployment.Spec.Template.Annotations,
+		Labels: map[string]string{
+			kubeworkload.ServerUIDLabel:    string(mcpServer.UID),
+			servingPortLabel:               strconv.Itoa(int(servingPort(mcpServer))),
+			"app":                          mcpServer.Name,
+			"app.kubernetes.io/managed-by": "mcp-runtime",
+			"mcpruntime.org/rollout-track": track,
+		},
+	}
+
+	containers, volumes, err := r.buildDeploymentContainers(mcpServer, image)
+	if err != nil {
+		return err
+	}
+	podSpec := corev1.PodSpec{
+		ImagePullSecrets: r.buildImagePullSecrets(mcpServer),
+		Containers:       containers,
+		Volumes:          volumes,
+	}
+	kubeworkload.ApplyRestrictedPodDefaults(&podSpec)
+	// The stored pod spec carries the API server's defaults for fields the
+	// operator leaves unset, so it never equals the rendered one field for
+	// field. Keep it when it is exactly the rendered spec plus those defaults;
+	// any other difference is written as before, which reverts it.
+	if !equality.Semantic.DeepEqual(podSpecWithAPIServerDefaults(podSpec), deployment.Spec.Template.Spec) {
+		deployment.Spec.Template.Spec = podSpec
+	}
+
+	return ctrl.SetControllerReference(mcpServer, deployment, r.Scheme)
+}
+
+// podSpecWithAPIServerDefaults returns a copy of spec with the defaults the API
+// server applies to a Deployment's pod template filled into the fields spec
+// leaves unset. It is only compared against the stored object, never written:
+// a default missing or wrong here costs a redundant Update, not a changed pod.
+func podSpecWithAPIServerDefaults(spec corev1.PodSpec) corev1.PodSpec {
+	out := *spec.DeepCopy()
+	if out.RestartPolicy == "" {
+		out.RestartPolicy = corev1.RestartPolicyAlways
+	}
+	if out.TerminationGracePeriodSeconds == nil {
+		grace := int64(corev1.DefaultTerminationGracePeriodSeconds)
+		out.TerminationGracePeriodSeconds = &grace
+	}
+	if out.DNSPolicy == "" {
+		out.DNSPolicy = corev1.DNSClusterFirst
+	}
+	if out.SchedulerName == "" {
+		out.SchedulerName = corev1.DefaultSchedulerName
+	}
+	if out.SecurityContext == nil {
+		out.SecurityContext = &corev1.PodSecurityContext{}
+	}
+	// The API server mirrors serviceAccountName into the deprecated field.
+	out.DeprecatedServiceAccount = out.ServiceAccountName
+	for i := range out.Volumes {
+		source := &out.Volumes[i].VolumeSource
+		mode := corev1.ConfigMapVolumeSourceDefaultMode
+		switch {
+		case source.ConfigMap != nil && source.ConfigMap.DefaultMode == nil:
+			source.ConfigMap.DefaultMode = &mode
+		case source.Secret != nil && source.Secret.DefaultMode == nil:
+			source.Secret.DefaultMode = &mode
+		case source.Projected != nil && source.Projected.DefaultMode == nil:
+			source.Projected.DefaultMode = &mode
+		}
+	}
+	for i := range out.Containers {
+		container := &out.Containers[i]
+		if container.TerminationMessagePath == "" {
+			container.TerminationMessagePath = corev1.TerminationMessagePathDefault
+		}
+		if container.TerminationMessagePolicy == "" {
+			container.TerminationMessagePolicy = corev1.TerminationMessageReadFile
+		}
+		for j := range container.Ports {
+			if container.Ports[j].Protocol == "" {
+				container.Ports[j].Protocol = corev1.ProtocolTCP
+			}
+		}
+		for _, probe := range []*corev1.Probe{container.LivenessProbe, container.ReadinessProbe} {
+			if probe == nil {
+				continue
+			}
+			if probe.TimeoutSeconds == 0 {
+				probe.TimeoutSeconds = 1
+			}
+			if probe.PeriodSeconds == 0 {
+				probe.PeriodSeconds = 10
+			}
+			if probe.SuccessThreshold == 0 {
+				probe.SuccessThreshold = 1
+			}
+			if probe.FailureThreshold == 0 {
+				probe.FailureThreshold = 3
+			}
+			if probe.HTTPGet != nil && probe.HTTPGet.Scheme == "" {
+				probe.HTTPGet.Scheme = corev1.URISchemeHTTP
+			}
+		}
+	}
+	return out
 }
 
 func (r *MCPServerReconciler) buildDeploymentContainers(mcpServer *mcpv1alpha1.MCPServer, image string) ([]corev1.Container, []corev1.Volume, error) {
