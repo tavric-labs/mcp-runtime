@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState, type KeyboardEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { StatusBadge, riskTone } from "../../ui/Badge";
@@ -98,6 +98,19 @@ function decisionLabel(decision: string | undefined): string {
   return decision || "Not reported";
 }
 
+// A timestamp a person can place: the local time plus how long ago it was.
+function whenLabel(value: string | undefined): string {
+  if (!value) return "time not recorded";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  const age = formatAge(value);
+  return age ? `${parsed.toLocaleString()} (${age} ago)` : parsed.toLocaleString();
+}
+
+// The runtime reports machine values; the inspector shows words.
+const CONNECTION_LABELS: Record<string, string> = { ready: "Ready", not_ready: "Not ready" };
+const AUTH_SOURCE_LABELS: Record<string, string> = { oauth: "OAuth", header: "Header credentials", none: "None declared" };
+
 // A failed read says nothing about the data, and offers the retry in place.
 function LoadFailure({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
@@ -169,6 +182,30 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
     staleTime: 30_000,
   });
   const runtime_status = runtimeStatusQuery.data?.runtime_status ?? server.runtime_status;
+  // Until the first read settles there is nothing to report yet, which is not
+  // the same as the platform reporting nothing.
+  const runtimeUnknown = runtimeStatusQuery.isPending && !runtime_status ? "Checking…" : "Not reported";
+  const lastError = runtime_status?.last_error;
+  // The platform keeps the last error after the server recovers. It is only a
+  // current problem while the server is not ready.
+  const lastErrorIsPast = runtime_status?.connection_state
+    ? runtime_status.connection_state === "ready"
+    : ready;
+  const tabsId = useId();
+  const configTabKeys = ["claude", "cursor", "vscode", "raw"] as const;
+
+  function onTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const current = configTabKeys.indexOf(configTab);
+    let next = current;
+    if (event.key === "ArrowRight") next = (current + 1) % configTabKeys.length;
+    else if (event.key === "ArrowLeft") next = (current - 1 + configTabKeys.length) % configTabKeys.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = configTabKeys.length - 1;
+    else return;
+    event.preventDefault();
+    setConfigTab(configTabKeys[next]);
+    document.getElementById(`${tabsId}-tab-${configTabKeys[next]}`)?.focus();
+  }
 
   // Observability is included by the API only for principals authorized to
   // inspect this gateway-backed server. The logs endpoint repeats that check.
@@ -339,21 +376,32 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
               />
             </span>
           </div>
-          <div className="detail-tabs" role="tablist" aria-label="MCP client configuration">
-            {(Object.keys(configTabs) as Array<keyof typeof configTabs>).map((key) => (
-              <button key={key} type="button" role="tab" aria-selected={configTab === key} className={configTab === key ? "detail-tab is-active" : "detail-tab"} onClick={() => setConfigTab(key)}>
+          <div className="detail-tabs" role="tablist" aria-label="MCP client configuration" onKeyDown={onTabKeyDown}>
+            {configTabKeys.map((key) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                id={`${tabsId}-tab-${key}`}
+                aria-selected={configTab === key}
+                aria-controls={`${tabsId}-panel`}
+                className={configTab === key ? "detail-tab is-active" : "detail-tab"}
+                onClick={() => setConfigTab(key)}
+              >
                 {configTabs[key].label}
               </button>
             ))}
           </div>
-          <p className="section-note" style={{ marginBottom: "var(--space-2)" }}>
-            {configTab === "raw"
-              ? "The configuration exactly as the platform publishes it."
-              : `Paste this into ${configTabs[configTab].hint}.`}
-          </p>
-          <code className="code-block" data-testid="server-detail-config">
-            {configTabs[configTab].value}
-          </code>
+          <div role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-tab-${configTab}`}>
+            <p className="section-note" style={{ marginBottom: "var(--space-2)" }}>
+              {configTab === "raw"
+                ? "The configuration exactly as the platform publishes it."
+                : `Paste this into ${configTabs[configTab].hint}.`}
+            </p>
+            <code className="code-block" data-testid="server-detail-config">
+              {configTabs[configTab].value}
+            </code>
+          </div>
           <p className="section-note">The Copy button copies the text shown above; you can also select it.</p>
           <p className="section-note">
             Same from the CLI:{" "}
@@ -405,12 +453,63 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
         </div>
         {runtimeStatusQuery.error ? <LoadFailure message="Could not load some runtime details." onRetry={() => void runtimeStatusQuery.refetch()} /> : null}
         <dl className="detail-rows">
-          <div><dt>Transport</dt><dd>{runtime_status?.transport || "Not reported"}</dd></div>
-          <div><dt>Connection</dt><dd>{runtime_status?.connection_state || server.status || "Not reported"}</dd></div>
-          <div><dt>Authentication source</dt><dd>{runtime_status?.auth_source || auth.label || "Not reported"}</dd></div>
-          {runtime_status?.last_probe_time ? <div><dt>Last inventory probe</dt><dd>{new Date(runtime_status.last_probe_time).toLocaleString()}</dd></div> : null}
-          {runtime_status?.last_error ? <div><dt>Last error</dt><dd title={runtime_status.last_error.reason}>{runtime_status.last_error.message} · {new Date(runtime_status.last_error.observed_at).toLocaleString()}</dd></div> : null}
-          {runtime_status?.last_session ? <div><dt>Last session</dt><dd title={runtime_status.last_session.namespace || undefined}>{runtime_status.last_session.id}{runtime_status.last_session.tool_name ? ` · ${runtime_status.last_session.tool_name}` : ""} · {new Date(runtime_status.last_session.used_at).toLocaleString()}</dd></div> : null}
+          <div><dt>Transport</dt><dd>{runtime_status?.transport || runtimeUnknown}</dd></div>
+          <div>
+            <dt>Connection</dt>
+            <dd>
+              {runtime_status?.connection_state
+                ? CONNECTION_LABELS[runtime_status.connection_state] || runtime_status.connection_state
+                : server.status || runtimeUnknown}
+            </dd>
+          </div>
+          <div>
+            <dt>Authentication source</dt>
+            <dd>
+              {runtime_status?.auth_source
+                ? AUTH_SOURCE_LABELS[runtime_status.auth_source] || runtime_status.auth_source
+                : auth.label || runtimeUnknown}
+            </dd>
+          </div>
+          {runtime_status?.last_probe_time ? <div><dt>Last inventory probe</dt><dd>{whenLabel(runtime_status.last_probe_time)}</dd></div> : null}
+          {lastError ? (
+            <div
+              className={lastErrorIsPast ? "server-last-error is-past" : "server-last-error is-current"}
+              data-testid="server-detail-last-error"
+              data-state={lastErrorIsPast ? "past" : "current"}
+            >
+              <dt>{lastErrorIsPast ? "Earlier error" : "Latest error"}</dt>
+              <dd>
+                <span className="server-last-error-head">
+                  {lastErrorIsPast ? (
+                    <StatusBadge tone="neutral" dot={false}>Recovered</StatusBadge>
+                  ) : (
+                    <StatusBadge tone="attention">Unresolved</StatusBadge>
+                  )}
+                  <span>{lastError.message || lastError.reason}</span>
+                </span>
+                <span className="cell-detail">
+                  {lastError.reason && lastError.message ? <><code>{lastError.reason}</code> · </> : null}
+                  {whenLabel(lastError.observed_at)}.{" "}
+                  {lastErrorIsPast
+                    ? "The server is ready now, so this is history rather than a current failure."
+                    : "The server is not ready, so this may be why."}
+                </span>
+              </dd>
+            </div>
+          ) : null}
+          {runtime_status?.last_session ? (
+            <div>
+              <dt>Last session</dt>
+              <dd>
+                <span className="wrap-anywhere">{runtime_status.last_session.id}</span>
+                <span className="cell-detail">
+                  {runtime_status.last_session.tool_name ? <>Called <code>{runtime_status.last_session.tool_name}</code> · </> : null}
+                  {whenLabel(runtime_status.last_session.used_at)}
+                  {runtime_status.last_session.namespace ? ` · ${runtime_status.last_session.namespace}` : ""}
+                </span>
+              </dd>
+            </div>
+          ) : null}
           {!runtime_status?.last_session && runtime_status?.last_session_state === "none" ? <div><dt>Last session</dt><dd>No session-backed call was recorded.</dd></div> : null}
           {!runtime_status?.last_session && runtime_status?.last_session_state === "unavailable" ? <div><dt>Last session</dt><dd>Could not read session activity, or you do not have access to it.</dd></div> : null}
         </dl>
@@ -503,7 +602,7 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
             ) : null}
           </div>
           <div data-testid="server-detail-metric-summary" aria-label="Server metrics summary">
-            {metricsQuery.isPending ? <p className="section-note">Loading one-hour metrics…</p> : null}
+            {metricsQuery.isPending ? <p className="section-note">Loading metrics for the last hour…</p> : null}
             {metricsQuery.error ? <LoadFailure message="Could not load server metrics." onRetry={() => void metricsQuery.refetch()} /> : null}
             {metricsQuery.data ? (
               <>

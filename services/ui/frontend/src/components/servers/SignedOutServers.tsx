@@ -42,8 +42,7 @@ export function SignedOutServers({ onSignIn }: SignedOutServersProps) {
           </h1>
           <p className="landing-lede">
             MCP Runtime runs Model Context Protocol (MCP) servers, the tools AI agents call, on Kubernetes. Publish
-            servers, decide which agents can use which tools, and review every decision. Sign in to see what your
-            account can access.
+            servers, decide which agents can use which tools, and review every decision.
           </p>
           <div className="landing-actions">
             <Button variant="primary" icon="login" onClick={onSignIn} data-testid="landing-signin-button">
@@ -53,6 +52,12 @@ export function SignedOutServers({ onSignIn }: SignedOutServersProps) {
               Read the platform docs <span aria-hidden="true">↗</span>
             </a>
           </div>
+          <p className="landing-signin-help" data-testid="landing-signin-help">
+            Nothing is listed until you sign in: servers and tools are shown only to accounts that can use them.
+            After signing in you can browse your servers, copy a client config and manage agent access. No account
+            yet? Ask a platform administrator or team owner to add you. From a terminal, run{" "}
+            <code>mcp-runtime auth login</code>.
+          </p>
         </div>
         <div>
           <h2 className="landing-journey-heading">How it works</h2>
