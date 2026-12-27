@@ -25,6 +25,7 @@
       name="twitter:description"
       content="{{ page_description }}"
     />
+    {% if structured_data %}<script type="application/ld+json">{{ structured_data|tojson }}</script>{% endif %}
     <link rel="icon" href="{{ url_for('static', filename='favicon.png') }}" type="image/png" />
     <link rel="apple-touch-icon" href="{{ url_for('static', filename='brand/mcp-runtime-icon.png') }}" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />

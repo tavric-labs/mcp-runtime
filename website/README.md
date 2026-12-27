@@ -18,6 +18,10 @@ release checksums, setup instructions, and the CLI installer's `--with-desktop`
 option. These links use the latest GitHub release assets; keep their filenames
 aligned with `.github/workflows/release.yaml` when changing distribution signing.
 
+For agents and crawlers, `/llms.txt` points to the documentation site's full
+`llms.txt` index, and the homepage carries schema.org JSON-LD describing the
+product. Both are built from the same configured URLs as the page links.
+
 Documentation lives at `docs.mcpruntime.org` (deployed separately) and is
 authored as Markdown under [`../docs/`](../docs/) at the repo root. Any
 `/docs*` request to this site 302-redirects to `MCP_DOCS_URL`.

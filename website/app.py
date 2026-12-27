@@ -57,9 +57,57 @@ CONTENT_SECURITY_POLICY = (
 STATIC_CACHE_CONTROL = "public, max-age=3600, must-revalidate"
 
 
+SITE_DESCRIPTION = "Deploy, govern, and broker MCP servers using a Kubernetes-native control plane."
+
+
+def _structured_data() -> dict:
+    """schema.org description of the product for the homepage (JSON-LD)."""
+    return {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "MCP Runtime",
+        "url": _canonical_site_base() + "/",
+        "description": SITE_DESCRIPTION,
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Kubernetes",
+        "license": "https://www.apache.org/licenses/LICENSE-2.0",
+        "sameAs": [GITHUB_URL],
+        "softwareHelp": {"@type": "CreativeWork", "url": DOCS_URL},
+        "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+    }
+
+
 @app.route("/")
 def home():
-    return render_template("index.html")
+    return render_template("index.html", structured_data=_structured_data())
+
+
+@app.route("/llms.txt")
+def llms_txt():
+    """Entry point for agents that start at the main domain.
+
+    The documentation site publishes the full index; this file points to it.
+    """
+    body = (
+        "# MCP Runtime\n"
+        "\n"
+        f"> {SITE_DESCRIPTION} Open source (Apache 2.0), self-hosted, alpha.\n"
+        "\n"
+        "## Docs\n"
+        "\n"
+        f"- [Documentation index for agents]({DOCS_URL}llms.txt): every documentation page with a one-line summary\n"
+        f"- [Documentation]({DOCS_URL})\n"
+        f"- [Start here]({DOCS_URL}start-here/): choose a hosted, self-hosted or contributor path\n"
+        f"- [CLI reference]({DOCS_URL}cli-reference/)\n"
+        f"- [API reference]({DOCS_URL}api-reference/)\n"
+        "\n"
+        "## Source and preview\n"
+        "\n"
+        f"- [GitHub]({GITHUB_URL}): source, releases and issues\n"
+        f"- [Public preview]({PLATFORM_URL})\n"
+        f"- [Articles]({ARTICLES_URL})\n"
+    )
+    return Response(body, mimetype="text/plain")
 
 
 @app.route("/docs")
