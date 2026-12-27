@@ -42,6 +42,21 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
   nodes previously pulled it from Docker Hub at run time, so a rate-limited
   runner (HTTP 429) failed setup after a 19-minute rollout wait. An offline
   check now fails when a `k8s/` image is missing from the mirror list.
+- QA E2E stops `setup test mode` within about two minutes when a Kind pod
+  cannot pull its image for a reason that does not recover: a registry rate
+  limit (429), refused access (401/403) or a missing image. The failure names
+  the pod, the image and the registry error instead of running out setup's
+  rollout deadline (19m39s in the gate run that hit Docker Hub's limit). Pulls
+  that recover, network errors and 5xx responses do not trip it;
+  `E2E_IMAGE_PULL_FAIL_FAST=0` turns it off. Harness only: `mcp-runtime setup`
+  is unchanged. See [Image pull fail-fast](docs/internals/testing.md#image-pull-fail-fast).
+- The Cilium scoped-observability job (pull requests and Pre-release
+  Regression) now reuses content-hash images. It already set
+  `E2E_IMAGE_CACHE=1` but had neither `packages: read` nor a GHCR login, so
+  every cache probe was denied and all nine platform images were rebuilt
+  (about six minutes per run). The job stays pull-only: `E2E_GHCR_PUSH=0` with
+  the ref guard, no `packages: write`, and a miss or failed pull still builds
+  locally. The workflow policy test now requires that shape.
 
 ## [0.24.1] - 2026-12-27
 

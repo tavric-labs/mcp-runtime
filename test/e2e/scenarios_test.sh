@@ -369,6 +369,9 @@ deployment_refresh = kind.index("restart_kind_platform_deployments", setup_call)
 assert image_refresh < setup_call < deployment_refresh, (
     "platform image eviction must precede setup and rollout restart must follow its registry pushes"
 )
+assert 'run_logged_stage "setup test mode" e2e_run_with_image_pull_watchdog' in kind, (
+    "setup must run under the image pull watchdog so a rate-limited or missing image fails in minutes"
+)
 for prefix in (
     "--providers.kubernetesingress.namespaces=",
     "--providers.kubernetescrd.namespaces=",
