@@ -7,13 +7,12 @@ Status: accepted design, delivered in phases. Tracks
 | --- | --- | --- |
 | 1 | The gateway service: routing, tenant admission, target isolation, identity relay, tracing. | Implemented in `services/mcp-central-gateway`; unit-tested. |
 | 2 | Operator: route table, route objects, sidecar peer pin and NetworkPolicy for every server. | Implemented in `internal/operator/central_*.go` behind the `MCP_CENTRAL_GATEWAY` setting; unit-tested. See [operator](operator.md#central-gateway). |
-| 3 | `setup`, release wiring, images and the Kind pilot from #1006. | `setup`, release wiring, the image, the `update` guard and the `cluster doctor` check are implemented and unit-tested. The Kind pilot is not run. |
+| 3 | `setup`, release wiring, images and the Kind pilot from #1006. | `setup`, release wiring, the image, the `update` guard and the `cluster doctor` check are implemented and unit-tested. The Kind pilot ran in CI; see [phase 3](#phase-3-pilot-run-on-kind-in-ci). |
 | 4 | Latency and stream-concurrency measurement against the direct route; rollback drill. | Implemented in the `central-gateway` Kind scenario, which runs the rollback drill and records both on Kind in CI. This is not a capacity result; nothing is measured on staging or production. |
 
-Nothing here has been piloted, and no capacity has been measured. The code
-paths are covered by unit and manifest tests; the Kind scenario is the only
-place the central route carries traffic, and no result of it is recorded in
-this document. Operating instructions are in
+The pilot has run on disposable Kind clusters in CI only, with one and with
+two gateway replicas; its results are recorded below. Nothing has run on
+staging or production, and no capacity has been measured. Operating instructions are in
 [Central MCP gateway](../platform-services.md#central-mcp-gateway). Related:
 [#942](https://github.com/tavric-labs/mcp-runtime/issues/942) (per-identity
 rate limits), [#943](https://github.com/tavric-labs/mcp-runtime/issues/943)
@@ -187,7 +186,7 @@ change.
   until the central gateway is serving that route, so a new server or a
   switch does not open a window of `404`s.
 
-## Phase 3: pilot (not run)
+## Phase 3: pilot (run on Kind in CI)
 
 Run only on a disposable Kind cluster with an explicit Kind kubeconfig
 (see [AGENTS.md](https://github.com/tavric-labs/mcp-runtime/blob/main/AGENTS.md)
@@ -204,6 +203,17 @@ prod guardrails). Pass criteria come from #1006:
 4. With the install-wide setting turned off, servers return to direct
    Traefik-to-sidecar routing without losing sessions issued on either route.
 
+Result, from the Pre-release Regression run on commit `abbcb9e7`
+(2026-12-27, Kind cells org and public, each with one and with two gateway
+replicas; the `central-gateway` scenario passed in all four):
+
+| Criterion | Shown on Kind | Not shown |
+|---|---|---|
+| 1 | Two servers of one tenant share the in-flight limit, with one and with two replicas; a server scaled to zero answers `503 target_unavailable` while the other keeps answering. | Only one tenant was in the route table, so no other tenant's server was called; isolation between tenants rests on the gateway metric's tenant label and on unit tests. |
+| 2 | A forged `X-MCP-Verified-SPIFFE-ID` gets the same denial as no identity. One trace ID appears on the edge answer, in the sidecar request log and in the central gateway log. The existing governance, trust, oauth and adapter-certificate scenarios passed with the central route on. | Server UID isolation and same-Pod credential delivery were not exercised through the central route by a dedicated check; UID fencing is unit-tested. |
+| 3 | An event stream through the central route stays open and delivers frames. | Streaming during a gateway rollout or a backend failure, and that an interrupted write is not replayed, are covered by unit tests only. |
+| 4 | With the setting off, both servers answer on direct routes, the central routes and route table are empty, and an adapter session issued before the switch still calls its tool; with the setting back on the same session works through the central route. | |
+
 ## Phase 4: measurement (recorded on Kind in CI)
 
 The `central-gateway` Kind scenario
@@ -214,6 +224,19 @@ fixed number of concurrent event streams through the central route. It writes
 the environment, sample counts, percentiles of both routes, their difference
 and the streams held to `central-gateway/measurement.json` in the run's
 artifacts.
+
+Recorded in the same run (200 samples per route, 20 streams held for 5 s in
+every cell):
+
+| Kind cell | Gateway replicas | Central p50 / p95 / p99 (ms) | Direct p50 / p95 / p99 (ms) | Central minus direct p50 (ms) |
+|---|---|---|---|---|
+| org, single | 1 | 4.8 / 7.1 / 10.7 | 4.5 / 8.0 / 10.6 | +0.3 |
+| public, single | 1 | 6.5 / 9.1 / 13.3 | 6.1 / 8.7 / 10.9 | +0.4 |
+| org, multi | 2 | 10.9 / 16.9 / 20.2 | 9.6 / 15.7 / 21.7 | +1.3 |
+| public, multi | 2 | 7.4 / 10.3 / 11.2 | 6.5 / 11.4 / 17.8 | +0.9 |
+
+The extra hop cost between 0.3 and 1.3 ms at the median in these runs; the
+p95 and p99 differences were within runner noise in both directions.
 
 What this does not establish:
 
