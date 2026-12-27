@@ -146,7 +146,7 @@ func (s *AccessService) handleGrantRevokeSessions(w http.ResponseWriter, r *http
 		message, _ := json.Marshal(map[string]any{"grant": name, "grant_namespace": namespace, "revoked_sessions": revoked, "subject_team_id": string(grant.Spec.Subject.TeamID), "resource_team_id": resourceTeam})
 		s.audit.WriteAudit(ctx, auditEvent{UserID: p.Subject, Action: "grant.sessions.revoked", Resource: name, Namespace: namespace, Status: "success", Message: string(message), AuthIdentity: auditIdentityLabel(p)})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"grant": name, "revokedSessions": revoked})
+	writeJSON(w, http.StatusOK, map[string]any{"grant": name, "revoked_sessions": revoked})
 }
 
 func (s *AccessService) handleGrantGet(w http.ResponseWriter, r *http.Request, namespace, name string) {

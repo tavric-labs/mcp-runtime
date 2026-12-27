@@ -91,7 +91,7 @@ func TestTenantTracesAreScopedToTheServersOwnSpans(t *testing.T) {
 		}
 		var got struct {
 			Traces []struct {
-				TraceID string `json:"traceID"`
+				TraceID string `json:"trace_id"`
 				Name    string `json:"name"`
 			} `json:"traces"`
 		}
@@ -117,9 +117,9 @@ func TestTenantTracesAreScopedToTheServersOwnSpans(t *testing.T) {
 			}
 		}
 		var got struct {
-			TraceID string `json:"traceID"`
+			TraceID string `json:"trace_id"`
 			Spans   []struct {
-				SpanID  string `json:"spanID"`
+				SpanID  string `json:"span_id"`
 				Name    string `json:"name"`
 				Service string `json:"service"`
 			} `json:"spans"`

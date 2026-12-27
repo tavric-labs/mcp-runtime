@@ -188,7 +188,7 @@ export async function revokeGrantSessions(namespace: string, name: string): Prom
   const payload = asRecord(await fetchJSON(`/runtime/grants/${segment(namespace)}/${segment(name)}/revoke-sessions`, {
     method: "POST",
   }));
-  return Number(payload.revokedSessions || 0);
+  return Number(payload.revoked_sessions || 0);
 }
 
 export async function createTeamUser(

@@ -105,7 +105,7 @@ func (s *RuntimeServer) HandleRuntimeObservabilityTraces(w http.ResponseWriter, 
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "trace not found"})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"namespace": target.Namespace, "server": target.Name, "traceID": strings.ToLower(traceID), "spans": spans})
+	writeJSON(w, http.StatusOK, map[string]any{"namespace": target.Namespace, "server": target.Name, "trace_id": strings.ToLower(traceID), "spans": spans})
 }
 
 func tempoBaseURL() (string, error) {
@@ -172,7 +172,7 @@ func ownTraceSummaries(body []byte) []map[string]any {
 		if nanos, err := strconv.ParseInt(span.DurationNanos, 10, 64); err == nil && nanos > 0 {
 			durationMs = nanos / int64(time.Millisecond)
 		}
-		out = append(out, map[string]any{"traceID": strings.ToLower(t.TraceID), "name": span.Name, "startTimeUnixNano": span.StartTimeUnixNano, "durationMs": durationMs})
+		out = append(out, map[string]any{"trace_id": strings.ToLower(t.TraceID), "name": span.Name, "start_time_unix_nano": span.StartTimeUnixNano, "duration_ms": durationMs})
 		if len(out) == traceSearchLimit {
 			break
 		}
@@ -252,8 +252,8 @@ func ownSpans(body []byte, uid string) []map[string]any {
 		for _, spans := range groups {
 			for _, span := range spans {
 				out = append(out, map[string]any{
-					"spanID": span.SpanID, "parentSpanID": span.ParentSpanID, "name": span.Name, "service": service,
-					"kind": span.Kind, "startTimeUnixNano": span.StartTimeUnixNano, "endTimeUnixNano": span.EndTimeUnixNano,
+					"span_id": span.SpanID, "parent_span_id": span.ParentSpanID, "name": span.Name, "service": service,
+					"kind": span.Kind, "start_time_unix_nano": span.StartTimeUnixNano, "end_time_unix_nano": span.EndTimeUnixNano,
 					"attributes": span.Attributes, "status": span.Status,
 				})
 				if len(out) >= traceMaxSpans {

@@ -56,7 +56,7 @@ func HandleAuthMe(w http.ResponseWriter, r *http.Request, deps Dependencies) {
 		Subject           string                        `json:"subject,omitempty"`
 		Email             string                        `json:"email,omitempty"`
 		Namespace         string                        `json:"namespace,omitempty"`
-		AllowedNamespaces []string                      `json:"allowedNamespaces,omitempty"`
+		AllowedNamespaces []string                      `json:"allowed_namespaces,omitempty"`
 		Teams             []platformstore.PrincipalTeam `json:"teams,omitempty"`
 	}
 	deps.WriteJSON(w, http.StatusOK, map[string]any{

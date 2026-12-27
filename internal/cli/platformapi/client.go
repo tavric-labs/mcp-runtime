@@ -159,7 +159,7 @@ type Principal struct {
 	Subject           string   `json:"subject,omitempty"`
 	Email             string   `json:"email,omitempty"`
 	Namespace         string   `json:"namespace,omitempty"`
-	AllowedNamespaces []string `json:"allowedNamespaces,omitempty"`
+	AllowedNamespaces []string `json:"allowed_namespaces,omitempty"`
 	Teams             []Team   `json:"teams,omitempty"`
 }
 
