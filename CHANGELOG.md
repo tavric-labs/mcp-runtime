@@ -7,9 +7,26 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ## [Unreleased]
 
+## [0.24.1] - 2026-12-27
+
 ### Security
 
 - CI image cache: pull-request QA E2E runs can no longer push into the trusted GHCR cache namespace. Previously a same-repo PR could publish an image under the content hash of `main`'s sources, which `main`, the full QA run and the release-gate staging suites would then pull. PR runs are now pull-only and build on a miss; only the new `image-cache-warm` workflow (push to `main`, `packages: write` on that job only) writes trusted tags. A cached hit whose pull fails now falls back to a local build, cached images carry a provenance label, and the content hash gains a schema version and base-image freshness so old tags are not reused. Example server images and the server build context are cached by content hash too (`E2E_IMAGE_CACHE_CONTEXTS=1`). A workflow policy test keeps PR-reachable jobs from regaining push rights.
+
+### Changed
+
+- CI and test infrastructure only; no change to the platform, CLI behavior,
+  APIs or CRDs. Hosted deployments can move from 0.24.0 with an ordinary
+  `mcp-runtime update`; no fresh setup or recovery is needed.
+- QA E2E is faster and more deterministic: bounded polling helpers replace
+  fixed sleeps, port-forward reuse is verified, and checks that lower layers
+  already guard were moved down into unit and integration tests.
+- A shared envtest/Postgres integration harness and mutation-proven unit tests
+  (credential broker, session sync, policy decisions, gateway fail-closed paths,
+  CLI secret handling, registry authorization) were added. The platform API's
+  authenticator is now built by a small constructor shared with the test
+  harness; its behavior is unchanged.
+
 
 ## [0.24.0] - 2026-12-26
 
@@ -1211,7 +1228,8 @@ upgrade from 0.4.x; see the migration note under **Changed**.
 
 - Targeted platform updates through `mcp-runtime update`, including embedded CRD updates and `--build` to build/push missing component images before rollout ([#491](https://github.com/mcp-runtime/mcp-runtime/pull/491)).
 
-[Unreleased]: https://github.com/tavric-labs/mcp-runtime/compare/v0.24.0...HEAD
+[Unreleased]: https://github.com/tavric-labs/mcp-runtime/compare/v0.24.1...HEAD
+[0.24.1]: https://github.com/tavric-labs/mcp-runtime/compare/v0.24.0...v0.24.1
 [0.24.0]: https://github.com/tavric-labs/mcp-runtime/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/tavric-labs/mcp-runtime/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/tavric-labs/mcp-runtime/compare/v0.21.0...v0.22.0
