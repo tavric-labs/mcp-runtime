@@ -591,7 +591,7 @@ describe("ServersWorkspace connect config, protocol inventory, and observability
     servers: [
       {
         ...SERVERS.servers[0],
-        accessJson: { mcpServers: { "workspace-assistant": { type: "http", url: "http://x/mcp" } } },
+        access_json: { mcpServers: { "workspace-assistant": { type: "http", url: "http://x/mcp" } } },
         prompts: [{ name: "summarize", description: "Summarize workspace notes", labels: { category: "writing" } }],
         resources: [{ name: "workspace-doc", description: "Workspace documentation" }],
         tasks: [{ name: "nightly-sync", description: "Prepare the nightly sync" }],
@@ -693,7 +693,7 @@ describe("ServersWorkspace connect config, protocol inventory, and observability
   it("states the gateway prerequisite and the Claude Desktop config location", async () => {
     const user = userEvent.setup();
     stubCatalog({
-      servers: { servers: [{ ...SERVERS.servers[0], gatewayEnabled: true, accessJson: { mcpServers: { a: { url: "http://x/mcp" } } } }] },
+      servers: { servers: [{ ...SERVERS.servers[0], gatewayEnabled: true, access_json: { mcpServers: { a: { url: "http://x/mcp" } } } }] },
     });
     renderWorkspace({ authenticated: true });
     await screen.findByTestId("server-list");
@@ -705,7 +705,7 @@ describe("ServersWorkspace connect config, protocol inventory, and observability
     expect(screen.getByTestId("server-detail")).toHaveTextContent("~/Library/Application Support/Claude/claude_desktop_config.json");
   });
 
-  it("copies the connect config to the clipboard and offers it only when accessJson is present", async () => {
+  it("copies the connect config to the clipboard and offers it only when access_json is present", async () => {
     const user = userEvent.setup();
     stubRichCatalog();
     const writeText = vi.fn().mockResolvedValue(undefined);
@@ -723,7 +723,7 @@ describe("ServersWorkspace connect config, protocol inventory, and observability
     await user.click(within(richCard).getByTestId("server-card-copy-connect-config"));
 
     expect(writeText).toHaveBeenCalledWith(
-      JSON.stringify(RICH_SERVERS.servers[0].accessJson, null, 2)
+      JSON.stringify(RICH_SERVERS.servers[0].access_json, null, 2)
     );
     expect(within(richCard).getByTestId("server-card-copy-connect-config")).toHaveTextContent("Copied");
   });
@@ -999,7 +999,7 @@ describe("ServersWorkspace usability cues", () => {
   it("shows the matching CLI command for the selected client tab", async () => {
     const user = userEvent.setup();
     stubCatalog({
-      servers: { servers: [{ ...SERVERS.servers[0], gatewayEnabled: true, accessJson: { mcpServers: {} } }] },
+      servers: { servers: [{ ...SERVERS.servers[0], gatewayEnabled: true, access_json: { mcpServers: {} } }] },
     });
     renderWorkspace({ authenticated: true });
     await screen.findByTestId("server-list");

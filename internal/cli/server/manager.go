@@ -328,7 +328,7 @@ type serverRow struct {
 	Namespace string `json:"namespace"`
 	Ready     string `json:"ready"`
 	Status    string `json:"status"`
-	CreatedAt string `json:"createdAt"`
+	CreatedAt string `json:"created_at"`
 }
 
 // ListServers lists visible MCP servers, optionally filtered by namespace or team slug.

@@ -7,6 +7,7 @@ import (
 	"mcp-runtime/pkg/access"
 	"mcp-runtime/pkg/topology"
 	"strings"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -95,7 +96,7 @@ func (m *Manager) ListServersWithOptions(ctx context.Context, namespace string, 
 			Ready:     deploymentStatus.Ready,
 			Status:    deploymentStatus.Status,
 			Labels:    d.Labels,
-			CreatedAt: d.CreationTimestamp.Format("2006-01-02T15:04:05Z"),
+			CreatedAt: d.CreationTimestamp.UTC().Format(time.RFC3339),
 			Prompts:   []mcpv1alpha1.InventoryItem{},
 			Resources: []mcpv1alpha1.InventoryItem{},
 			Tasks:     []mcpv1alpha1.InventoryItem{},
@@ -302,7 +303,7 @@ func ServerInfoFromMCPServer(mcpServer mcpv1alpha1.MCPServer, deploymentStatus S
 		Message:            strings.TrimSpace(mcpServer.Status.Message),
 		Conditions:         append([]metav1.Condition(nil), mcpServer.Status.Conditions...),
 		Labels:             mcpServer.Labels,
-		CreatedAt:          mcpServer.CreationTimestamp.Format("2006-01-02T15:04:05Z"),
+		CreatedAt:          mcpServer.CreationTimestamp.UTC().Format(time.RFC3339),
 		Endpoint:           PublicMCPEndpoint(mcpServer),
 		AuthMode:           serverAuthMode(mcpServer.Spec),
 		AuthHeaders:        headerAuthNames(mcpServer.Spec.Auth),

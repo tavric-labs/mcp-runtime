@@ -3,6 +3,7 @@ package k8sstore
 import (
 	"fmt"
 	"mcp-runtime/pkg/access"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -66,7 +67,7 @@ func ToGrantSummary(grant MCPAccessGrant) access.GrantSummary {
 		AllowedSideEffects: append([]access.ToolSideEffect(nil), grant.Spec.AllowedSideEffects...),
 		ExpiresAt:          grant.Spec.ExpiresAt,
 		Disabled:           grant.Spec.Disabled,
-		CreatedAt:          grant.CreationTimestamp.Format("2006-01-02T15:04:05Z"),
+		CreatedAt:          grant.CreationTimestamp.UTC().Format(time.RFC3339),
 	}
 }
 
@@ -80,7 +81,7 @@ func ToSessionSummary(session MCPAgentSession) access.SessionSummary {
 		ConsentedTrust:  session.Spec.ConsentedTrust,
 		Revoked:         session.Spec.Revoked,
 		ExpiresAt:       session.Spec.ExpiresAt,
-		CreatedAt:       session.CreationTimestamp.Format("2006-01-02T15:04:05Z"),
+		CreatedAt:       session.CreationTimestamp.UTC().Format(time.RFC3339),
 		PolicyVersion:   session.Spec.PolicyVersion,
 		ServerUID:       session.Annotations[access.ServerUIDAnnotation],
 		GrantName:       session.Annotations["mcpruntime.org/access-grant-name"],

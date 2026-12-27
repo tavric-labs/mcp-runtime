@@ -28,7 +28,7 @@ const SERVERS = {
       description: "Workspace helper",
       endpoint: "http://localhost:18080/oauth-example-go-2025-11-25/mcp",
       image: "registry/workspace-assistant:1.2.0",
-      accessJson: {
+      access_json: {
         mcpServers: {
           "workspace-assistant": {
             type: "http",

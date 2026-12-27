@@ -36,7 +36,7 @@ function installableEntry(published: Record<string, unknown> | undefined): Insta
 // These actions install the same public config that the detail panel shows.
 // Native clients confirm installation; coding agents open a reviewable prompt.
 export function serverInstallLinks(
-  server: Pick<ServerSummary, "name" | "endpoint" | "accessJson">,
+  server: Pick<ServerSummary, "name" | "endpoint" | "access_json">,
 ): InstallLink[] {
   const name = server.name || "mcp-server";
   const snippet = clientConnectSnippet(server, "mcpServers") as { mcpServers: Record<string, Record<string, unknown>> };

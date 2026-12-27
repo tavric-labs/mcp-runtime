@@ -123,10 +123,10 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
   // blocked.
   const connectConfig = useMemo(
     () =>
-      server.accessJson && Object.keys(server.accessJson).length
-        ? JSON.stringify(server.accessJson, null, 2)
+      server.access_json && Object.keys(server.access_json).length
+        ? JSON.stringify(server.access_json, null, 2)
         : "",
-    [server.accessJson]
+    [server.access_json]
   );
 
   // Prefer the catalog rows (they carry drift and the resolved risk); fall back
@@ -190,7 +190,7 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
       claude: { label: "Claude Desktop", hint: "~/Library/Application Support/Claude/claude_desktop_config.json", value: JSON.stringify(clientConnectSnippet(server, "mcpServers"), null, 2) },
       cursor: { label: "Cursor", hint: "~/.cursor/mcp.json or .cursor/mcp.json", value: JSON.stringify(clientConnectSnippet(server, "mcpServers"), null, 2) },
       vscode: { label: "VS Code", hint: ".vscode/mcp.json", value: JSON.stringify(clientConnectSnippet(server, "servers"), null, 2) },
-      raw: { label: "Raw JSON", hint: "", value: JSON.stringify(server.accessJson || {}, null, 2) },
+      raw: { label: "Raw JSON", hint: "", value: JSON.stringify(server.access_json || {}, null, 2) },
     };
   }, [server]);
 
@@ -427,10 +427,10 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
             <dt>Status</dt>
             <dd>{server.status || "Not reported"}</dd>
           </div>
-          {formatAge(server.createdAt) ? (
+          {formatAge(server.created_at) ? (
             <div>
               <dt>Age</dt>
-              <dd title={formatAbsolute(server.createdAt)}>{formatAge(server.createdAt)}</dd>
+              <dd title={formatAbsolute(server.created_at)}>{formatAge(server.created_at)}</dd>
             </div>
           ) : null}
           {server.image ? (

@@ -525,11 +525,11 @@ exists in the target namespace, the API returns `409` unless the request body
 sets `update: true`.
 
 Each server entry in the list has this summary shape: `name`, `namespace`, `uid`, `image`,
-`imageTag`, `description`, `ready`, `status`, `message`, `createdAt` (RFC 3339 creation
+`imageTag`, `description`, `ready`, `status`, `message`, `created_at` (RFC 3339 UTC creation
 time; the CLI and console render it as a relative age), `conditions`,
 `labels`, `endpoint`, `authMode`, `authHeaders` (names only), `gatewayEnabled`,
 `servicePort`, `generation`, declared `tools`, `prompts`, `resources` and
-`tasks`, `runtimeStatus`, `liveInventory`, and `accessJson` (a ready-to-paste
+`tasks`, `runtimeStatus`, `liveInventory`, and `access_json` (a ready-to-paste
 client connect snippet). Authenticated callers see the namespaces they own or belong to
 plus the shared catalog namespaces for the active mode, and admins see all
 namespaces. The response also carries `publish_policy`.

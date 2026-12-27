@@ -11,7 +11,7 @@ const headerServer = {
   authMode: "header",
   authHeaders: ["X-Example-Credential", "Private-Token"],
   credentialPresence: "any",
-  accessJson: {
+  access_json: {
     mcpServers: {
       example: {
         type: "http",

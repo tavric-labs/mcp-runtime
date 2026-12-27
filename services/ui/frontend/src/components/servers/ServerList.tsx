@@ -63,7 +63,7 @@ export function ServerList({
       if (!navigator.clipboard?.writeText) {
         throw new Error("clipboard unavailable");
       }
-      await navigator.clipboard.writeText(JSON.stringify(server.accessJson || {}, null, 2));
+      await navigator.clipboard.writeText(JSON.stringify(server.access_json || {}, null, 2));
       setCopiedKey(key);
       timer.current = setTimeout(() => setCopiedKey((current) => (current === key ? "" : current)), 2400);
     } catch {
@@ -130,7 +130,7 @@ export function ServerList({
           const tasks = serverTaskDetails(server);
           const auth = serverAuthInfo(server);
           const hasConnectConfig = Boolean(
-            server.accessJson && Object.keys(server.accessJson).length
+            server.access_json && Object.keys(server.access_json).length
           );
           const observability = server.observability;
           // Grafana links are shown only when runtime-api marks the dashboard
@@ -205,9 +205,9 @@ export function ServerList({
                       Tasks <b>{tasks.length}</b>
                     </span>
                   ) : null}
-                  {formatAge(server.createdAt) ? (
-                    <span title={formatAbsolute(server.createdAt)}>
-                      Age <b>{formatAge(server.createdAt)}</b>
+                  {formatAge(server.created_at) ? (
+                    <span title={formatAbsolute(server.created_at)}>
+                      Age <b>{formatAge(server.created_at)}</b>
                     </span>
                   ) : null}
                 </div>

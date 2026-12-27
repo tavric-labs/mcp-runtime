@@ -830,7 +830,7 @@ type serverInfo struct {
 	controlplane.ServerInfo
 	LiveInventory      *liveInventory              `json:"liveInventory"`
 	LiveInventoryError string                      `json:"liveInventoryError,omitempty"`
-	AccessJSON         map[string]any              `json:"accessJson,omitempty"`
+	AccessJSON         map[string]any              `json:"access_json,omitempty"`
 	Observability      *observabilityLinksResponse `json:"observability,omitempty"`
 }
 

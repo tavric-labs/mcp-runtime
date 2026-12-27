@@ -96,21 +96,21 @@ func TestRuntimeServersIncludesMCPServerInventory(t *testing.T) {
 		t.Fatalf("endpoint = %q, want /demo-one/mcp", got.Endpoint)
 	}
 	if got.AccessJSON == nil {
-		t.Fatalf("accessJson missing: %#v", got)
+		t.Fatalf("access_json missing: %#v", got)
 	}
 	rawServers, ok := got.AccessJSON["mcpServers"].(map[string]any)
 	if !ok {
-		t.Fatalf("accessJson.mcpServers = %#v", got.AccessJSON["mcpServers"])
+		t.Fatalf("access_json.mcpServers = %#v", got.AccessJSON["mcpServers"])
 	}
 	rawServer, ok := rawServers["demo-one"].(map[string]any)
 	if !ok {
-		t.Fatalf("accessJson.mcpServers.demo-one = %#v", rawServers["demo-one"])
+		t.Fatalf("access_json.mcpServers.demo-one = %#v", rawServers["demo-one"])
 	}
 	if rawServer["type"] != "http" || rawServer["url"] != "/demo-one/mcp" {
-		t.Fatalf("accessJson server payload = %#v", rawServer)
+		t.Fatalf("access_json server payload = %#v", rawServer)
 	}
 	if _, ok := rawServer["headers"]; ok {
-		t.Fatalf("accessJson should not include headers: %#v", rawServer)
+		t.Fatalf("access_json should not include headers: %#v", rawServer)
 	}
 }
 
@@ -258,7 +258,7 @@ func TestRuntimeServerAccessJSONUsesForwardedLocalOrigin(t *testing.T) {
 		t.Fatalf("endpoint = %q, want local path", got.Endpoint)
 	}
 	if url := accessJSONServerURL(t, got, "demo-one"); url != "http://localhost:18080/demo-one/mcp" {
-		t.Fatalf("accessJson url = %q, want local origin URL", url)
+		t.Fatalf("access_json url = %q, want local origin URL", url)
 	}
 }
 
@@ -275,7 +275,7 @@ func TestRuntimeServerAccessJSONMapsForwardedPlatformOrigin(t *testing.T) {
 
 	got := serverInfoFromMCPServer(mcpServer, serverDeploymentStatus{}, request)
 	if url := accessJSONServerURL(t, got, "demo-one"); url != "https://mcp.mcpruntime.org/demo-one/mcp" {
-		t.Fatalf("accessJson url = %q, want production MCP URL", url)
+		t.Fatalf("access_json url = %q, want production MCP URL", url)
 	}
 }
 
@@ -297,13 +297,13 @@ func TestRuntimeServerAccessJSONIncludesHeaderAuthNames(t *testing.T) {
 		t.Fatalf("auth summary = %q %q", got.AuthMode, got.CredentialPresence)
 	}
 	if url := accessJSONServerURL(t, got, "gitlab"); url != "https://mcp.example.com/gitlab/mcp" {
-		t.Fatalf("accessJson url = %q", url)
+		t.Fatalf("access_json url = %q", url)
 	}
 	rawServers := got.AccessJSON["mcpServers"].(map[string]any)
 	rawServer := rawServers["gitlab"].(map[string]any)
 	headers, ok := rawServer["headers"].(map[string]any)
 	if !ok {
-		t.Fatalf("accessJson headers = %#v", rawServer["headers"])
+		t.Fatalf("access_json headers = %#v", rawServer["headers"])
 	}
 	if headers["X-Example-Credential"] != "" || headers["Private-Token"] != "" || headers["Authorization"] != "" {
 		t.Fatalf("headers = %#v, want empty fill-in values", headers)
@@ -317,11 +317,11 @@ func accessJSONServerURL(t *testing.T, info serverInfo, name string) string {
 	t.Helper()
 	rawServers, ok := info.AccessJSON["mcpServers"].(map[string]any)
 	if !ok {
-		t.Fatalf("accessJson.mcpServers = %#v", info.AccessJSON["mcpServers"])
+		t.Fatalf("access_json.mcpServers = %#v", info.AccessJSON["mcpServers"])
 	}
 	rawServer, ok := rawServers[name].(map[string]any)
 	if !ok {
-		t.Fatalf("accessJson.mcpServers.%s = %#v", name, rawServers[name])
+		t.Fatalf("access_json.mcpServers.%s = %#v", name, rawServers[name])
 	}
 	url, _ := rawServer["url"].(string)
 	return url

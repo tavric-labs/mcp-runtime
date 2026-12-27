@@ -32,7 +32,7 @@ type ServerListItem struct {
 	Conditions         []metav1.Condition               `json:"conditions,omitempty"`
 	Generation         int64                            `json:"generation,omitempty"`
 	Labels             map[string]string                `json:"labels"`
-	CreatedAt          string                           `json:"createdAt"`
+	CreatedAt          string                           `json:"created_at"`
 	Endpoint           string                           `json:"endpoint,omitempty"`
 	AuthMode           string                           `json:"authMode,omitempty"`
 	AuthHeaders        []string                         `json:"authHeaders,omitempty"`
@@ -45,7 +45,7 @@ type ServerListItem struct {
 	Tasks              []mcpv1alpha1.InventoryItem      `json:"tasks,omitempty"`
 	LiveInventory      *LiveInventory                   `json:"liveInventory,omitempty"`
 	LiveInventoryError string                           `json:"liveInventoryError,omitempty"`
-	AccessJSON         map[string]any                   `json:"accessJson,omitempty"`
+	AccessJSON         map[string]any                   `json:"access_json,omitempty"`
 	RuntimeStatus      controlplane.ServerRuntimeStatus `json:"runtimeStatus"`
 	Egress             *controlplane.ServerEgressInfo   `json:"egress,omitempty"`
 }

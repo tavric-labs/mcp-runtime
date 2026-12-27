@@ -21,7 +21,7 @@ type ServerInfo struct {
 	Message     string             `json:"message,omitempty"`
 	Conditions  []metav1.Condition `json:"conditions,omitempty"`
 	Labels      map[string]string  `json:"labels,omitempty"`
-	CreatedAt   string             `json:"createdAt"`
+	CreatedAt   string             `json:"created_at"`
 	Endpoint    string             `json:"endpoint,omitempty"`
 	// AuthMode is "header" when the server delegates credential checks to
 	// upstream headers, or "oauth" when OAuth support is configured.
