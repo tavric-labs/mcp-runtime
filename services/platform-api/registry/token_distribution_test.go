@@ -68,20 +68,14 @@ func TestDistributionEnforcesNativeRegistryScopes(t *testing.T) {
 	}
 	base := "http://" + port
 	client := &http.Client{Timeout: 3 * time.Second}
-	deadline := time.Now().Add(30 * time.Second)
-	for {
+	waitFor(t, 30*time.Second, "the registry to answer 401: registry did not start with native authentication", func() bool {
 		resp, err := client.Get(base + "/v2/")
-		if err == nil {
-			_ = resp.Body.Close()
-			if resp.StatusCode == 401 {
-				break
-			}
+		if err != nil {
+			return false
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("registry did not start with native authentication")
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+		_ = resp.Body.Close()
+		return resp.StatusCode == 401
+	})
 	request := func(method, path, token string) int {
 		t.Helper()
 		req, _ := http.NewRequest(method, base+path, nil)
@@ -203,5 +197,24 @@ func publishRegistryFixture(t *testing.T, client *http.Client, base, publisher, 
 	code, _, data = send("GET", "/v2/acme/app/blobs/"+digest, "", reader, nil)
 	if code != 200 || !bytes.Equal(data, config) {
 		t.Fatalf("node config pull: %d", code)
+	}
+}
+
+// waitFor polls cond every 100ms until it returns true or timeout elapses.
+func waitFor(t *testing.T, timeout time.Duration, what string, cond func() bool) {
+	t.Helper()
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
+	for {
+		if cond() {
+			return
+		}
+		select {
+		case <-ticker.C:
+		case <-deadline.C:
+			t.Fatalf("timed out waiting for %s", what)
+		}
 	}
 }
