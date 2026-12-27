@@ -13,6 +13,12 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
   before it rolls workloads back, so the restarted pods read the previous
   configuration instead of the values the failed update wrote
   ([#1019](https://github.com/tavric-labs/mcp-runtime/issues/1019)).
+- `mcp-runtime update` now reports a ConfigMap it could not restore after a
+  failed rollout instead of discarding the error. The result lists it as
+  `rollback-failed` with the keys to restore or remove and a `kubectl`
+  recovery command, and `--json` output gains `configMapRollbackErrors` in that
+  case. A live ConfigMap without data no longer crashes the rollback
+  ([#1019](https://github.com/tavric-labs/mcp-runtime/issues/1019)).
 
 ## [0.25.0] - 2026-12-27
 

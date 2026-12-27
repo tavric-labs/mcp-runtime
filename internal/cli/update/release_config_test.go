@@ -1,7 +1,9 @@
 package update
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -13,6 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"mcp-runtime/internal/platformrelease"
 )
@@ -252,6 +255,155 @@ func TestRollbackRestoresConfigMapsBeforeWorkloadRollback(t *testing.T) {
 	}
 	if lastConfigRestore > firstRollbackPatch {
 		t.Fatalf("ConfigMaps must be restored before the first rollback patch (restore action %d, patch action %d)", lastConfigRestore, firstRollbackPatch)
+	}
+}
+
+// failRollout fails the named rollout once and arms the returned flag, so a
+// reactor can tell the rollback phase from the forward apply.
+func failRollout(name string) (RolloutWaiter, *bool) {
+	rollingBack := false
+	return func(_ context.Context, _, deploy string, _ time.Duration) error {
+		if deploy == name && !rollingBack {
+			rollingBack = true
+			return errors.New(name + " never became ready")
+		}
+		return nil
+	}, &rollingBack
+}
+
+func rollbackErrorFor(t *testing.T, res *Result, key string) ConfigMapRollbackError {
+	t.Helper()
+	for _, e := range res.ConfigMapRollbackErrors {
+		if e.Key == key {
+			return e
+		}
+	}
+	t.Fatalf("no ConfigMap rollback error for %s in %+v", key, res.ConfigMapRollbackErrors)
+	return ConfigMapRollbackError{}
+}
+
+func TestRollbackReportsConfigMapRestoreFailure(t *testing.T) {
+	cs := fake.NewSimpleClientset(append(installed("v0.7.2"), thirdParty()...)...)
+	plan := planAndRefine(t, cs, releaseWithConfig(t))
+	waiter, rollingBack := failRollout("grafana")
+	fail := func(verb string, err error) {
+		cs.PrependReactor(verb, "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
+			if *rollingBack {
+				return true, nil, err
+			}
+			return false, nil, nil
+		})
+	}
+	fail("update", errors.New("apiserver unavailable"))
+	fail("delete", errors.New("delete refused"))
+
+	res := Apply(context.Background(), cs, plan, ApplyOptions{Timeout: time.Second, RollbackOnFailure: true, Waiter: waiter})
+	if !res.Failed {
+		t.Fatal("expected the stuck rollout to fail the update")
+	}
+	if len(res.ConfigMapRollbackErrors) != 2 {
+		t.Fatalf("both failed restores must be reported, got %+v", res.ConfigMapRollbackErrors)
+	}
+	prom := rollbackErrorFor(t, res, "mcp-observability/prometheus-config")
+	if prom.Status != StatusRollbackFailed || !strings.Contains(prom.Error, "apiserver unavailable") {
+		t.Fatalf("prometheus-config rollback error = %+v", prom)
+	}
+	if !reflect.DeepEqual(prom.RestoreKeys, []string{"prometheus.yml"}) || !reflect.DeepEqual(prom.RemoveKeys, []string{"rules.yml"}) {
+		t.Fatalf("keys to restore = %v, to remove = %v", prom.RestoreKeys, prom.RemoveKeys)
+	}
+	graf := rollbackErrorFor(t, res, "mcp-observability/grafana-datasources")
+	if graf.Status != StatusRollbackFailed || !strings.Contains(graf.Error, "delete refused") {
+		t.Fatalf("grafana-datasources rollback error = %+v", graf)
+	}
+	// Workload rollback still runs and is reported on its own.
+	for _, w := range res.Workloads {
+		if w.Deployment == "prometheus" && w.Status != StatusRolledBack {
+			t.Fatalf("prometheus workload status = %s", w.Status)
+		}
+	}
+
+	var buf bytes.Buffer
+	writeResultText(&buf, res)
+	out := buf.String()
+	for _, want := range []string{
+		"mcp-observability/prometheus-config",
+		"rollback-failed",
+		"apiserver unavailable",
+		"restore the previous value of: prometheus.yml",
+		"remove (added by this update): rules.yml",
+		"kubectl -n mcp-observability edit configmap prometheus-config",
+		"kubectl -n mcp-observability delete configmap grafana-datasources",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("recovery guidance must contain %q:\n%s", want, out)
+		}
+	}
+	data, err := json.Marshal(res)
+	if err != nil || !strings.Contains(string(data), `"configMapRollbackErrors":[`) {
+		t.Fatalf("JSON result must carry the rollback errors: %v %s", err, data)
+	}
+}
+
+func TestRollbackReportsUnreadableConfigMap(t *testing.T) {
+	cs := fake.NewSimpleClientset(append(installed("v0.7.2"), thirdParty()...)...)
+	plan := planAndRefine(t, cs, releaseWithConfig(t))
+	waiter, rollingBack := failRollout("grafana")
+	cs.PrependReactor("get", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
+		if *rollingBack {
+			return true, nil, errors.New("etcd timeout")
+		}
+		return false, nil, nil
+	})
+	res := Apply(context.Background(), cs, plan, ApplyOptions{Timeout: time.Second, RollbackOnFailure: true, Waiter: waiter})
+	if got := rollbackErrorFor(t, res, "mcp-observability/prometheus-config"); !strings.Contains(got.Error, "etcd timeout") {
+		t.Fatalf("a failed read must be reported, got %+v", got)
+	}
+}
+
+func TestSuccessfulRollbackReportsNoConfigMapErrors(t *testing.T) {
+	cs := fake.NewSimpleClientset(append(installed("v0.7.2"), thirdParty()...)...)
+	plan := planAndRefine(t, cs, releaseWithConfig(t))
+	waiter, _ := failRollout("grafana")
+	res := Apply(context.Background(), cs, plan, ApplyOptions{Timeout: time.Second, RollbackOnFailure: true, Waiter: waiter})
+	if len(res.ConfigMapRollbackErrors) != 0 {
+		t.Fatalf("a clean rollback must not report ConfigMap errors: %+v", res.ConfigMapRollbackErrors)
+	}
+	data, _ := json.Marshal(res)
+	if strings.Contains(string(data), "configMapRollbackErrors") {
+		t.Fatalf("the field must be omitted when empty: %s", data)
+	}
+	var buf bytes.Buffer
+	writeResultText(&buf, res)
+	if strings.Contains(buf.String(), "ConfigMap rollback") {
+		t.Fatalf("no ConfigMap guidance expected:\n%s", buf.String())
+	}
+}
+
+// The live ConfigMap may have lost its data between the update and the
+// rollback; restoring into it must not panic.
+func TestRestoreConfigMapsHandlesNilData(t *testing.T) {
+	cs := fake.NewSimpleClientset(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "cfg", Namespace: "ns"}})
+	old := "old"
+	snaps := []configSnapshot{{
+		cm:       platformrelease.ManifestConfigMap{Namespace: "ns", Name: "cfg"},
+		previous: map[string]*string{"kept": &old, "added": nil},
+	}}
+	if errs := restoreConfigMaps(context.Background(), cs, snaps, func(string) {}); len(errs) != 0 {
+		t.Fatalf("restore errors = %+v", errs)
+	}
+	cm, err := cs.CoreV1().ConfigMaps("ns").Get(context.Background(), "cfg", metav1.GetOptions{})
+	if err != nil || !reflect.DeepEqual(cm.Data, map[string]string{"kept": "old"}) {
+		t.Fatalf("restored data = %v (%v)", cm.Data, err)
+	}
+}
+
+// A ConfigMap this update created and something else already removed is
+// already in its previous state.
+func TestRestoreConfigMapsIgnoresAlreadyRemovedCreatedConfigMap(t *testing.T) {
+	cs := fake.NewSimpleClientset()
+	snaps := []configSnapshot{{cm: platformrelease.ManifestConfigMap{Namespace: "ns", Name: "gone"}, created: true}}
+	if errs := restoreConfigMaps(context.Background(), cs, snaps, func(string) {}); len(errs) != 0 {
+		t.Fatalf("restore errors = %+v", errs)
 	}
 }
 
