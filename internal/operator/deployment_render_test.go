@@ -3,6 +3,7 @@ package operator
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -15,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	mcpv1alpha1 "mcp-runtime/api/v1alpha1"
 	"mcp-runtime/pkg/kubeworkload"
@@ -340,13 +342,20 @@ func TestGatewayAndAnalyticsEnabled(t *testing.T) {
 
 func newDeploymentTestReconciler(t *testing.T, registry *RegistryConfig, objs ...client.Object) (*MCPServerReconciler, client.Client) {
 	t.Helper()
+	return newInterceptedDeploymentTestReconciler(t, registry, interceptor.Funcs{}, objs...)
+}
+
+// newInterceptedDeploymentTestReconciler injects API-server failures through the
+// fake client's interceptor; the returned client reads the same underlying store.
+func newInterceptedDeploymentTestReconciler(t *testing.T, registry *RegistryConfig, funcs interceptor.Funcs, objs ...client.Object) (*MCPServerReconciler, client.Client) {
+	t.Helper()
 	scheme := runtime.NewScheme()
 	for _, add := range []func(*runtime.Scheme) error{mcpv1alpha1.AddToScheme, appsv1.AddToScheme, corev1.AddToScheme} {
 		if err := add(scheme); err != nil {
 			t.Fatalf("scheme: %v", err)
 		}
 	}
-	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).WithInterceptorFuncs(funcs).Build()
 	return &MCPServerReconciler{Client: c, Scheme: scheme, ProvisionedRegistry: registry}, c
 }
 
@@ -454,6 +463,50 @@ func TestReconcileCanaryDeployment(t *testing.T) {
 		list := &appsv1.DeploymentList{}
 		if err := c.List(ctx, list); err != nil || len(list.Items) != 0 {
 			t.Fatalf("deployments = %v (err %v), want none", list.Items, err)
+		}
+	})
+
+	t.Run("disabled propagates a failed lookup of the leftover canary", func(t *testing.T) {
+		boom := errors.New("apiserver unavailable")
+		r, _ := newInterceptedDeploymentTestReconciler(t, nil, interceptor.Funcs{
+			Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+				return boom
+			},
+		})
+		if err := r.reconcileCanaryDeployment(ctx, canaryTestServer(nil)); !errors.Is(err, boom) {
+			t.Fatalf("reconcileCanaryDeployment() error = %v, want %v", err, boom)
+		}
+	})
+
+	t.Run("disabled propagates a failed delete of the leftover canary", func(t *testing.T) {
+		stale := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "demo-canary", Namespace: "team"}}
+		boom := errors.New("delete forbidden")
+		r, c := newInterceptedDeploymentTestReconciler(t, nil, interceptor.Funcs{
+			Delete: func(context.Context, client.WithWatch, client.Object, ...client.DeleteOption) error { return boom },
+		}, stale)
+		if err := r.reconcileCanaryDeployment(ctx, canaryTestServer(nil)); !errors.Is(err, boom) {
+			t.Fatalf("reconcileCanaryDeployment() error = %v, want %v", err, boom)
+		}
+		if err := c.Get(ctx, key, &appsv1.Deployment{}); err != nil {
+			t.Fatalf("leftover canary must remain after a failed delete: %v", err)
+		}
+	})
+
+	t.Run("enabled propagates a failed service account provisioning", func(t *testing.T) {
+		boom := errors.New("sa create forbidden")
+		r, c := newInterceptedDeploymentTestReconciler(t, nil, interceptor.Funcs{
+			Create: func(ctx context.Context, w client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+				if _, ok := obj.(*corev1.ServiceAccount); ok {
+					return boom
+				}
+				return w.Create(ctx, obj, opts...)
+			},
+		})
+		if err := r.reconcileCanaryDeployment(ctx, canaryTestServer(canaryRollout(int32Ptr(1)))); !errors.Is(err, boom) {
+			t.Fatalf("reconcileCanaryDeployment() error = %v, want %v", err, boom)
+		}
+		if err := c.Get(ctx, key, &appsv1.Deployment{}); !apierrors.IsNotFound(err) {
+			t.Fatalf("canary deployment exists after failed prerequisite, Get error = %v", err)
 		}
 	})
 
