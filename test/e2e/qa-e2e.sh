@@ -3843,6 +3843,7 @@ mirror_upstream_images_parallel \
   "grafana/loki:2.9.4" \
   "grafana/promtail:2.9.4" \
   "grafana/grafana:10.2.3" \
+  "postgres:16-alpine" \
   "nginx:1.27-alpine"
 build_and_publish_images_parallel \
   "docker.io/library/mcp-runtime-operator:latest" "Dockerfile.operator" "." \
