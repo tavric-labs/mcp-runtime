@@ -88,6 +88,26 @@ func validate(dsn string) (*url.URL, error) {
 	return u, nil
 }
 
+// EnsureUUIDExtension installs uuid-ossp into the public schema exactly once per
+// database. CREATE EXTENSION without a schema installs into the first schema on
+// the search_path, which in these tests is a throwaway per-test schema that is
+// dropped CASCADE (taking the extension, and uuid_generate_v4, with it). An
+// advisory lock keeps concurrent tests from racing the install.
+func EnsureUUIDExtension(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(727274)`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `CREATE EXTENSION IF NOT EXISTS "uuid-ossp" SCHEMA public`); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // SchemaDSN creates a uuid-named schema, returns a DSN whose search_path is that
 // schema (then public) and drops the schema in t.Cleanup.
 func SchemaDSN(t testing.TB) string {
@@ -102,6 +122,10 @@ func SchemaDSN(t testing.TB) string {
 		t.Fatal(err)
 	}
 	schema := "pgtest_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	if err := EnsureUUIDExtension(t.Context(), admin); err != nil {
+		_ = admin.Close()
+		t.Fatal(err)
+	}
 	if _, err := admin.ExecContext(t.Context(), `CREATE SCHEMA `+pq.QuoteIdentifier(schema)); err != nil {
 		_ = admin.Close()
 		t.Fatal(err)

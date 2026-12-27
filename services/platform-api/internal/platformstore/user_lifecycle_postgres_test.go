@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"mcp-platform-api/internal/pgtest"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -57,6 +58,9 @@ func lifecyclePostgresStoreWithDSN(t *testing.T) (*Store, string) {
 		t.Fatal(err)
 	}
 	schema := "user_lifecycle_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	if err = pgtest.EnsureUUIDExtension(t.Context(), admin); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = admin.ExecContext(t.Context(), `CREATE SCHEMA `+schema); err != nil {
 		t.Fatal(err)
 	}

@@ -167,7 +167,7 @@ func assetsProblem() string {
 	if dir == "" {
 		return "KUBEBUILDER_ASSETS is not set"
 	}
-	if _, err := os.Stat(filepath.Join(dir, "etcd")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "etcd")); err != nil { // #nosec G703 -- KUBEBUILDER_ASSETS is the test runner's own envtest binary directory; only stat'd.
 		return fmt.Sprintf("envtest binaries not found in KUBEBUILDER_ASSETS: %v", err)
 	}
 	return ""

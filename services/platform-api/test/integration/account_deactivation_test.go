@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"mcp-platform-api/internal/pgtest"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -71,11 +72,14 @@ func newDeactivationRig(t *testing.T) *deactivationRig {
 		t.Fatal(err)
 	}
 	schema := "acct_deact_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	if err = pgtest.EnsureUUIDExtension(ctx, admin); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = admin.ExecContext(ctx, "CREATE SCHEMA "+schema); err != nil {
 		t.Fatal(err)
 	}
 	q := u.Query()
-	q.Set("search_path", schema)
+	q.Set("search_path", schema+",public")
 	u.RawQuery = q.Encode()
 	signer, verifier := passporttest.NewKeys(t)
 	store, err := platformstore.Open(ctx, u.String(), signer, verifier)
