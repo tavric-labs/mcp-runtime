@@ -32,7 +32,7 @@ type ServerListItem struct {
 	Conditions         []metav1.Condition               `json:"conditions,omitempty"`
 	Generation         int64                            `json:"generation,omitempty"`
 	Labels             map[string]string                `json:"labels"`
-	Age                string                           `json:"age"`
+	CreatedAt          string                           `json:"created_at"`
 	Endpoint           string                           `json:"endpoint,omitempty"`
 	AuthMode           string                           `json:"authMode,omitempty"`
 	AuthHeaders        []string                         `json:"authHeaders,omitempty"`

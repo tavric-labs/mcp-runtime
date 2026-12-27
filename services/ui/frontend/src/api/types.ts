@@ -112,7 +112,7 @@ export type ServerSummary = {
   description?: string;
   ready: string;
   status: string;
-  age?: string;
+  created_at?: string;
   endpoint?: string;
   authMode?: string;
   gatewayEnabled?: boolean;
@@ -347,7 +347,7 @@ export type GrantSummary = {
   allowedSideEffects?: string[];
   expiresAt?: string;
   disabled: boolean;
-  age?: string;
+  created_at?: string;
 };
 
 export type SessionSummary = {
@@ -363,7 +363,7 @@ export type SessionSummary = {
   revokedAt?: string;
   revocationCause?: string;
   policyVersion?: string;
-  age?: string;
+  created_at?: string;
 };
 
 export type TeamRecord = {

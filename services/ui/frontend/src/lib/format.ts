@@ -48,7 +48,7 @@ export function percent(part: number, total: number): string {
   return `${Math.round((part / total) * 100)}%`;
 }
 
-// The runtime API reports a server's age as an absolute timestamp. Showing it
+// The runtime API reports a resource's creation time (created_at) as an absolute timestamp. Showing it
 // raw makes a card read like a log line, so it becomes a compact duration with
 // the exact instant still available through the title attribute.
 export function formatAge(value: string | undefined, now = Date.now()): string {

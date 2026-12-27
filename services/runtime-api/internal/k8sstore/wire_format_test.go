@@ -120,10 +120,9 @@ func TestWireFormatUnstructuredConversionMatchesJSON(t *testing.T) {
 	}
 }
 
-// pinLocalZone fixes time.Local so results do not depend on the machine. The
-// summaries format creationTimestamp in local time but append a literal "Z", so
-// "age" is only correct when the process runs in UTC. That latent behavior is
-// preserved here on purpose; fixing it is a separate, user-approved change.
+// pinLocalZone moves time.Local away from UTC so the test proves created_at is
+// reported in UTC whatever zone the process runs in. It used to be formatted in
+// local time with a literal "Z", which was only correct on UTC hosts.
 func pinLocalZone(t *testing.T) {
 	t.Helper()
 	previous := time.Local
@@ -137,7 +136,7 @@ func TestWireFormatSummaries(t *testing.T) {
 	if err := json.Unmarshal([]byte(grantInput), &grant); err != nil {
 		t.Fatal(err)
 	}
-	const wantGrantSummary = `{"mode":"enforce","name":"g1","namespace":"mcp-servers-org","serverRef":{"name":"srv","namespace":"mcp-servers-org"},"subject":{"humanID":"h1","teamID":"t1"},"maxTrust":"medium","allowedSideEffects":["read"],"expiresAt":"2026-10-27T04:30:00Z","disabled":false,"age":"2026-10-27T10:00:00Z"}`
+	const wantGrantSummary = `{"mode":"enforce","name":"g1","namespace":"mcp-servers-org","serverRef":{"name":"srv","namespace":"mcp-servers-org"},"subject":{"humanID":"h1","teamID":"t1"},"maxTrust":"medium","allowedSideEffects":["read"],"expiresAt":"2026-10-27T04:30:00Z","disabled":false,"created_at":"2026-10-27T04:30:00Z"}`
 	if got := jsonOf(t, ToGrantSummary(grant)); got != wantGrantSummary {
 		t.Fatalf("grant summary changed:\n got  %s\n want %s", got, wantGrantSummary)
 	}
@@ -146,7 +145,7 @@ func TestWireFormatSummaries(t *testing.T) {
 	if err := json.Unmarshal([]byte(sessionInput), &session); err != nil {
 		t.Fatal(err)
 	}
-	const wantSessionSummary = `{"name":"s1","namespace":"mcp-servers-org","serverRef":{"name":"srv"},"subject":{"humanID":"h1","agentID":"a1"},"consentedTrust":"low","revoked":true,"age":"2026-10-27T15:30:00Z","policyVersion":"v1","serverUID":"u1"}`
+	const wantSessionSummary = `{"name":"s1","namespace":"mcp-servers-org","serverRef":{"name":"srv"},"subject":{"humanID":"h1","agentID":"a1"},"consentedTrust":"low","revoked":true,"created_at":"2026-10-27T10:00:00Z","policyVersion":"v1","serverUID":"u1"}`
 	if got := jsonOf(t, ToSessionSummary(session)); got != wantSessionSummary {
 		t.Fatalf("session summary changed:\n got  %s\n want %s", got, wantSessionSummary)
 	}

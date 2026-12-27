@@ -427,10 +427,10 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
             <dt>Status</dt>
             <dd>{server.status || "Not reported"}</dd>
           </div>
-          {formatAge(server.age) ? (
+          {formatAge(server.created_at) ? (
             <div>
               <dt>Age</dt>
-              <dd title={formatAbsolute(server.age)}>{formatAge(server.age)}</dd>
+              <dd title={formatAbsolute(server.created_at)}>{formatAge(server.created_at)}</dd>
             </div>
           ) : null}
           {server.image ? (

@@ -257,7 +257,7 @@ func sanitizeLogText(value string) string {
 func printNamedAPIServerStatus(w io.Writer, item platformapi.ServerListItem) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(tw, "NAME\tNAMESPACE\tREADY\tSTATUS\tAGE")
-	_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", item.Name, item.Namespace, item.Ready, item.Status, humanAge(item.Age))
+	_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", item.Name, item.Namespace, item.Ready, item.Status, humanAge(item.CreatedAt))
 	_ = tw.Flush()
 	if state := strings.TrimSpace(item.RuntimeStatus.ConnectionState); state != "" {
 		_, _ = fmt.Fprintf(w, "Connection: %s\n", state)

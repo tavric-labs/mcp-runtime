@@ -102,7 +102,7 @@ func TestListServersNamespaceFilter(t *testing.T) {
 
 func TestListServersOutputJSON(t *testing.T) {
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"servers":[{"name":"pay","namespace":"mcp-team-acme","ready":"1/1","status":"Ready","age":"3m"}]}`))
+		_, _ = w.Write([]byte(`{"servers":[{"name":"pay","namespace":"mcp-team-acme","ready":"1/1","status":"Ready","created_at":"3m"}]}`))
 	}))
 	defer api.Close()
 	t.Setenv(authfile.EnvAPIToken, "token-1")
@@ -114,7 +114,7 @@ func TestListServersOutputJSON(t *testing.T) {
 	var rows []map[string]string
 	if err := json.Unmarshal([]byte(out), &rows); err != nil || len(rows) != 1 ||
 		rows[0]["name"] != "pay" || rows[0]["namespace"] != "mcp-team-acme" || rows[0]["ready"] != "1/1" ||
-		rows[0]["status"] != "Ready" || rows[0]["age"] != "3m" {
+		rows[0]["status"] != "Ready" || rows[0]["created_at"] != "3m" {
 		t.Fatalf("JSON = %q, err = %v", out, err)
 	}
 	if err := mgr.ListServers("", "", "yaml"); err == nil || !strings.Contains(err.Error(), "use text or json") {

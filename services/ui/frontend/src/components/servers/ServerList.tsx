@@ -205,9 +205,9 @@ export function ServerList({
                       Tasks <b>{tasks.length}</b>
                     </span>
                   ) : null}
-                  {formatAge(server.age) ? (
-                    <span title={formatAbsolute(server.age)}>
-                      Age <b>{formatAge(server.age)}</b>
+                  {formatAge(server.created_at) ? (
+                    <span title={formatAbsolute(server.created_at)}>
+                      Age <b>{formatAge(server.created_at)}</b>
                     </span>
                   ) : null}
                 </div>

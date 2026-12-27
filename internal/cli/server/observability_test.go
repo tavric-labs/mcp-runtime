@@ -98,7 +98,7 @@ func TestNamedAPIServerStatusUsesGetRuntimeServer(t *testing.T) {
 			t.Fatalf("unexpected path %s", r.URL.Path)
 		}
 		w.Header().Set("content-type", "application/json")
-		_, _ = w.Write([]byte(`{"server":{"name":"demo","namespace":"mcp-servers-org","ready":"True","status":"Ready","age":"1m","runtimeStatus":{"connectionState":"ready","lastSessionState":"none"}}}`))
+		_, _ = w.Write([]byte(`{"server":{"name":"demo","namespace":"mcp-servers-org","ready":"True","status":"Ready","created_at":"1m","runtimeStatus":{"connectionState":"ready","lastSessionState":"none"}}}`))
 	}))
 	defer api.Close()
 	t.Setenv(authfile.EnvAPIToken, "token-1")
@@ -131,7 +131,7 @@ func TestUnnamedAPIServerStatusKeepsListOutput(t *testing.T) {
 			t.Fatalf("unnamed status used %s", r.URL.Path)
 		}
 		w.Header().Set("content-type", "application/json")
-		_, _ = w.Write([]byte(`{"servers":[{"name":"alpha","namespace":"mcp-servers-org","ready":"True","status":"Ready","age":"2m"},{"name":"beta","namespace":"mcp-servers-org","ready":"False","status":"Pending","age":"3m"}]}`))
+		_, _ = w.Write([]byte(`{"servers":[{"name":"alpha","namespace":"mcp-servers-org","ready":"True","status":"Ready","created_at":"2m"},{"name":"beta","namespace":"mcp-servers-org","ready":"False","status":"Pending","created_at":"3m"}]}`))
 	}))
 	defer api.Close()
 	t.Setenv(authfile.EnvAPIToken, "token-1")

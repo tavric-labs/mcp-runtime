@@ -30,7 +30,7 @@ func TestHumanAge(t *testing.T) {
 }
 
 func TestPrintNamedAPIServerStatusIsAlignedAndHasNoTabs(t *testing.T) {
-	item := platformapi.ServerListItem{Name: "cully", Namespace: "mcp-servers-org", Ready: "1/1", Status: "Ready", Age: "2026-11-11T15:28:50Z"}
+	item := platformapi.ServerListItem{Name: "cully", Namespace: "mcp-servers-org", Ready: "1/1", Status: "Ready", CreatedAt: "2026-11-11T15:28:50Z"}
 	item.RuntimeStatus.ConnectionState = "ready"
 	item.RuntimeStatus.LastSessionState = "observed"
 	var buf bytes.Buffer

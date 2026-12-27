@@ -94,8 +94,14 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ### Changed
 
+- **Breaking wire format** (no external clients yet; deploy API, CLI and console together): server, access-grant and access-session summaries now report their creation time as `created_at` instead of the misnamed `age`. `server list -o json`, `server get` and `access grant|session get` print the new name; the console and CLI are updated in the same change. A CLI built from this release reading an older platform API shows no creation time until the platform is updated.
+
 - Text tables for `server list` and `server status` show a short relative age (`5m`, `3h`, `45d`) instead of the raw creation timestamp; JSON output is unchanged. `server status <name>` prints `Connection:` and `Last session:` lines instead of tab-separated text.
 - `credential source|binding list|get|delete` now fail with the standard "required flag(s) "namespace" not set" error when `--namespace` is missing, instead of "valid credential namespace, kind and name required".
+
+### Fixed
+
+- Creation times in server, grant and session summaries are now reported in UTC. They were formatted in the API process's local time zone with a literal `Z`, which was wrong on any host not running in UTC.
 
 ## [0.24.1] - 2026-12-27
 
