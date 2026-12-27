@@ -44,3 +44,15 @@ spec:
       ports:
         - protocol: TCP
           port: 5000
+    # The operator asks each central gateway pod which route table revision it
+    # serves (GET /routes/status) before it points a server's route there.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: mcp-platform
+          podSelector:
+            matchLabels:
+              app: mcp-central-gateway
+      ports:
+        - protocol: TCP
+          port: 9104

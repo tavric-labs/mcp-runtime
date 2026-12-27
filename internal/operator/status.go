@@ -102,6 +102,14 @@ func (r *MCPServerReconciler) checkServiceReady(ctx context.Context, mcpServer *
 }
 
 func (r *MCPServerReconciler) checkIngressReady(ctx context.Context, mcpServer *mcpv1alpha1.MCPServer) (bool, error) {
+	if r.wantsCentralRoute(mcpServer) {
+		// Once the central route exists the per-server objects are gone;
+		// before that the direct route below still serves the server.
+		served, err := r.centralRouteExists(ctx, mcpServer)
+		if err != nil || served {
+			return served, err
+		}
+	}
 	if r.usesAdapterCertificates(mcpServer) {
 		// Optional adapter certificate verification serves traffic through a
 		// path-based Traefik IngressRoute (the legacy passthrough IngressRouteTCP

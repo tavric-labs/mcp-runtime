@@ -47,6 +47,11 @@ const (
 	traefikEgressPolicyPrefix   = "mcp-egress-"
 	traefikEgressNameHashLength = 8
 
+	// The central gateway gets the same per-server egress rule, in the
+	// platform namespace, for servers routed through it.
+	centralEgressComponent    = "central-gateway-egress"
+	centralEgressPolicyPrefix = "mcp-central-egress-"
+
 	// TraefikEgressReadyCondition reports whether Traefik can reach the
 	// server through the managed egress policy (or needs none).
 	TraefikEgressReadyCondition      = "TraefikEgressReady"
@@ -54,16 +59,28 @@ const (
 	traefikEgressReasonUnrestricted  = "EgressUnrestricted"
 	traefikEgressReasonNotApplicable = "NotTraefikIngress"
 	traefikEgressReasonPodsNotFound  = "TraefikPodsNotFound"
+	traefikEgressReasonCentral       = "RoutedThroughCentralGateway"
 )
 
 // Warning events use the events.k8s.io API (controller-runtime GetEventRecorder).
 //+kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch;update
 
 func traefikEgressPolicyName(namespace, name string) string {
+	return hashedServerObjectName(traefikEgressPolicyPrefix, namespace, name)
+}
+
+// centralEgressPolicyName is mcp-central-egress-<namespace>-<name>-<8 hex>.
+func centralEgressPolicyName(namespace, name string) string {
+	return hashedServerObjectName(centralEgressPolicyPrefix, namespace, name)
+}
+
+// hashedServerObjectName names an object kept for a server outside the
+// server's namespace: <prefix><namespace>-<name>-<8 hex of sha256(namespace/name)>.
+func hashedServerObjectName(prefix, namespace, name string) string {
 	sum := sha256.Sum256([]byte(namespace + "/" + name))
 	suffix := hex.EncodeToString(sum[:])[:traefikEgressNameHashLength]
-	base := traefikEgressPolicyPrefix + namespace + "-" + name
-	// NetworkPolicy names are DNS subdomains (<=253). The hash keeps names
+	base := prefix + namespace + "-" + name
+	// Object names are DNS subdomains (<=253). The hash keeps names
 	// unique when namespace/name pairs share a dashed concatenation.
 	if limit := 253 - len(suffix) - 1; len(base) > limit {
 		base = strings.TrimRight(base[:limit], "-.")
@@ -72,9 +89,17 @@ func traefikEgressPolicyName(namespace, name string) string {
 }
 
 func traefikEgressLabels(namespace, name string) map[string]string {
+	return proxyEgressLabels(traefikEgressComponent, namespace, name)
+}
+
+func centralEgressLabels(namespace, name string) map[string]string {
+	return proxyEgressLabels(centralEgressComponent, namespace, name)
+}
+
+func proxyEgressLabels(component, namespace, name string) map[string]string {
 	return map[string]string{
 		LabelManagedBy:       LabelManagedByValue,
-		labelComponent:       traefikEgressComponent,
+		labelComponent:       component,
 		labelServerName:      name,
 		labelServerNamespace: namespace,
 	}
@@ -98,6 +123,21 @@ func (r *MCPServerReconciler) reconcileTraefikEgress(ctx context.Context, mcpSer
 	if !routesThroughTraefik(mcpServer) {
 		r.setTraefikEgressCondition(ctx, mcpServer, true, traefikEgressReasonNotApplicable,
 			fmt.Sprintf("ingress class %q does not route through Traefik", mcpServer.Spec.IngressClass))
+		if err := r.deleteCentralEgressPolicy(ctx, key); err != nil {
+			return err
+		}
+		return r.deleteTraefikEgressPolicy(ctx, key)
+	}
+	proxies, err := r.serverProxies(ctx, mcpServer)
+	if err != nil {
+		return err
+	}
+	if err := r.reconcileCentralEgress(ctx, mcpServer, proxies.central); err != nil {
+		return err
+	}
+	if !proxies.traefik {
+		r.setTraefikEgressCondition(ctx, mcpServer, true, traefikEgressReasonCentral,
+			"the server is routed through the central gateway; Traefik needs no egress rule to it")
 		return r.deleteTraefikEgressPolicy(ctx, key)
 	}
 	traefikNamespace := r.ingressControllerNamespace()
@@ -136,16 +176,33 @@ func (r *MCPServerReconciler) reconcileTraefikEgress(ctx context.Context, mcpSer
 		Name:      traefikEgressPolicyName(mcpServer.Namespace, mcpServer.Name),
 		Namespace: traefikNamespace,
 	}}
+	op, err := r.applyProxyEgressPolicy(ctx, policy, traefikEgressLabels(mcpServer.Namespace, mcpServer.Name), podLabels, mcpServer, ports)
+	if err != nil {
+		return err
+	}
+	if op != controllerutil.OperationResultNone {
+		log.FromContext(ctx).Info("Traefik egress NetworkPolicy reconciled", "operation", op, "name", policy.Name, "namespace", policy.Namespace, "ports", ports)
+	}
+	if podsFound {
+		r.setTraefikEgressCondition(ctx, mcpServer, true, traefikEgressReasonPolicyApplied,
+			fmt.Sprintf("NetworkPolicy %s/%s allows Traefik egress on TCP %v", policy.Namespace, policy.Name, ports))
+	}
+	return nil
+}
+
+// applyProxyEgressPolicy writes one proxy's egress rule to a server: the pods
+// selected by proxyPodLabels may reach the server's pods on the given ports.
+func (r *MCPServerReconciler) applyProxyEgressPolicy(ctx context.Context, policy *networkingv1.NetworkPolicy, policyLabels, proxyPodLabels map[string]string, mcpServer *mcpv1alpha1.MCPServer, ports []int32) (controllerutil.OperationResult, error) {
 	tcp := corev1.ProtocolTCP
-	op, err := controllerutil.CreateOrUpdate(ctx, r.Client, policy, func() error {
-		policy.Labels = traefikEgressLabels(mcpServer.Namespace, mcpServer.Name)
+	return controllerutil.CreateOrUpdate(ctx, r.Client, policy, func() error {
+		policy.Labels = policyLabels
 		policyPorts := make([]networkingv1.NetworkPolicyPort, 0, len(ports))
 		for _, port := range ports {
 			target := intstr.FromInt32(port)
 			policyPorts = append(policyPorts, networkingv1.NetworkPolicyPort{Protocol: &tcp, Port: &target})
 		}
 		policy.Spec = networkingv1.NetworkPolicySpec{
-			PodSelector: metav1.LabelSelector{MatchLabels: podLabels},
+			PodSelector: metav1.LabelSelector{MatchLabels: proxyPodLabels},
 			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
 			Egress: []networkingv1.NetworkPolicyEgressRule{{
 				To: []networkingv1.NetworkPolicyPeer{{
@@ -161,15 +218,39 @@ func (r *MCPServerReconciler) reconcileTraefikEgress(ctx context.Context, mcpSer
 		}
 		return nil
 	})
+}
+
+// reconcileCentralEgress keeps mcp-central-egress-<ns>-<name>-<hash> in the
+// platform namespace while the central gateway needs to reach the server. The
+// ports are the same as Traefik's, so a port transition keeps the retained and
+// the candidate port open. As for Traefik, no policy is written when nothing
+// else restricts the gateway's egress: it would cut the gateway off from DNS.
+func (r *MCPServerReconciler) reconcileCentralEgress(ctx context.Context, mcpServer *mcpv1alpha1.MCPServer, needed bool) error {
+	key := types.NamespacedName{Namespace: mcpServer.Namespace, Name: mcpServer.Name}
+	if !needed {
+		return r.deleteCentralEgressPolicy(ctx, key)
+	}
+	restricted, err := r.proxyEgressRestricted(ctx, CentralGatewayNamespace, centralGatewayPodLabels())
+	if err != nil {
+		return err
+	}
+	if !restricted {
+		return r.deleteCentralEgressPolicy(ctx, key)
+	}
+	ports, err := r.traefikEgressPorts(ctx, mcpServer)
+	if err != nil {
+		return err
+	}
+	policy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{
+		Name:      centralEgressPolicyName(mcpServer.Namespace, mcpServer.Name),
+		Namespace: CentralGatewayNamespace,
+	}}
+	op, err := r.applyProxyEgressPolicy(ctx, policy, centralEgressLabels(mcpServer.Namespace, mcpServer.Name), centralGatewayPodLabels(), mcpServer, ports)
 	if err != nil {
 		return err
 	}
 	if op != controllerutil.OperationResultNone {
-		log.FromContext(ctx).Info("Traefik egress NetworkPolicy reconciled", "operation", op, "name", policy.Name, "namespace", policy.Namespace, "ports", ports)
-	}
-	if podsFound {
-		r.setTraefikEgressCondition(ctx, mcpServer, true, traefikEgressReasonPolicyApplied,
-			fmt.Sprintf("NetworkPolicy %s/%s allows Traefik egress on TCP %v", policy.Namespace, policy.Name, ports))
+		log.FromContext(ctx).Info("Central gateway egress NetworkPolicy reconciled", "operation", op, "name", policy.Name, "namespace", policy.Namespace, "ports", ports)
 	}
 	return nil
 }
@@ -250,28 +331,38 @@ func (r *MCPServerReconciler) traefikEgressPorts(ctx context.Context, mcpServer 
 // already isolates the Traefik pods for egress, such as the bundled
 // traefik-default-deny.
 func (r *MCPServerReconciler) traefikEgressRestricted(ctx context.Context, traefikNamespace string) (bool, error) {
+	return r.proxyEgressRestricted(ctx, traefikNamespace, r.ingressControllerPodLabels())
+}
+
+// proxyEgressRestricted reports whether a policy other than the per-server
+// rules of this file isolates the given proxy pods for egress.
+func (r *MCPServerReconciler) proxyEgressRestricted(ctx context.Context, namespace string, proxyPodLabels map[string]string) (bool, error) {
 	var list networkingv1.NetworkPolicyList
-	if err := r.List(ctx, &list, client.InNamespace(traefikNamespace)); err != nil {
+	if err := r.List(ctx, &list, client.InNamespace(namespace)); err != nil {
 		return false, err
 	}
-	podLabels := labels.Set(r.ingressControllerPodLabels())
 	for i := range list.Items {
 		policy := &list.Items[i]
-		if policy.Labels[labelComponent] == traefikEgressComponent {
+		if isProxyEgressComponent(policy.Labels[labelComponent]) {
 			continue
 		}
-		if !policyIsolatesEgress(policy) {
-			continue
-		}
-		selector, err := metav1.LabelSelectorAsSelector(&policy.Spec.PodSelector)
-		if err != nil {
-			continue
-		}
-		if selector.Matches(podLabels) {
+		if policySelectsEgressOf(policy, proxyPodLabels) {
 			return true, nil
 		}
 	}
 	return false, nil
+}
+
+func isProxyEgressComponent(component string) bool {
+	return component == traefikEgressComponent || component == centralEgressComponent
+}
+
+func policySelectsEgressOf(policy *networkingv1.NetworkPolicy, podLabels map[string]string) bool {
+	if !policyIsolatesEgress(policy) {
+		return false
+	}
+	selector, err := metav1.LabelSelectorAsSelector(&policy.Spec.PodSelector)
+	return err == nil && selector.Matches(labels.Set(podLabels))
 }
 
 func policyIsolatesEgress(policy *networkingv1.NetworkPolicy) bool {
@@ -286,9 +377,19 @@ func policyIsolatesEgress(policy *networkingv1.NetworkPolicy) bool {
 // deleteTraefikEgressPolicy removes the egress policy for a server, in any
 // namespace, by its owning labels. It is called when the server is gone.
 func (r *MCPServerReconciler) deleteTraefikEgressPolicy(ctx context.Context, server types.NamespacedName) error {
+	return r.deleteProxyEgressPolicy(ctx, traefikEgressComponent, server)
+}
+
+// deleteCentralEgressPolicy removes the central gateway's egress rule for a
+// server, by its owning labels.
+func (r *MCPServerReconciler) deleteCentralEgressPolicy(ctx context.Context, server types.NamespacedName) error {
+	return r.deleteProxyEgressPolicy(ctx, centralEgressComponent, server)
+}
+
+func (r *MCPServerReconciler) deleteProxyEgressPolicy(ctx context.Context, component string, server types.NamespacedName) error {
 	var list networkingv1.NetworkPolicyList
 	if err := r.List(ctx, &list, client.MatchingLabels{
-		labelComponent:       traefikEgressComponent,
+		labelComponent:       component,
 		labelServerName:      server.Name,
 		labelServerNamespace: server.Namespace,
 	}); err != nil {
@@ -306,14 +407,23 @@ func (r *MCPServerReconciler) deleteTraefikEgressPolicy(ctx context.Context, ser
 // or that sit outside the current ingress controller namespace. It covers
 // servers deleted while the operator was not running.
 func (r *MCPServerReconciler) sweepTraefikEgressPolicies(ctx context.Context) error {
+	return r.sweepProxyEgressPolicies(ctx, traefikEgressComponent, r.ingressControllerNamespace())
+}
+
+// sweepCentralEgressPolicies is the same sweep for the central gateway's
+// per-server egress rules in the platform namespace.
+func (r *MCPServerReconciler) sweepCentralEgressPolicies(ctx context.Context) error {
+	return r.sweepProxyEgressPolicies(ctx, centralEgressComponent, CentralGatewayNamespace)
+}
+
+func (r *MCPServerReconciler) sweepProxyEgressPolicies(ctx context.Context, component, proxyNamespace string) error {
 	var list networkingv1.NetworkPolicyList
-	if err := r.List(ctx, &list, client.MatchingLabels{labelComponent: traefikEgressComponent}); err != nil {
+	if err := r.List(ctx, &list, client.MatchingLabels{labelComponent: component}); err != nil {
 		return err
 	}
-	traefikNamespace := r.ingressControllerNamespace()
 	for i := range list.Items {
 		policy := &list.Items[i]
-		orphaned := policy.Namespace != traefikNamespace
+		orphaned := policy.Namespace != proxyNamespace
 		if !orphaned {
 			server := &mcpv1alpha1.MCPServer{}
 			key := types.NamespacedName{Namespace: policy.Labels[labelServerNamespace], Name: policy.Labels[labelServerName]}
@@ -344,14 +454,14 @@ func (r *MCPServerReconciler) sweepTraefikEgressPolicies(ctx context.Context) er
 // egress is restricted, so it enqueues every server.
 func (r *MCPServerReconciler) requestsForTraefikEgressPolicy(ctx context.Context, obj client.Object) []ctrl.Request {
 	objLabels := obj.GetLabels()
-	if objLabels[labelComponent] == traefikEgressComponent {
+	if isProxyEgressComponent(objLabels[labelComponent]) {
 		name, namespace := objLabels[labelServerName], objLabels[labelServerNamespace]
 		if name == "" || namespace == "" {
 			return nil
 		}
 		return []ctrl.Request{{NamespacedName: types.NamespacedName{Namespace: namespace, Name: name}}}
 	}
-	if obj.GetNamespace() != r.ingressControllerNamespace() {
+	if obj.GetNamespace() != r.ingressControllerNamespace() && !r.restrictsCentralGatewayEgress(obj) {
 		return nil
 	}
 	var servers mcpv1alpha1.MCPServerList
@@ -366,13 +476,31 @@ func (r *MCPServerReconciler) requestsForTraefikEgressPolicy(ctx context.Context
 	return requests
 }
 
-// traefikEgressSweeper runs the orphan sweep once after the cache syncs, on
-// the elected leader only.
+// restrictsCentralGatewayEgress reports whether a NetworkPolicy change can flip
+// whether the central gateway's egress is restricted. Only policies that select
+// the gateway pods count: the platform namespace holds many unrelated ones.
+func (r *MCPServerReconciler) restrictsCentralGatewayEgress(obj client.Object) bool {
+	policy, ok := obj.(*networkingv1.NetworkPolicy)
+	if !ok || !r.CentralGatewayEnabled || policy.Namespace != CentralGatewayNamespace {
+		return false
+	}
+	return policySelectsEgressOf(policy, centralGatewayPodLabels())
+}
+
+// traefikEgressSweeper runs the orphan sweeps once after the cache syncs, on
+// the elected leader only: the Traefik and central gateway egress policies and
+// the central routes, none of which an owner reference can collect.
 func (r *MCPServerReconciler) traefikEgressSweeper() manager.Runnable {
 	return manager.RunnableFunc(func(ctx context.Context) error {
 		if err := r.sweepTraefikEgressPolicies(ctx); err != nil {
 			// Not fatal: per-server reconciles still converge live servers.
 			log.FromContext(ctx).Error(fmt.Errorf("sweep Traefik egress policies: %w", err), "Traefik egress sweep failed")
+		}
+		if err := r.sweepCentralEgressPolicies(ctx); err != nil {
+			log.FromContext(ctx).Error(fmt.Errorf("sweep central gateway egress policies: %w", err), "Central gateway egress sweep failed")
+		}
+		if err := r.sweepCentralRoutes(ctx); err != nil {
+			log.FromContext(ctx).Error(fmt.Errorf("sweep central routes: %w", err), "Central route sweep failed")
 		}
 		return nil
 	})

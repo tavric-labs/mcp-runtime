@@ -19,7 +19,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	mcpv1alpha1 "mcp-runtime/api/v1alpha1"
-	"mcp-runtime/pkg/identity"
 	"mcp-runtime/pkg/kubeworkload"
 )
 
@@ -142,6 +141,37 @@ func (r *MCPServerReconciler) traefikProxySPIFFEID(_ *mcpv1alpha1.MCPServer) (st
 		return "", fmt.Errorf("ingress SPIFFE ID: %w", err)
 	}
 	return id.String(), nil
+}
+
+// centralGatewaySPIFFEID is the identity the central gateway presents to a
+// sidecar. Error semantics match traefikProxySPIFFEID: "" only without a trust
+// domain, never for an invalid one.
+func (r *MCPServerReconciler) centralGatewaySPIFFEID() (string, error) {
+	raw := strings.TrimSpace(r.AdapterTrustDomain)
+	if raw == "" {
+		return "", nil
+	}
+	trustDomain, err := spiffeid.TrustDomainFromString(raw)
+	if err != nil {
+		return "", fmt.Errorf("central gateway SPIFFE ID: %w", err)
+	}
+	id, err := spiffeid.FromSegments(trustDomain, "ns", CentralGatewayNamespace, "sa", CentralGatewayName)
+	if err != nil {
+		return "", fmt.Errorf("central gateway SPIFFE ID: %w", err)
+	}
+	return id.String(), nil
+}
+
+// trustedProxySPIFFEID chooses the single peer the sidecar accepts: the
+// central gateway when the server is routed through it, else Traefik. The pin
+// changes as soon as the setting does, before the route moves, so sidecars
+// already accept the central gateway when the route is switched. Until then a
+// request over the old route is refused with 403 (a short, accepted window).
+func (r *MCPServerReconciler) trustedProxySPIFFEID(mcpServer *mcpv1alpha1.MCPServer) (string, error) {
+	if r.wantsCentralRoute(mcpServer) {
+		return r.centralGatewaySPIFFEID()
+	}
+	return r.traefikProxySPIFFEID(mcpServer)
 }
 
 func (r *MCPServerReconciler) ingressControllerNamespace() string {
@@ -267,8 +297,20 @@ func (r *MCPServerReconciler) deleteSecretIfExists(ctx context.Context, name, na
 // presents to the gateway over the re-encrypted hop. It is signed by the same
 // identity CA as user and gateway certificates and carries the pinned ingress
 // SPIFFE identity (see traefikProxySPIFFEID).
+//
+// A server routed through the central gateway has no Traefik-to-sidecar hop,
+// so its certificate is removed once the central route exists. Until then the
+// direct route still needs it.
 func (r *MCPServerReconciler) reconcileTraefikClientCertificate(ctx context.Context, mcpServer *mcpv1alpha1.MCPServer) error {
-	if !r.usesAdapterCertificates(mcpServer) {
+	needed := r.usesAdapterCertificates(mcpServer)
+	if needed && r.wantsCentralRoute(mcpServer) {
+		served, err := r.centralRouteExists(ctx, mcpServer)
+		if err != nil {
+			return err
+		}
+		needed = !served
+	}
+	if !needed {
 		if err := r.deleteUnstructured(ctx, certificateGVK, traefikClientCertSecretName(mcpServer), mcpServer.Namespace); err != nil {
 			return err
 		}
@@ -410,19 +452,68 @@ func mtlsNetworkPolicyName(mcpServer *mcpv1alpha1.MCPServer) string {
 // The existing policy name is retained for updates, but isolation now covers
 // every MCPServer. Namespace generic ingress excludes these pods, and gateway
 // metrics allow only the Prometheus peer. Authentication still runs normally.
+//
+// The admitted proxy is Traefik, or the central gateway once the server is
+// routed through it (see serverProxies).
 func (r *MCPServerReconciler) reconcileMTLSNetworkPolicy(ctx context.Context, mcpServer *mcpv1alpha1.MCPServer) error {
+	proxyPeers, err := r.serverIngressProxyPeers(ctx, mcpServer)
+	if err != nil {
+		return err
+	}
 	policy := &networkingv1.NetworkPolicy{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      mtlsNetworkPolicyName(mcpServer),
 			Namespace: mcpServer.Namespace,
 		},
 	}
-	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, policy, func() error {
-		policy.Spec = kubeworkload.ServerIngressPolicy(mcpServer.Namespace, mcpServer.Name, string(mcpServer.UID),
-			gatewayEnabled(mcpServer), r.usesAdapterCertificates(mcpServer), r.ingressControllerNamespace(), r.ingressControllerPodLabels())
+	_, err = controllerutil.CreateOrUpdate(ctx, r.Client, policy, func() error {
+		policy.Spec = kubeworkload.ServerIngressPolicyForProxies(mcpServer.Namespace, mcpServer.Name, string(mcpServer.UID),
+			gatewayEnabled(mcpServer), r.usesAdapterCertificates(mcpServer), proxyPeers)
 		return ctrl.SetControllerReference(mcpServer, policy, r.Scheme)
 	})
 	return err
+}
+
+// serverProxies says which proxies currently need to reach the server's
+// public listener.
+type serverProxies struct {
+	traefik bool
+	central bool
+}
+
+// serverProxies follows the route objects, not just the setting, so a switch
+// in either direction keeps both proxies admitted until the old route is gone:
+// the central gateway from the moment the server should be (or still is)
+// routed through it, Traefik until the central route has replaced every
+// direct route object.
+func (r *MCPServerReconciler) serverProxies(ctx context.Context, mcpServer *mcpv1alpha1.MCPServer) (serverProxies, error) {
+	wanted := r.wantsCentralRoute(mcpServer)
+	served, err := r.centralRouteExists(ctx, mcpServer)
+	if err != nil {
+		return serverProxies{}, err
+	}
+	proxies := serverProxies{traefik: true, central: wanted || served}
+	if wanted && served {
+		if proxies.traefik, err = r.directRouteExists(ctx, mcpServer); err != nil {
+			return serverProxies{}, err
+		}
+	}
+	return proxies, nil
+}
+
+func (r *MCPServerReconciler) serverIngressProxyPeers(ctx context.Context, mcpServer *mcpv1alpha1.MCPServer) ([]kubeworkload.ProxyPeer, error) {
+	proxies, err := r.serverProxies(ctx, mcpServer)
+	if err != nil {
+		return nil, err
+	}
+	var peers []kubeworkload.ProxyPeer
+	if proxies.traefik {
+		peers = append(peers, kubeworkload.ProxyPeer{Namespace: r.ingressControllerNamespace(), PodLabels: r.ingressControllerPodLabels()})
+	}
+	if proxies.central {
+		peers = append(peers, kubeworkload.ProxyPeer{Namespace: CentralGatewayNamespace, PodLabels: centralGatewayPodLabels()})
+	}
+	return peers, nil
 }
 
 func mtlsMiddlewareName(mcpServer *mcpv1alpha1.MCPServer) string {
@@ -510,10 +601,7 @@ func (r *MCPServerReconciler) reconcileMTLSIngress(ctx context.Context, mcpServe
 		"rootCAsSecrets":      []any{mtlsTrustBundleSecretName(mcpServer)},
 	})
 
-	match := fmt.Sprintf("PathPrefix(`%s`)", effectiveIngressPath(mcpServer))
-	if host := effectiveIngressHost(mcpServer); host != "" {
-		match = fmt.Sprintf("Host(`%s`) && %s", host, match)
-	}
+	match := publicRouteMatch(mcpServer)
 	// tls.options enforces client-cert verification (the mTLS half). The
 	// caller-facing server certificate comes from the cluster-wide default
 	// (a TLSStore named "default"; see reconcileDefaultTLSStore), never a
@@ -534,12 +622,8 @@ func (r *MCPServerReconciler) reconcileMTLSIngress(ctx context.Context, mcpServe
 	}
 	routes := []any{route}
 	if serverUsesOAuth(mcpServer) {
-		metadataMatch := fmt.Sprintf("Path(`%s`)", identity.ProtectedResourceMetadataPath(effectiveIngressPath(mcpServer)))
-		if host := effectiveIngressHost(mcpServer); host != "" {
-			metadataMatch = fmt.Sprintf("Host(`%s`) && %s", host, metadataMatch)
-		}
 		routes = append(routes, map[string]any{
-			"match":       metadataMatch,
+			"match":       protectedResourceRouteMatch(mcpServer),
 			"kind":        "Rule",
 			"middlewares": []any{map[string]any{"name": mtlsMiddlewareName(mcpServer)}},
 			"services":    []any{service},

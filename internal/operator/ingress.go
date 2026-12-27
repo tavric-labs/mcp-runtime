@@ -16,7 +16,34 @@ import (
 	"mcp-runtime/pkg/identity"
 )
 
+// reconcileIngress keeps the server's public route. With the central gateway
+// on, the route points there once the gateway serves the server; until then,
+// and for every other server, the direct route to the sidecar is kept. The
+// direct objects are removed only after the central route exists, and the
+// central route only after the direct route is back.
 func (r *MCPServerReconciler) reconcileIngress(ctx context.Context, mcpServer *mcpv1alpha1.MCPServer) error {
+	central := r.wantsCentralRoute(mcpServer)
+	if central {
+		served, err := r.reconcileCentralRoute(ctx, mcpServer)
+		if err != nil {
+			return err
+		}
+		if served {
+			return r.deleteDirectRoute(ctx, mcpServer)
+		}
+	}
+	if err := r.reconcileDirectIngress(ctx, mcpServer); err != nil {
+		return err
+	}
+	if central {
+		return nil
+	}
+	return r.retireCentralRoute(ctx, mcpServer)
+}
+
+// reconcileDirectIngress routes Traefik (or another ingress class) straight
+// to the server's Service.
+func (r *MCPServerReconciler) reconcileDirectIngress(ctx context.Context, mcpServer *mcpv1alpha1.MCPServer) error {
 	logger := log.FromContext(ctx)
 
 	ingress := &networkingv1.Ingress{
