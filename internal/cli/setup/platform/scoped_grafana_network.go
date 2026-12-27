@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"regexp"
 	"strings"
 	"time"
 
@@ -268,14 +269,22 @@ func ciliumPolicyCapability(ctx context.Context, cs kubernetes.Interface) (bool,
 	return true, "ready Cilium explicitly enforces Kubernetes NetworkPolicy"
 }
 
+const grafanaScopedAccessNames = `(?:GF_AUTH_PROXY_ENABLED|GF_AUTH_DISABLE_LOGIN_FORM|GF_AUTH_DISABLE_SIGNOUT_MENU|GF_USERS_VIEWERS_CAN_EDIT)`
+
+// The manifest reaches renderGrafanaDeploymentAccess either as the canonical
+// YAML or, when internal analytics TLS re-serialised it (strict production),
+// as JSON documents. Both forms of the env entry are matched.
+var (
+	grafanaScopedAccessYAML = regexp.MustCompile(`(- name: ` + grafanaScopedAccessNames + `\n[ \t]+value: )(?:"false"|'false')`)
+	grafanaScopedAccessJSON = regexp.MustCompile(`("name":\s*"` + grafanaScopedAccessNames + `",\s*"value":\s*)"false"`)
+)
+
 func renderGrafanaDeploymentAccess(content string, scoped bool) string {
 	if !scoped {
 		return content // canonical manifest disables proxy auth and tenant Explore
 	}
-	for _, name := range []string{"GF_AUTH_PROXY_ENABLED", "GF_AUTH_DISABLE_LOGIN_FORM", "GF_AUTH_DISABLE_SIGNOUT_MENU", "GF_USERS_VIEWERS_CAN_EDIT"} {
-		content = strings.ReplaceAll(content, "- name: "+name+"\n              value: \"false\"", "- name: "+name+"\n              value: \"true\"")
-	}
-	return content
+	content = grafanaScopedAccessYAML.ReplaceAllString(content, `${1}"true"`)
+	return grafanaScopedAccessJSON.ReplaceAllString(content, `${1}"true"`)
 }
 
 func renderGrafanaIngressAccess(content string, scoped bool) (string, error) {

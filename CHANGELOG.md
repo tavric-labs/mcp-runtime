@@ -19,6 +19,9 @@ Deploying it:
 - **Platform:** an ordinary `mcp-runtime update` to this release is enough.
   There are no CRD, release wiring or database schema changes, so no fresh
   setup or data recovery is needed.
+  One exception: an install set up with `setup --strict-prod` and scoped
+  Grafana must rerun `setup` with this release to get the Grafana sign-in fix
+  listed under Fixed; `update` does not re-render that manifest.
 - **CLI and console:** move them together with the platform, and do not mix
   versions. This platform rejects a grant or session apply from an earlier CLI
   with a message naming the unknown field. The other direction is unsafe: an
@@ -108,6 +111,12 @@ Deploying it:
 
 ### Fixed
 
+- `setup --strict-prod` now switches Grafana to platform sign-in when it
+  enables scoped Grafana. With internal analytics TLS the Grafana manifest was
+  re-serialised before the sign-in settings were applied, so the `/grafana`
+  route moved behind the platform session while Grafana itself kept its own
+  login form and ignored the platform identity. Rerun `setup` with this
+  release on an affected install; no data is changed.
 - `MCPServer` `CanaryReady` condition now reads `False` / `CanaryNotConfigured` ("No canary rollout is configured for this server") when no canary rollout is configured, instead of repeating the server-wide `Ready` / "All resources reconciled" with a `False` status. Only the condition's reason and message change; its status and `status.canaryReady` are unchanged.
 - `cluster diagnostics`: on a cluster with adapter certificates
   (`MCP_ADAPTER_CERTIFICATES=true`) the passing `MCPServer reconcile smoke`
