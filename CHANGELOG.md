@@ -7,6 +7,10 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ## [Unreleased]
 
+### Fixed
+
+- `MCPServer` `CanaryReady` condition now reads `False` / `CanaryNotConfigured` ("No canary rollout is configured for this server") when no canary rollout is configured, instead of repeating the server-wide `Ready` / "All resources reconciled" with a `False` status. Only the condition's reason and message change; its status and `status.canaryReady` are unchanged.
+
 ### Added
 
 - `auth remove <profile>` deletes one saved platform profile; it refuses to remove the current profile while others exist, and removing the last one deletes the credentials file. `auth use <profile> --check` verifies the profile's API key with the platform before switching and leaves the current profile unchanged if it is rejected. `auth use` without `--check` is unchanged and stays offline.
