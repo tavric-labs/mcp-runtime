@@ -2,6 +2,7 @@
 import importlib.util
 from pathlib import Path
 import re
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -40,6 +41,9 @@ REQUIRED_BEFORE_SPLIT = (
     'Staging (public, disabled) / staging-e2e', 'Staging (public, enabled) / staging-e2e',
 )
 STAGING_CELLS = tuple(name for name in REQUIRED_BEFORE_SPLIT if name.startswith('Staging ('))
+
+# The helpers import verify_gate from their own directory, as when run as scripts.
+sys.path.insert(0, str(ROOT / 'hack/release'))
 
 
 def load(name):
@@ -453,10 +457,10 @@ class DispatchGateTest(unittest.TestCase):
             return '{"sha": "%s"}' % self.heads.pop(0)
         return ''
 
-    def run_dispatch(self, ref='main', commit=None):
+    def run_dispatch(self, ref='main', commit=None, repo=REPO):
         with patch.object(self.dispatch.subprocess, 'check_output', side_effect=self.fake), \
                 patch('builtins.print'):
-            return self.dispatch.dispatch(REPO, ref, commit)
+            return self.dispatch.dispatch(repo, ref, commit)
 
     def test_dispatches_both_gate_workflows_on_one_ref(self):
         self.assertEqual(self.sha, self.run_dispatch(commit=self.sha))
@@ -484,7 +488,7 @@ class DispatchGateTest(unittest.TestCase):
                                   (REPO, 'main branch', None), (REPO, '', None),
                                   (REPO, 'main', 'abc123')):
             with self.subTest(repo=repo, ref=ref, commit=commit), self.assertRaises(ValueError):
-                self.run_dispatch(ref=ref, commit=commit)
+                self.run_dispatch(ref=ref, commit=commit, repo=repo)
         self.assertEqual([], self.commands)
 
     def test_failed_second_dispatch_is_reported_not_hidden(self):
