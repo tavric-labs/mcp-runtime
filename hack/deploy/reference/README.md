@@ -65,5 +65,9 @@ The preview-only [Grafana platform-session SSO preparation](scoped-grafana-sso.m
 records the migration prerequisites, separate deployment approval, acceptance
 and rollback ordering for removing the second Grafana login.
 
+The preview-only [v0.26.0 central gateway note](central-gateway-v0.26.0.md)
+covers the `setup` run that release requires before `update`, verification and
+the `MCP_CENTRAL_GATEWAY` recovery switch.
+
 The earlier [v0.10.0 session storage deployment note](session-storage-v0.10.0.md)
 is retained here as preview deployment history, not as the current install path.
