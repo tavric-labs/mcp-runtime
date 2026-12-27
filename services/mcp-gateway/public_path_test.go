@@ -168,7 +168,16 @@ func TestPublicPathEnforcesItsOwnDeadline(t *testing.T) {
 	server, upstream := publicPathGateway(t, rule, true)
 
 	recorder := httptest.NewRecorder()
-	server.handleGateway(recorder, httptest.NewRequest(http.MethodPost, "/mcp/media/u/tok123", strings.NewReader("abc")))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		server.handleGateway(recorder, httptest.NewRequest(http.MethodPost, "/mcp/media/u/tok123", strings.NewReader("abc")))
+	}()
+	select {
+	case <-done:
+	case <-time.After(2500 * time.Millisecond):
+		t.Fatal("request still running well past its 1s rule; want it cut off near 1s")
+	}
 	if recorder.Code != http.StatusGatewayTimeout {
 		t.Fatalf("status = %d, want 504 once the rule's duration passes", recorder.Code)
 	}
