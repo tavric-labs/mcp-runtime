@@ -3,8 +3,9 @@ import { useState } from "react";
 
 import { ApiKeyTable } from "./ApiKeyTable";
 import { CreateKeyForm } from "./CreateKeyForm";
-import { CliKeyHint, OneTimeKeyNotice } from "./OneTimeKeyNotice";
+import { OneTimeKeyNotice, cliLoginCommand } from "./OneTimeKeyNotice";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { CopyButton } from "../../ui/CopyButton";
 import { Icon } from "../../ui/Icon";
 import { PageHeader } from "../../ui/PageHeader";
 import { EmptyState, ErrorState, LoadingState } from "../../ui/States";
@@ -13,7 +14,7 @@ import { CSRFError, UnauthorizedError } from "../../api/client";
 import { createUserAPIKey, listUserAPIKeys, revokeUserAPIKey } from "../../api/userWorkflows";
 import type { AuthStatus, UserAPIKey } from "../../api/types";
 import { hasUserIdentity } from "../../api/types";
-import { readableError } from "../../lib/format";
+import { formatTimestamp, readableError } from "../../lib/format";
 
 export const USER_KEYS_QUERY_KEY = ["user", "api-keys"];
 
@@ -89,7 +90,7 @@ export function ApiKeysWorkspace({ auth, onSignIn }: ApiKeysWorkspaceProps) {
         <EmptyState
           icon="key"
           title="Sign in to manage your API keys."
-          detail="API keys belong to your platform account."
+          detail="API keys belong to your platform account. They sign in the CLI, agents and CI jobs as you."
           testId="keys-signed-out"
           action={
             <Button variant="primary" icon="login" onClick={onSignIn}>
@@ -170,14 +171,36 @@ export function ApiKeysWorkspace({ auth, onSignIn }: ApiKeysWorkspaceProps) {
     <>
       <PageHeader
         title="API keys"
-        description={
-          <>
-            API keys let agents and CI jobs act as you. A key has the same access as your account, so keep it in a secret store and create one per machine or job. Revoking a key takes effect immediately.{" "}
-            {/* The new-key notice carries the same line while it is open. */}
-            {oneTimeKey ? null : <CliKeyHint />}
-          </>
-        }
+        description="API keys sign in the CLI, agents and CI jobs as you. A key has the same access as your account, so keep it in a secret store and create one per machine or job. Revoking a key takes effect immediately."
       />
+
+      {/* Open for someone with no working key; one click away for everyone else. */}
+      <details className="key-usage" data-testid="keys-usage-help" open={activeCount === 0 || undefined}>
+        <summary>How to use a key</summary>
+        <div className="key-usage-body">
+          <p>
+            A key works in the CLI, agents and CI jobs. It does not work on the console sign-in page: the{" "}
+            <strong>API key</strong> option there takes the console admin key, not a personal key. Sign in to the
+            console with your email and password.
+          </p>
+          <ol>
+            <li>Create a key below and copy it when it is shown. It is shown once.</li>
+            <li>
+              On your machine, run this and paste the key when asked:
+              <span className="key-usage-command">
+                <code>{cliLoginCommand()}</code>
+                <CopyButton value={cliLoginCommand()} label="Copy the sign-in command" testId="keys-cli-command-copy" />
+              </span>
+            </li>
+            <li>
+              In CI, keep the key in your secret store and pipe it in, so it never appears in the command:
+              <span className="key-usage-command">
+                <code>{cliLoginCommand()} --token-stdin &lt; key.txt</code>
+              </span>
+            </li>
+          </ol>
+        </div>
+      </details>
 
       <CreateKeyForm
         onCreate={async (name) => {
@@ -219,7 +242,7 @@ export function ApiKeysWorkspace({ auth, onSignIn }: ApiKeysWorkspaceProps) {
             Your keys
           </h2>
           <p className="section-note">
-            {activeCount} active of {keys.length} total
+            {keys.length === 0 ? "None yet" : `${activeCount} active, ${keys.length - activeCount} revoked`}
           </p>
         </div>
 
@@ -227,7 +250,7 @@ export function ApiKeysWorkspace({ auth, onSignIn }: ApiKeysWorkspaceProps) {
           <EmptyState
             icon="key"
             title="No API keys yet."
-            detail="Create a key above to let an agent or CI job act as you."
+            detail="Create a key above to sign in the CLI, an agent or a CI job as you. You can revoke it here at any time."
             testId="api-keys-empty"
           />
         ) : (
@@ -249,8 +272,15 @@ export function ApiKeysWorkspace({ auth, onSignIn }: ApiKeysWorkspaceProps) {
           title={`Revoke ${pendingRevoke.name || "this key"}?`}
           body={
             <>
-              Any agent or CI job still using <strong>{pendingRevoke.prefix}…</strong> stops
-              authenticating immediately. This cannot be undone; you would need to create a new key.
+              <p>
+                Any CLI sign-in, agent or CI job still using this key stops working immediately and its requests
+                are rejected. This cannot be undone: to restore access you create a new key and update everything
+                that used the old one.
+              </p>
+              <p className="revoke-key-facts">
+                Key <code>{pendingRevoke.prefix}…</code>
+                {pendingRevoke.created_at ? <>, created {formatTimestamp(pendingRevoke.created_at)}</> : null}
+              </p>
             </>
           }
           confirmLabel="Revoke key"

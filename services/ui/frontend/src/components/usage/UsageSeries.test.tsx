@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { UsageSeries } from "./UsageSeries";
 it("labels both time and rate axes and plots rates rather than bucket counts", () => {
@@ -27,4 +27,8 @@ it("labels both time and rate axes and plots rates rather than bucket counts", (
   expect(screen.getByRole("img")).toHaveAccessibleName(
     "2 time buckets; peak 2 requests per second",
   );
+  // Exact values do not depend on hovering a point.
+  const table = within(screen.getByTestId("usage-series-data")).getByRole("table", { hidden: true });
+  expect(within(table).getAllByRole("row", { hidden: true })).toHaveLength(3);
+  expect(table).toHaveTextContent("7,200");
 });

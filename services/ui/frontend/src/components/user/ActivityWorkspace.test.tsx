@@ -119,6 +119,7 @@ describe("ActivityWorkspace", () => {
     renderActivity(ADMIN);
 
     expect(screen.getByTestId("activity-admin-hidden")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Requests" })).toHaveAttribute("href", "#/admin/requests");
     expect(screen.queryByTestId("usage-summary")).not.toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -183,19 +184,61 @@ describe("ActivityWorkspace", () => {
     );
   });
 
-  it("renders empty tables when there is no activity", async () => {
+  it("explains that there is no activity yet instead of showing empty tables", async () => {
     stub({
       usage: {
         status: 200,
-        body: { ...USAGE, servers: [], tools: [], totals: { ...USAGE.totals, events: 0, denied: 0 } },
+        body: { ...USAGE, servers: [], tools: [], totals: { ...USAGE.totals, events: 0, allowed: 0, denied: 0, unique_servers: 0 } },
       },
     });
 
     renderActivity();
 
-    expect(await screen.findByTestId("server-usage-empty")).toBeInTheDocument();
-    expect(screen.getByTestId("tool-usage-empty")).toBeInTheDocument();
-    expect(screen.getByTestId("usage-summary")).toHaveTextContent("0%");
+    const empty = await screen.findByTestId("activity-empty");
+    expect(empty).toHaveTextContent("No activity in the last 7 days");
+    expect(empty).toHaveTextContent("after an agent calls a tool");
+    // The filters stay, so a longer time range is one step away.
+    expect(screen.getByTestId("activity-window-filter")).toBeInTheDocument();
+    expect(screen.queryByTestId("server-usage-table")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("tool-usage-table")).not.toBeInTheDocument();
+    // A rate over zero requests is unknown, not a healthy 0%.
+    const summary = screen.getByTestId("usage-summary");
+    expect(summary).not.toHaveTextContent("0%");
+    expect(summary).toHaveTextContent("No requests in this time range");
+  });
+
+  it("puts the time range and share of requests next to the totals", async () => {
+    stub();
+    renderActivity();
+
+    const summary = await screen.findByTestId("usage-summary");
+    expect(summary).toHaveTextContent("your namespaces, last 7 days");
+    expect(summary).toHaveTextContent("90% of requests");
+    expect(summary).toHaveTextContent("10% of requests");
+    expect(screen.getByTestId("activity-context")).toHaveTextContent("Last 7 days");
+    expect(screen.getByTestId("activity-context")).toHaveTextContent("All servers");
+  });
+
+  it("keeps the filters and current figures on screen while a new time range loads", async () => {
+    const user = userEvent.setup();
+    stub();
+    renderActivity();
+    await screen.findByTestId("usage-summary");
+
+    const select = screen.getByTestId("activity-window-filter");
+    await user.selectOptions(select, "30");
+
+    expect(screen.queryByTestId("activity-loading")).not.toBeInTheDocument();
+    expect(screen.getByTestId("activity-window-filter")).toBe(select);
+    expect(screen.getByTestId("usage-summary")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("activity-context")).toHaveTextContent("Last 30 days"));
+  });
+
+  it("keeps the filters available when activity cannot be loaded", async () => {
+    stub({ usage: { status: 503, body: { error: "down" } } });
+    renderActivity();
+    await screen.findByTestId("activity-error", {}, { timeout: 5000 });
+    expect(screen.getByTestId("activity-window-filter")).toBeInTheDocument();
   });
 
   it("renders an error state when the analytics service is unavailable", async () => {

@@ -98,4 +98,17 @@ describe("My workspace", () => {
     render(<AppProviders><MyWorkspace auth={{ authenticated: true, principal: { role: "admin", subject: "admin" } }} onSignIn={vi.fn()} /></AppProviders>);
     expect(await screen.findByText("Platform-wide activity is on the Requests page.")).toBeInTheDocument();
   });
+  it("gives the signed-out page a heading and says what signing in shows", () => {
+    stub();
+    render(<AppProviders><MyWorkspace auth={{ authenticated: false }} onSignIn={vi.fn()} /></AppProviders>);
+    expect(screen.getByRole("heading", { level: 1, name: "My workspace" })).toBeInTheDocument();
+    expect(screen.getByText(/Your teams, the servers you can reach and your access appear here/)).toBeInTheDocument();
+  });
+  it("does not style a pending or unavailable summary tile as a figure", async () => {
+    stub({ teamsStatus: 401 });
+    render(<AppProviders><MyWorkspace auth={TENANT} onSignIn={vi.fn()} /></AppProviders>);
+    const summary = screen.getByLabelText("Your workspace summary");
+    await waitFor(() => expect(within(summary).getByText("Unavailable")).toHaveClass("workspace-summary-unknown"), { timeout: 5000 });
+    expect(await within(summary).findByText("2")).not.toHaveClass("workspace-summary-unknown");
+  });
 });

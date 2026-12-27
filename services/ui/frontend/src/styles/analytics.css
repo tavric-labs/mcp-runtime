@@ -98,3 +98,32 @@
 
 .requests-section > summary + * { margin-top: 20px; }
 .requests-section .analytics-page { padding: 0; }
+
+/* Personal pages: API keys, Activity, My workspace ---------------------------- */
+/* Words in place of a figure ("Unavailable", "Loading…") must not read as a number. */
+.workspace-summary dd.workspace-summary-unknown { font-size: 15px; line-height: 2; font-weight: 500; letter-spacing: 0; color: var(--text-secondary); }
+.activity-context { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 20px; margin: 0 0 var(--space-4); font-size: 13px; line-height: 1.6; color: var(--text-secondary); }
+.activity-context strong { color: var(--text); font-weight: 600; }
+.activity-results.is-updating { opacity: 0.6; transition: opacity var(--transition); }
+.usage-series-data { margin-top: 12px; font-size: 13px; color: var(--text-secondary); }
+.usage-series-data summary { padding-block: 8px; cursor: pointer; }
+.usage-series-data .table-region { margin-top: 8px; max-height: 320px; overflow-y: auto; }
+.usage-series-data .data-table { min-width: 360px; }
+.key-usage { margin-bottom: var(--space-4); padding: 0 var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.key-usage summary { padding-block: 14px; cursor: pointer; font-weight: 600; }
+.key-usage-body { padding-bottom: var(--space-4); max-width: 80ch; line-height: 1.65; color: var(--text-secondary); }
+.key-usage-body strong { color: var(--text); }
+.key-usage-body ol { display: grid; gap: 12px; margin: 12px 0 0; padding-left: 20px; }
+.key-usage-command { display: flex; align-items: center; gap: 8px; margin-top: 6px; min-width: 0; }
+.key-usage-command code { min-width: 0; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-sunken); color: var(--text); overflow-wrap: anywhere; }
+.one-time-key { border-width: 2px; }
+.one-time-key-warning { display: flex; align-items: flex-start; gap: 8px; margin-top: var(--space-2); color: var(--text); line-height: 1.6; }
+.one-time-key-warning .icon { flex: none; margin-top: 3px; color: var(--warning); }
+.one-time-key-value { font-size: 15px; line-height: 1.6; }
+.one-time-key-unsaved { margin-top: var(--space-3); padding: 10px 12px; border: 1px solid var(--danger-line); border-radius: var(--radius-md); background: var(--danger-soft); color: var(--text); line-height: 1.6; }
+.revoke-key-facts { margin-top: 12px; font-size: 13px; }
+.revoke-key-facts code { color: var(--text); overflow-wrap: anywhere; }
+@media (max-width: 680px) {
+  .one-time-key .inline-actions > .btn { flex: 1 1 100%; justify-content: center; min-height: 44px; }
+  .key-usage-command { align-items: flex-start; }
+}
