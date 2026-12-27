@@ -184,3 +184,47 @@ func TestInitGrantManifestSubjectFromTokenFile(t *testing.T) {
 		t.Fatalf("error = %v, want --human-id conflict", err)
 	}
 }
+
+func TestResolveTokenSubjectFileAndEnvFailuresNeverLeakToken(t *testing.T) {
+	const marker = "tokenmarker"
+	dir := t.TempDir()
+
+	big := filepath.Join(dir, "big")
+	if err := os.WriteFile(big, []byte(strings.Repeat("a", maxTokenBytes+1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolveTokenSubject(big, ""); err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("oversized token file: err = %v", err)
+	}
+	if _, err := resolveTokenSubject(dir, ""); err == nil {
+		t.Fatal("directory accepted as token file")
+	}
+	if _, err := resolveTokenSubject(filepath.Join(dir, "missing"), ""); err == nil {
+		t.Fatal("missing token file accepted")
+	}
+
+	t.Setenv("TEST_BAD_TOKEN", "  ")
+	if _, err := resolveTokenSubject("", "TEST_BAD_TOKEN"); err == nil || !strings.Contains(err.Error(), "TEST_BAD_TOKEN") {
+		t.Fatalf("blank env token: err = %v", err)
+	}
+	t.Setenv("TEST_BAD_TOKEN", marker)
+	_, err := resolveTokenSubject("", "TEST_BAD_TOKEN")
+	if err == nil || strings.Contains(err.Error(), marker) {
+		t.Fatalf("opaque env token: err = %v", err)
+	}
+}
+
+func TestSubjectFromTokenAcceptsPaddedPayloadAndTrimsSubject(t *testing.T) {
+	payload := base64.URLEncoding.EncodeToString([]byte(`{"sub":"  user-9  "}`))
+	if !strings.HasSuffix(payload, "=") {
+		t.Fatal("fixture payload must be padded")
+	}
+	got, err := subjectFromToken("  h." + payload + ".s \n")
+	if err != nil || got != "user-9" {
+		t.Fatalf("subject = %q, err = %v", got, err)
+	}
+	notJSON := base64.RawURLEncoding.EncodeToString([]byte("not json"))
+	if _, err = subjectFromToken("h." + notJSON + ".s"); err == nil || !strings.Contains(err.Error(), "not valid JSON") {
+		t.Fatalf("non-JSON payload: err = %v", err)
+	}
+}
