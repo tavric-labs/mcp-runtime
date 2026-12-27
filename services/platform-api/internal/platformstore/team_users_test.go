@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -80,31 +81,42 @@ func TestCreateTeamUserTransaction(t *testing.T) {
 }
 
 func TestCreateTeamUserValidatesBeforePersistence(t *testing.T) {
-	store := NewForTest(nil, nil)
-	for _, tc := range []struct{ email, password, role, message string }{
-		{"invalid", "password123", "member", "valid email required"},
-		{"member@example.com", "short", "member", "password must be at least 8 characters"},
-		{"member@example.com", "password123", "admin", "membership role must be owner or member"},
-	} {
-		_, _, err := store.CreateTeamUser(t.Context(), "acme", tc.email, tc.password, tc.role)
-		var input UserInputError
-		if !errors.As(err, &input) || err.Error() != tc.message {
-			t.Fatalf("error=%v want=%s", err, tc.message)
-		}
+	tests := []struct {
+		name, email, password, role, message string
+	}{
+		{"invalid email", "invalid", "password123", "member", "valid email required"},
+		{"short password", "member@example.com", "short", "member", "password must be at least 8 characters"},
+		{"password over bcrypt limit", "member@example.com", strings.Repeat("p", 73), "member", "password must be at most 72 bytes"},
+		{"role outside membership roles", "member@example.com", "password123", "admin", "membership role must be owner or member"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			store := NewForTest(nil, nil) // nil database: any persistence attempt panics
+			_, _, err := store.CreateTeamUser(t.Context(), "acme", tc.email, tc.password, tc.role)
+			var input UserInputError
+			if !errors.As(err, &input) || err.Error() != tc.message {
+				t.Fatalf("error=%v want=%s", err, tc.message)
+			}
+		})
 	}
 }
 
 func TestUpsertMembershipRejectsInvalidInputBeforePersistence(t *testing.T) {
-	store := NewForTest(nil, nil)
-	for _, tc := range []struct{ userID, role, message string }{
-		{"not-a-uuid", "member", "valid user ID required"},
-		{"", "member", "userID is required"},
-		{"valid-user-id", "admin", "membership role must be owner or member"},
-	} {
-		_, err := store.UpsertTeamMembership(t.Context(), "acme", tc.userID, tc.role)
-		var input UserInputError
-		if !errors.As(err, &input) || input.Error() != tc.message {
-			t.Fatalf("error=%v want=%s", err, tc.message)
-		}
+	tests := []struct {
+		name, userID, role, message string
+	}{
+		{"user ID not a UUID", "not-a-uuid", "member", "valid user ID required"},
+		{"empty user ID", "", "member", "userID is required"},
+		{"role outside membership roles", "valid-user-id", "admin", "membership role must be owner or member"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			store := NewForTest(nil, nil) // nil database: any persistence attempt panics
+			_, err := store.UpsertTeamMembership(t.Context(), "acme", tc.userID, tc.role)
+			var input UserInputError
+			if !errors.As(err, &input) || input.Error() != tc.message {
+				t.Fatalf("error=%v want=%s", err, tc.message)
+			}
+		})
 	}
 }
