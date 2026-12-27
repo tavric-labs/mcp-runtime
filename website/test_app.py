@@ -74,6 +74,33 @@ class Website(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertTrue(response.get_data(as_text=True).startswith('WEBVTT'))
 
+    def test_llms_txt_points_agents_at_the_docs_index(self):
+        with patch.object(website, 'DOCS_URL', 'https://docs.example.test/manual/'):
+            response = self.client.get('/llms.txt')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.mimetype, 'text/plain')
+        body = response.get_data(as_text=True)
+        self.assertTrue(body.startswith('# MCP Runtime\n\n> '))
+        self.assertIn('(https://docs.example.test/manual/llms.txt)', body)
+        self.assertIn('(https://docs.example.test/manual/api-reference/)', body)
+        self.assertIn(f'({website.GITHUB_URL})', body)
+        self.assertIn(f'({website.PLATFORM_URL})', body)
+
+    def test_homepage_carries_json_ld_that_parses(self):
+        import json
+        import re
+        html = self.client.get('/').get_data(as_text=True)
+        blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)
+        self.assertEqual(len(blocks), 1)
+        data = json.loads(blocks[0])
+        self.assertEqual(data['@context'], 'https://schema.org')
+        self.assertEqual(data['@type'], 'SoftwareApplication')
+        self.assertEqual(data['name'], 'MCP Runtime')
+        self.assertEqual(data['sameAs'], [website.GITHUB_URL])
+        self.assertEqual(data['license'], 'https://www.apache.org/licenses/LICENSE-2.0')
+        self.assertTrue(data['url'].endswith('/'))
+        self.assertEqual(data['offers'], {'@type': 'Offer', 'price': '0', 'priceCurrency': 'USD'})
+
     def test_home_security_headers(self):
         response = self.client.get('/')
         self.assertEqual(response.headers['X-Content-Type-Options'], 'nosniff')
