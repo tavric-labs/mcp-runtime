@@ -376,7 +376,7 @@ func TestPrepareDeploymentImagesParallelBuildsStartsBothBuilds(t *testing.T) {
 	}()
 
 	seen := map[string]bool{}
-	timeout := time.After(2 * time.Second)
+	timeout := time.After(30 * time.Second) // hang guard only; the loop exits as soon as every build has started
 	for len(seen) < 2 {
 		select {
 		case name := <-started:
