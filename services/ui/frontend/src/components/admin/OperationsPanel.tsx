@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 
-import { AsyncSection } from "./AsyncSection";
+import { AsyncSection, RefreshStatus } from "./AsyncSection";
 import { traceExploreURL } from "./UsageAnalyticsPanel";
 import { StatusBadge, outcomeTone } from "../../ui/Badge";
 import { Button, ButtonLink } from "../../ui/Button";
+import { Icon } from "../../ui/Icon";
 import { DataTable, buildColumns } from "../../ui/DataTable";
 import { CopyButton } from "../../ui/CopyButton";
 import { DetailSheet } from "../../ui/DetailSheet";
@@ -29,6 +30,20 @@ function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
+function failed(status: string | undefined): boolean {
+  return outcomeTone(status) === "attention";
+}
+
+// Client-side narrowing of the rows already loaded; it never changes the request.
+function FailedOnlyToggle({ label, checked, onChange, testId }: { label: string; checked: boolean; onChange: (next: boolean) => void; testId: string }) {
+  return (
+    <label className="row-toggle">
+      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} data-testid={testId} />
+      <span>{label}</span>
+    </label>
+  );
+}
+
 // Opens the trace in Grafana's Tempo view. Entries recorded without a valid
 // trace id (older rows, or requests with no span context) show a dash.
 function TraceLink({ traceId, showId = false }: { traceId?: string; showId?: boolean }) {
@@ -46,6 +61,8 @@ export function OperationsPanel({ onSignIn }: OperationsPanelProps) {
   const [draft, setDraft] = useState({ user: "", since: "", until: "" });
   const [applied, setApplied] = useState({ user: "", since: "", until: "" });
   const [inspected, setInspected] = useState<AuditLogEntry | null>(null);
+  const [failedOnly, setFailedOnly] = useState(false);
+  const [rangeError, setRangeError] = useState("");
   const reload = useAdminReload();
 
   const operationsQuery = useOperations(true, applied);
@@ -53,6 +70,22 @@ export function OperationsPanel({ onSignIn }: OperationsPanelProps) {
   const users = operations?.users ?? [];
   const audit = operations?.audit_logs ?? [];
   const images = operations?.images ?? [];
+  const failedAudit = audit.filter((entry) => failed(entry.status));
+  const failedImages = images.filter((image) => failed(image.status));
+  const failingUsers = users.filter((user) => (user.failed_action_count ?? 0) > 0);
+  // A tile without a value says why, so a dash is never read as zero.
+  const unknownHint = operations ? undefined : operationsQuery.isError ? "Unavailable" : "Loading…";
+  const loadedSummary = operations
+    ? `${plural(users.length, "user", "users")} · ${plural(audit.length, "audit entry", "audit entries")} · ${plural(images.length, "image event", "image events")} loaded`
+    : operationsQuery.isError
+      ? "Users, audit entries and image events could not be loaded."
+      : "Loading users, audit entries and image events…";
+  const attention = [
+    failedAudit.length ? plural(failedAudit.length, "failed audit entry", "failed audit entries") : "",
+    failedImages.length ? plural(failedImages.length, "failed image event", "failed image events") : "",
+    failingUsers.length ? plural(failingUsers.length, "user with failed actions", "users with failed actions") : "",
+  ].filter(Boolean);
+  const filtered = Boolean(applied.user || applied.since || applied.until);
 
   const userColumns = useMemo(
     () =>
@@ -190,6 +223,12 @@ export function OperationsPanel({ onSignIn }: OperationsPanelProps) {
   );
 
   function apply() {
+    // ISO dates compare correctly as text.
+    if (draft.since && draft.until && draft.until < draft.since) {
+      setRangeError("To must be on or after From.");
+      return;
+    }
+    setRangeError("");
     setApplied({ user: draft.user.trim(), since: draft.since, until: draft.until });
   }
 
@@ -235,9 +274,12 @@ export function OperationsPanel({ onSignIn }: OperationsPanelProps) {
         breadcrumb={[{ label: "Administration" }, { label: "Operations" }]}
         description="Users, the audit log of actions, and image publishes. Filter by email or date."
         actions={
-          <Button variant="secondary" icon="refresh" onClick={reload} busy={operationsQuery.isFetching} data-testid="operations-refresh">
-            Refresh
-          </Button>
+          <>
+            <RefreshStatus refreshing={operationsQuery.isFetching} updatedAt={operationsQuery.dataUpdatedAt} incomplete={operationsQuery.isError} testId="operations-refresh-status" />
+            <Button variant="secondary" icon="refresh" onClick={reload} busy={operationsQuery.isFetching} data-testid="operations-refresh">
+              Refresh
+            </Button>
+          </>
         }
       />
 
@@ -245,9 +287,9 @@ export function OperationsPanel({ onSignIn }: OperationsPanelProps) {
         label="Operations summary"
         testId="operations-stats"
         metrics={[
-          { label: "Users", value: operations ? users.length : undefined, icon: "users" },
-          { label: "Audit entries", value: operations ? audit.length : undefined, icon: "clock", hint: WINDOW_NOTE },
-          { label: "Image events", value: operations ? images.length : undefined, icon: "inbox", hint: WINDOW_NOTE },
+          { label: "Users", value: operations ? users.length : undefined, icon: "users", hint: unknownHint },
+          { label: "Audit entries", value: operations ? audit.length : undefined, icon: "clock", hint: unknownHint ?? WINDOW_NOTE },
+          { label: "Image events", value: operations ? images.length : undefined, icon: "inbox", hint: unknownHint ?? WINDOW_NOTE },
         ]}
       />
 
@@ -267,14 +309,16 @@ export function OperationsPanel({ onSignIn }: OperationsPanelProps) {
           type="date"
           value={draft.since}
           data-testid="operations-since"
-          onChange={(event) => setDraft({ ...draft, since: event.target.value })}
+          onChange={(event) => { setRangeError(""); setDraft({ ...draft, since: event.target.value }); }}
         />
         <TextField
           label="To"
           type="date"
           value={draft.until}
           data-testid="operations-until"
-          onChange={(event) => setDraft({ ...draft, until: event.target.value })}
+          error={rangeError || undefined}
+          announceError
+          onChange={(event) => { setRangeError(""); setDraft({ ...draft, until: event.target.value }); }}
         />
         <Button type="submit" variant="primary" data-testid="operations-apply">
           Apply
@@ -283,8 +327,9 @@ export function OperationsPanel({ onSignIn }: OperationsPanelProps) {
 
       <FilterSummary
         chips={chips}
-        count={`${plural(users.length, "user", "users")} · ${plural(audit.length, "audit entry", "audit entries")} · ${plural(images.length, "image event", "image events")} loaded`}
+        count={loadedSummary}
         onClear={() => {
+          setRangeError("");
           setDraft({ user: "", since: "", until: "" });
           setApplied({ user: "", since: "", until: "" });
         }}
@@ -300,6 +345,24 @@ export function OperationsPanel({ onSignIn }: OperationsPanelProps) {
         testId="operations"
       >
         <>
+          {attention.length ? (
+            <div className="notice notice-warning operations-attention" data-testid="operations-attention">
+              <Icon name="alert" />
+              <div className="notice-body">
+                <p><strong>Needs attention:</strong> {attention.join(", ")}{filtered ? " in the filtered results." : " in the loaded results."}</p>
+                <div className="operations-attention-actions">
+                  {failedAudit.length ? <Button size="sm" onClick={() => { setFailedOnly(true); setTab("audit"); }}>Show failed audit entries</Button> : null}
+                  {failedImages.length ? <Button size="sm" onClick={() => { setFailedOnly(true); setTab("images"); }}>Show failed image events</Button> : null}
+                  {failingUsers.length ? <Button size="sm" onClick={() => { setFailedOnly(true); setTab("users"); }}>Show users with failed actions</Button> : null}
+                </div>
+              </div>
+            </div>
+          ) : users.length + audit.length + images.length > 0 ? (
+            <p className="notice notice-success operations-attention" data-testid="operations-attention">
+              <Icon name="check" />
+              <span className="notice-body">No failed actions in the loaded users, audit entries and image events.</span>
+            </p>
+          ) : null}
           <Tabs
           label="Operations sections"
             active={tab}
@@ -314,42 +377,45 @@ export function OperationsPanel({ onSignIn }: OperationsPanelProps) {
 
           {tab === "users" ? (
             <TabPanel id="users">
+              <FailedOnlyToggle label="Only users with failed actions" checked={failedOnly} onChange={setFailedOnly} testId="operations-users-failed-only" />
               <DataTable
                 columns={userColumns}
-                rows={users}
+                rows={failedOnly ? failingUsers : users}
                 rowKey={(user) => user.id || user.email}
                 caption="Platform users with role, namespace, login counts, and last activity."
                 regionLabel="Platform users"
                 testId="operations-users-table"
-                emptyMessage={chips.length ? "No users match these filters. Clear filters to see all." : "No users yet."}
+                emptyMessage={failedOnly && users.length ? `None of the ${plural(users.length, "loaded user has", "loaded users have")} failed actions.` : chips.length ? "No users match these filters. Clear filters to see all." : "No users yet."}
                 pageNote={PAGE_NOTE}
               />
             </TabPanel>
           ) : tab === "audit" ? (
             <TabPanel id="audit">
+              <FailedOnlyToggle label="Only failed entries" checked={failedOnly} onChange={setFailedOnly} testId="operations-audit-failed-only" />
               <DataTable
                 columns={auditColumns}
-                rows={audit}
+                rows={failedOnly ? failedAudit : audit}
                 rowKey={(entry) =>
                   `${entry.created_at || ""}-${entry.action}-${entry.resource}-${entry.user_id || ""}`
                 }
                 caption="Platform audit entries with action, resource, identity, and status."
                 regionLabel="Audit trail"
                 testId="operations-audit-table"
-                emptyMessage={chips.length ? "No audit entries match these filters. Clear filters to see all." : "No audit entries yet."}
+                emptyMessage={failedOnly && audit.length ? `None of the ${plural(audit.length, "loaded audit entry", "loaded audit entries")} failed.` : chips.length ? "No audit entries match these filters. Clear filters to see all." : "No audit entries yet."}
                 pageNote={PAGE_NOTE}
               />
             </TabPanel>
           ) : (
             <TabPanel id="images">
+              <FailedOnlyToggle label="Only failed events" checked={failedOnly} onChange={setFailedOnly} testId="operations-images-failed-only" />
               <DataTable
                 columns={imageColumns}
-                rows={images}
+                rows={failedOnly ? failedImages : images}
                 rowKey={(image) => `${image.created_at || ""}-${image.image_ref}-${image.action}`}
                 caption="Image publish and deployment activity with the user and resulting status."
                 regionLabel="Image activity"
                 testId="operations-images-table"
-                emptyMessage={chips.length ? "No image activity matches these filters. Clear filters to see all." : "No image activity yet. Publishing an image records it here."}
+                emptyMessage={failedOnly && images.length ? `None of the ${plural(images.length, "loaded image event", "loaded image events")} failed.` : chips.length ? "No image activity matches these filters. Clear filters to see all." : "No image activity yet. Publishing an image records it here."}
                 pageNote={PAGE_NOTE}
               />
             </TabPanel>
