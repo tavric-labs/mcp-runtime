@@ -308,8 +308,10 @@ func TestRuntimeServerAccessJSONIncludesHeaderAuthNames(t *testing.T) {
 	if headers["X-Example-Credential"] != "" || headers["Private-Token"] != "" || headers["Authorization"] != "" {
 		t.Fatalf("headers = %#v, want empty fill-in values", headers)
 	}
-	if _, ok := rawServer["credentialPresence"]; ok {
-		t.Fatalf("client snippet must not add credentialPresence: %#v", rawServer)
+	for _, key := range []string{"credential_presence", "credentialPresence"} {
+		if _, ok := rawServer[key]; ok {
+			t.Fatalf("client snippet must not add %s: %#v", key, rawServer)
+		}
 	}
 }
 

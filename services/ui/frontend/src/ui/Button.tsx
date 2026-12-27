@@ -46,6 +46,7 @@ export function Button({
       type={type}
       className={classes({ variant, size, block }, className)}
       disabled={disabled || busy}
+      aria-busy={busy || undefined}
       {...rest}
     >
       {busy ? <Icon name="refresh" className="spin" /> : icon ? <Icon name={icon} /> : null}

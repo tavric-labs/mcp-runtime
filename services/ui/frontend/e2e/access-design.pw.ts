@@ -9,10 +9,10 @@ async function fixture(page: Page, role = "admin", empty = false) {
     const request = route.request();
     const path = new URL(request.url()).pathname.replace("/api/ui/v1", "");
     if (request.method() !== "GET") writes.push(path);
-    const grant = { name: "build-read", namespace: "team-acme", serverRef: { name: "docs" }, subject: { humanID: "alice@example.test", agentID: "agt_build", teamID: "acme" }, mode: "enforce", maxTrust: "low", allowedSideEffects: ["read"], disabled: false };
-    const session = { name: "build-session", namespace: "team-acme", serverRef: { name: "docs" }, subject: { humanID: "alice@example.test", agentID: "agt_build" }, consentedTrust: "low", revoked: false };
-    const json = path === "/runtime/grants" ? { grants: empty ? [] : [grant, { ...grant, name: "expired", expiresAt: "2020-01-01T00:00:00Z" }, { ...grant, name: "disabled", disabled: true }] } :
-      path === "/runtime/sessions" ? { sessions: empty ? [] : [session, { ...session, name: "expired-session", expiresAt: "2020-01-01T00:00:00Z" }] } :
+    const grant = { name: "build-read", namespace: "team-acme", server_ref: { name: "docs" }, subject: { human_id: "alice@example.test", agent_id: "agt_build", team_id: "acme" }, mode: "enforce", max_trust: "low", allowed_side_effects: ["read"], disabled: false };
+    const session = { name: "build-session", namespace: "team-acme", server_ref: { name: "docs" }, subject: { human_id: "alice@example.test", agent_id: "agt_build" }, consented_trust: "low", revoked: false };
+    const json = path === "/runtime/grants" ? { grants: empty ? [] : [grant, { ...grant, name: "expired", expires_at: "2020-01-01T00:00:00Z" }, { ...grant, name: "disabled", disabled: true }] } :
+      path === "/runtime/sessions" ? { sessions: empty ? [] : [session, { ...session, name: "expired-session", expires_at: "2020-01-01T00:00:00Z" }] } :
       path === "/runtime/teams" ? { teams: [{ id: "acme", slug: "acme", name: "Acme", namespace: "team-acme", role: "member" }] } :
       path === "/runtime/namespaces" ? { namespaces: [{ namespace: "team-acme" }] } :
       path === "/runtime/servers" ? { servers: [] } : path === "/runtime/tools" ? { tools: [] } : {};
@@ -73,4 +73,35 @@ test("a member sees subjects and states without row management actions", async (
   await expect(page.getByTestId("grant-create-toggle")).toHaveCount(0);
   await expect(page.locator(".access-row-actions")).toHaveCount(0);
   expect(writes).toEqual([]);
+});
+
+test("row actions stay in view on a laptop and tables do not scroll sideways on a phone", async ({ page }) => {
+  await fixture(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/#/access");
+  const sessionActions = page.getByLabel("Actions for session build-session", { exact: true });
+  await expect(page.getByTestId("sessions-table")).toContainText("build-session");
+  await sessionActions.scrollIntoViewIfNeeded();
+  // The sessions table is wider than its region at this width. Its Actions
+  // column is pinned, so the control is inside the region without scrolling it.
+  const inside = await sessionActions.evaluate(element => {
+    const region = element.closest(".table-region")!;
+    region.scrollLeft = 0;
+    const box = element.getBoundingClientRect();
+    const bounds = region.getBoundingClientRect();
+    return box.left >= bounds.left && box.right <= bounds.right + 1;
+  });
+  expect(inside).toBe(true);
+  await sessionActions.click();
+  await expect(page.getByTestId("session-toggle").first()).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.reload();
+  await expect(page.getByTestId("sessions-table")).toContainText("build-session");
+  const scrolling = await page.evaluate(() => [...document.querySelectorAll(".table-region")].filter(region => region.scrollWidth > region.clientWidth + 1).length);
+  expect(scrolling).toBe(0);
+  // Each value carries its column name, since the header row is not shown.
+  const firstCell = page.getByTestId("sessions-table").locator("tbody tr").first().locator("td").first();
+  expect(await firstCell.evaluate(element => getComputedStyle(element, "::before").content)).toContain("Server");
+  await expect(page.getByTestId("sessions-table").getByRole("row").nth(1)).toBeVisible();
 });

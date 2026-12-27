@@ -20,8 +20,8 @@ const SERVERS = {
   servers: [
     {
       name: "workspace-assistant",
-      authMode: "oauth",
-      gatewayEnabled: true,
+      auth_mode: "oauth",
+      gateway_enabled: true,
       namespace: "mcp-servers-org",
       ready: "1/1",
       status: "Ready",
@@ -39,7 +39,7 @@ const SERVERS = {
     },
     {
       name: "billing-bridge",
-      gatewayEnabled: false,
+      gateway_enabled: false,
       namespace: "mcp-servers-org",
       ready: "0/1",
       status: "Pending",
@@ -87,7 +87,7 @@ function stubCatalog() {
     const payload = url.includes("/runtime/namespaces")
       ? NAMESPACES
       : url.includes("/runtime/servers/")
-        ? { server: { ...SERVERS.servers.find((server) => url.endsWith(`/${server.namespace}/${server.name}`)), runtimeStatus: { transport: "streamable-http", connectionState: "ready", authSource: "oauth", lastProbeTime: "2026-10-16T12:00:00Z", lastError: { reason: "DeploymentNotReady", message: "A previous rollout failed.", observedAt: "2026-10-16T11:00:00Z" }, lastSession: { id: "session-7", namespace: "mcp-servers-org", usedAt: "2026-10-16T11:30:00Z", toolName: "lookup" }, lastSessionState: "observed" } } }
+        ? { server: { ...SERVERS.servers.find((server) => url.endsWith(`/${server.namespace}/${server.name}`)), runtime_status: { transport: "streamable-http", connection_state: "ready", auth_source: "oauth", last_probe_time: "2026-10-16T12:00:00Z", last_error: { reason: "DeploymentNotReady", message: "A previous rollout failed.", observed_at: "2026-10-16T11:00:00Z" }, last_session: { id: "session-7", namespace: "mcp-servers-org", used_at: "2026-10-16T11:30:00Z", tool_name: "lookup" }, last_session_state: "observed" } } }
         : url.includes("/runtime/servers")
         ? SERVERS
         : MANY_TOOLS;
@@ -313,10 +313,10 @@ describe("server inspector", () => {
 
     await user.click(within(oauthCard as HTMLElement).getByTestId("server-card-details"));
     expect(await screen.findByTestId("server-detail-auth")).toHaveTextContent("session-bound certificate");
-    const runtimeStatus = await screen.findByTestId("server-detail-runtime-status");
-    expect(runtimeStatus).toHaveTextContent("streamable-http");
-    expect(runtimeStatus).toHaveTextContent("A previous rollout failed.");
-    expect(runtimeStatus).toHaveTextContent("session-7");
+    const runtime_status = await screen.findByTestId("server-detail-runtime-status");
+    expect(runtime_status).toHaveTextContent("streamable-http");
+    expect(runtime_status).toHaveTextContent("A previous rollout failed.");
+    expect(runtime_status).toHaveTextContent("session-7");
   });
 
   it("offers the full MCP client config, selectable and copyable", async () => {

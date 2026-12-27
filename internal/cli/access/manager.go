@@ -448,6 +448,26 @@ func (m *AccessManager) ListAccessResources(resource, namespace string, allNames
 	return nil
 }
 
+// grantStateAt reports why a grant does or does not apply right now: disabled
+// (an operator turned it off), expired (past its expiry) or active. A zero
+// expiresAt means the grant never expires. The second value is the expiry time,
+// or "never".
+func grantStateAt(disabled bool, expiresAt, now time.Time) (state, expires string) {
+	expires = "never"
+	expired := false
+	if !expiresAt.IsZero() {
+		expires = expiresAt.UTC().Format(time.RFC3339)
+		expired = !expiresAt.After(now)
+	}
+	switch {
+	case disabled:
+		return "disabled", expires
+	case expired:
+		return "expired", expires
+	}
+	return "active", expires
+}
+
 func (m *AccessManager) listAccessPlatform(ctx context.Context, plat *platformapi.PlatformClient, resource, nsFilter string) error {
 	switch resource {
 	case GrantResource:
@@ -456,13 +476,18 @@ func (m *AccessManager) listAccessPlatform(ctx context.Context, plat *platformap
 			return core.WrapWithBaseAndContext(nil, err, fmt.Sprintf("list grants: %v", err), map[string]any{"component": "access"})
 		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-		_, _ = fmt.Fprintln(tw, "NAME\tNAMESPACE\tSERVER\tMODE\tDISABLED")
+		_, _ = fmt.Fprintln(tw, "NAME\tNAMESPACE\tSERVER\tMODE\tSTATE\tEXPIRES")
 		for _, g := range grants {
 			mode := g.Mode
 			if mode == "" {
 				mode = "enforce"
 			}
-			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%v\n", g.Name, g.Namespace, g.ServerRef.Name, mode, g.Disabled)
+			var expiresAt time.Time
+			if g.ExpiresAt != nil {
+				expiresAt = g.ExpiresAt.Time
+			}
+			state, expires := grantStateAt(g.Disabled, expiresAt, time.Now())
+			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", g.Name, g.Namespace, g.ServerRef.Name, mode, state, expires)
 		}
 		_ = tw.Flush()
 		if len(grants) == 0 {

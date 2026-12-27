@@ -27,7 +27,7 @@ Each API service also serves unauthenticated `GET /health` and `GET /ready` outs
 ### Conventions
 
 - **Request IDs.** Every response from every service carries `X-Request-Id`. A caller's well-formed id (letters, digits, `.`, `_`, `-`, up to 128 characters) is kept so a trace can span services; anything else is replaced. Audit rows store the same id in `request_id`, and the service access log records it as `request_id`. Quote it when reporting a problem.
-- **JSON field names.** Access grants and platform sessions use camelCase (`serverRef`, `maxTrust`, `policyVersion`). Session payloads retain their management API shape even though sessions are stored in Postgres, not as CRDs. Everything else (users, teams, agents, API keys, audit) uses snake_case (`created_at`, `api_key`). A field never changes style between endpoints of the same resource.
+- **JSON field names.** API request and response bodies use snake_case (`created_at`, `image_tag`, `server_ref`, `max_trust`, `consented_trust`). Two things keep other styles on purpose. Kubernetes-style manifests that you apply with `-f` (`MCPServer`, `MCPAccessGrant`, session YAML) and the `spec` sent when creating a server use Kubernetes camelCase (`serverRef`, `maxTrust`, `policyVersion`); the CLI translates a manifest into the API body for you. Embedded third-party formats are passed through unchanged: MCP protocol objects inside `live_inventory` (`inputSchema`, `mimeType`), the client config snippet in `access_json` (`mcpServers`) and OpenTelemetry span `attributes`. Grant and session apply bodies reject unknown fields with `400` and name the field, so a manifest-style name such as `expiresAt` cannot be dropped silently.
 - **Errors.** Every API returns `{"error": "<code>", "message": "<text>"}`. Branch on `error`, not on `message`.
 - **Specs.** Each service serves its OpenAPI document at `/api/v1/openapi.yaml`. platform-api's tests fail when a public route is added without a spec entry; the routes still missing are listed in `route_spec_coverage_test.go`.
 
@@ -447,7 +447,7 @@ without authentication receive `401` in every platform mode. `POST` requests cre
 that the operator renders into the gateway policy ConfigMap. Server redeploys
 must opt in with `update: true`; grants and sessions remain create-or-update.
 
-For `POST /api/v1/runtime/grants` and admin-only direct `POST /api/v1/runtime/sessions`, the API resolves `serverRef` to an `MCPServer` in the cluster. If that server does not exist, the call returns `400` with an `unknown serverRef` message. The server lookup is **not** in the same transaction as the grant/session write, so a concurrent delete can leave a stale reference (same as `kubectl apply`). Kubernetes apply errors are surfaced with the status the API server would use, when available. Non-admin grant mutations and session item mutations require the caller to be the server owner or a team owner for the server namespace; normal adapter flows use `POST /api/v1/runtime/adapter/sessions`.
+For `POST /api/v1/runtime/grants` and admin-only direct `POST /api/v1/runtime/sessions`, the API resolves `server_ref` to an `MCPServer` in the cluster. If that server does not exist, the call returns `400` with an `unknown server_ref` message. The server lookup is **not** in the same transaction as the grant/session write, so a concurrent delete can leave a stale reference (same as `kubectl apply`). Kubernetes apply errors are surfaced with the status the API server would use, when available. Non-admin grant mutations and session item mutations require the caller to be the server owner or a team owner for the server namespace; normal adapter flows use `POST /api/v1/runtime/adapter/sessions`.
 
 ```text
 GET  /api/v1/runtime/servers              # List MCP catalog entries
@@ -525,11 +525,11 @@ exists in the target namespace, the API returns `409` unless the request body
 sets `update: true`.
 
 Each server entry in the list has this summary shape: `name`, `namespace`, `uid`, `image`,
-`imageTag`, `description`, `ready`, `status`, `message`, `created_at` (RFC 3339 UTC creation
+`image_tag`, `description`, `ready`, `status`, `message`, `created_at` (RFC 3339 UTC creation
 time; the CLI and console render it as a relative age), `conditions`,
-`labels`, `endpoint`, `authMode`, `authHeaders` (names only), `gatewayEnabled`,
-`servicePort`, `generation`, declared `tools`, `prompts`, `resources` and
-`tasks`, `runtimeStatus`, `liveInventory`, and `access_json` (a ready-to-paste
+`labels`, `endpoint`, `auth_mode`, `auth_headers` (names only), `credential_presence`, `gateway_enabled`,
+`service_port`, `generation`, declared `tools`, `prompts`, `resources` and
+`tasks`, `runtime_status`, `live_inventory`, and `access_json` (a ready-to-paste
 client connect snippet). Authenticated callers see the namespaces they own or belong to
 plus the shared catalog namespaces for the active mode, and admins see all
 namespaces. The response also carries `publish_policy`.
@@ -541,11 +541,11 @@ disable). A quota or cooldown denial returns `429` with an error; cooldown
 responses include `next_allowed_at` and `Retry-After`. `GET /api/v1/runtime/servers`
 includes `publish_policy` so UI clients can show the active limit and count.
 Server list/get responses keep CRD `tools`, `prompts`, `mcpResources`, and
-`tasks` as governance metadata and add `liveInventory` from the running MCP
+`tasks` as governance metadata (tool entries use `required_trust`, `side_effect` and `risk_level`) and add `live_inventory` from the running MCP
 server when runtime-api's short-TTL gateway probe has completed. On a cold
-cache miss or probe failure, `liveInventory` is `null` and
-`liveInventoryError` contains a short reason. When the server advertises protocol
-extensions in `capabilities.extensions`, `liveInventory.extensions` maps each
+cache miss or probe failure, `live_inventory` is `null` and
+`live_inventory_error` contains a short reason. When the server advertises protocol
+extensions in `capabilities.extensions`, `live_inventory.extensions` maps each
 identifier (for example `io.modelcontextprotocol/skills`) to its settings
 unchanged; the field is omitted when none are advertised. The Servers workspace combines
 declared and probed prompts and
@@ -564,18 +564,20 @@ identify the human principal that should own the `MCPAgentSession`.
 
 ### Grant apply body
 
+API bodies are snake_case. The manifest you apply with `access grant apply -f` keeps its Kubernetes field names; the CLI converts it. Grant and session responses use the same snake_case names, plus `created_at`, and for sessions `server_uid`, `grant_name`, `grant_namespace`, `revoked_at` and `revocation_cause`.
+
 ```json
 {
   "name": "payments-ops-agent",
   "namespace": "mcp-servers-org",
-  "serverRef": {"name": "payments", "namespace": "mcp-servers-org"},
-  "subject": {"humanID": "user-123", "agentID": "agt_01arz3ndektsv4rrffq69g5fav"},
-  "maxTrust": "high",
-  "allowedSideEffects": ["read", "destructive"],
-  "policyVersion": "v1",
-  "toolRules": [
+  "server_ref": {"name": "payments", "namespace": "mcp-servers-org"},
+  "subject": {"human_id": "user-123", "agent_id": "agt_01arz3ndektsv4rrffq69g5fav"},
+  "max_trust": "high",
+  "allowed_side_effects": ["read", "destructive"],
+  "policy_version": "v1",
+  "tool_rules": [
     {"name": "list_invoices", "decision": "allow"},
-    {"name": "refund_invoice", "decision": "allow", "requiredTrust": "high"}
+    {"name": "refund_invoice", "decision": "allow", "required_trust": "high"}
   ]
 }
 ```
@@ -586,11 +588,11 @@ identify the human principal that should own the `MCPAgentSession`.
 {
   "name": "sess-8f1b9d",
   "namespace": "mcp-servers-org",
-  "serverRef": {"name": "payments", "namespace": "mcp-servers-org"},
-  "subject": {"humanID": "user-123", "agentID": "agt_01arz3ndektsv4rrffq69g5fav"},
-  "consentedTrust": "medium",
-  "policyVersion": "v1",
-  "expiresAt": "2030-12-31T23:59:00Z"
+  "server_ref": {"name": "payments", "namespace": "mcp-servers-org"},
+  "subject": {"human_id": "user-123", "agent_id": "agt_01arz3ndektsv4rrffq69g5fav"},
+  "consented_trust": "medium",
+  "policy_version": "v1",
+  "expires_at": "2030-12-31T23:59:00Z"
 }
 ```
 

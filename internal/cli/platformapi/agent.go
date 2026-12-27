@@ -143,7 +143,7 @@ func (c *PlatformClient) RevokeGrantSessions(ctx context.Context, namespace, nam
 		return 0, httpAPIError(resp.StatusCode, b)
 	}
 	var out struct {
-		RevokedSessions int `json:"revokedSessions"`
+		RevokedSessions int `json:"revoked_sessions"`
 	}
 	if err := json.Unmarshal(b, &out); err != nil {
 		return 0, err

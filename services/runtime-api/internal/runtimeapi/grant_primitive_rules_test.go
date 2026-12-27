@@ -14,7 +14,7 @@ func TestRuntimeGrantPrimitiveRulesPersistAndSurvivePatch(t *testing.T) {
 	apply := func(rules string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		s.handleRuntimeGrantApply(w, httptest.NewRequest(http.MethodPost, "/api/runtime/grants", strings.NewReader(
-			`{"name":"docs-reader","namespace":"mcp-servers-org","serverRef":{"name":"demo"},"subject":{"humanID":"user-1"},"maxTrust":"low","allowedSideEffects":["read"],"primitiveRules":`+rules+`}`)))
+			`{"name":"docs-reader","namespace":"mcp-servers-org","server_ref":{"name":"demo"},"subject":{"human_id":"user-1"},"max_trust":"low","allowed_side_effects":["read"],"primitive_rules":`+rules+`}`)))
 		return w
 	}
 	for name, bad := range map[string]string{

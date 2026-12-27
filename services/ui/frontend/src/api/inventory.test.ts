@@ -17,7 +17,7 @@ describe("server protocol inventory", () => {
         { name: "summarize", description: "Declared description", labels: { kind: "writing" } },
         { name: "handoff_note", description: "Write a handoff note" },
       ],
-      liveInventory: {
+      live_inventory: {
         prompts: [
           { name: "summarize", description: "Live description", arguments: [{ name: "topic", required: true }] },
           { name: "hello", description: "Say hello" },
@@ -38,7 +38,7 @@ describe("server protocol inventory", () => {
     const server: ServerSummary = {
       ...baseServer,
       resources: [{ name: "readme", description: "Project README" }],
-      liveInventory: {
+      live_inventory: {
         resources: [
           { name: "readme", uri: "file:///README.md", mimeType: "text/markdown" },
           { uri: "file:///guide.md", description: "Guide" },
@@ -56,7 +56,7 @@ describe("server protocol inventory", () => {
     const server: ServerSummary = {
       ...baseServer,
       tasks: [{ name: "create_task", description: "Create a task" }],
-      liveInventory: null,
+      live_inventory: null,
     };
 
     expect(serverTaskDetails(server)).toEqual([

@@ -5,8 +5,8 @@ import { expect, test, type Page } from "@playwright/test";
 async function fixture(page: Page, partial = false) {
   let inactive = false;
   const agent = () => ({ id: "agt-b", name: "B Agent", team_id: "B", team_slug: "b", status: inactive ? "inactive" : "active" });
-  const grant = { name: "delegated", namespace: "team-a", subject: { teamID: "B", agentID: "agt-b" }, serverRef: { name: "demo" }, disabled: false };
-  const session = () => ({ name: "session-b", namespace: "team-a", serverRef: { name: "demo" }, subject: { humanID: "alice", agentID: "agt-b", teamID: "B" }, grantName: "delegated", grantNamespace: "team-a", revoked: inactive, revocationCause: inactive ? "agent_deactivated" : "", expiresAt: "2099-01-01T00:00:00Z" });
+  const grant = { name: "delegated", namespace: "team-a", subject: { team_id: "B", agent_id: "agt-b" }, server_ref: { name: "demo" }, disabled: false };
+  const session = () => ({ name: "session-b", namespace: "team-a", server_ref: { name: "demo" }, subject: { human_id: "alice", agent_id: "agt-b", team_id: "B" }, grant_name: "delegated", grant_namespace: "team-a", revoked: inactive, revocation_cause: inactive ? "agent_deactivated" : "", expires_at: "2099-01-01T00:00:00Z" });
   await page.route("**/config.js", (route) => route.fulfill({ contentType: "application/javascript", body: "" }));
   await page.route("**/auth/status", (route) => route.fulfill({ json: { authenticated: true, principal: { role: "admin", subject: "admin" } } }));
   await page.route("**/api/ui/v1/**", async (route) => {
@@ -135,7 +135,7 @@ test("resource owner creates a time-bound grant for a known foreign team's activ
   await expect(page.getByTestId("grant-expires-at")).not.toHaveValue("");
   await page.screenshot({ path: test.info().outputPath("cross-team-grant.png"), fullPage: true });
   await page.getByTestId("grant-create-submit").click();
-  await expect.poll(() => submitted).toMatchObject({ namespace: "team-a", subject: { teamID: "B", agentID: "agt-b" } });
-  expect(submitted?.subject).not.toHaveProperty("humanID");
-  expect(Date.parse(String(submitted?.expiresAt))).toBeGreaterThan(Date.now());
+  await expect.poll(() => submitted).toMatchObject({ namespace: "team-a", subject: { team_id: "B", agent_id: "agt-b" } });
+  expect(submitted?.subject).not.toHaveProperty("human_id");
+  expect(Date.parse(String(submitted?.expires_at))).toBeGreaterThan(Date.now());
 });

@@ -72,8 +72,8 @@ export function UsageSeries({
             Requests over time
           </h2>
           <p className="section-note">
-            Request rate for the selected filters. Hover a point for its time,
-            count and rate.
+            Request rate for the selected filters. Hover a point, or open the
+            table under the chart, for exact times, counts and rates.
           </p>
         </div>
         <span className="series-legend">
@@ -168,6 +168,31 @@ export function UsageSeries({
           ))}
         </svg>
       </div>
+      {/* Exact values without a pointer: hover titles are unreachable by keyboard and touch. */}
+      <details className="usage-series-data" data-testid={`${testId}-data`}>
+        <summary>Show these figures as a table</summary>
+        <div className="table-region" tabIndex={0} role="region" aria-label="Requests over time, as a table">
+          <table className="data-table">
+            <caption className="visually-hidden">Requests and request rate for each time bucket.</caption>
+            <thead>
+              <tr>
+                <th scope="col"><span className="th-static">Local time</span></th>
+                <th scope="col" className="num"><span className="th-static">Requests</span></th>
+                <th scope="col" className="num"><span className="th-static">Per second</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {ordered.map((point, index) => (
+                <tr key={point.bucket}>
+                  <th scope="row"><time dateTime={point.bucket}>{formatTimestamp(point.bucket)}</time></th>
+                  <td className="num">{point.events.toLocaleString()}</td>
+                  <td className="num">{rateLabel(rates[index])}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
     </section>
   );
 }

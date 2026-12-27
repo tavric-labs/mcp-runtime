@@ -14,6 +14,8 @@ type GrantSummary struct {
 	ExpiresAt          *Time            `json:"expiresAt,omitempty"`
 	Disabled           bool             `json:"disabled"`
 	CreatedAt          string           `json:"created_at"`
+	PolicyVersion      string           `json:"policyVersion,omitempty"`
+	ToolRules          []ToolRule       `json:"toolRules,omitempty"`
 }
 
 // SessionSummary provides a simplified view of a session for UI display.

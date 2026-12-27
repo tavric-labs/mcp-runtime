@@ -93,13 +93,13 @@ export async function createGrant(input: {
   mode?: "enforce" | "monitor";
   name: string;
   namespace: string;
-  serverRef: { name: string; namespace?: string };
-  subject: { humanID?: string; agentID?: string; teamID?: string };
-  maxTrust: string;
-  allowedSideEffects: string[];
-  expiresAt?: string;
+  server_ref: { name: string; namespace?: string };
+  subject: { human_id?: string; agent_id?: string; team_id?: string };
+  max_trust: string;
+  allowed_side_effects: string[];
+  expires_at?: string;
 }): Promise<void> {
-  await fetchJSON("/runtime/grants", jsonBody({ ...input, policyVersion: "", toolRules: [] }));
+  await fetchJSON("/runtime/grants", jsonBody({ ...input, policy_version: "", tool_rules: [] }));
 }
 
 export async function setGrantMode(namespace: string, name: string, mode: "enforce" | "monitor"): Promise<void> {
@@ -113,12 +113,12 @@ export async function setGrantMode(namespace: string, name: string, mode: "enfor
 export async function createSession(input: {
   name: string;
   namespace: string;
-  serverRef: { name: string; namespace?: string };
-  subject: { humanID?: string; agentID?: string; teamID?: string };
-  consentedTrust: string;
-  expiresAt?: string;
+  server_ref: { name: string; namespace?: string };
+  subject: { human_id?: string; agent_id?: string; team_id?: string };
+  consented_trust: string;
+  expires_at?: string;
 }): Promise<void> {
-  await fetchJSON("/runtime/sessions", jsonBody({ ...input, policyVersion: "" }));
+  await fetchJSON("/runtime/sessions", jsonBody({ ...input, policy_version: "" }));
 }
 
 export async function createTeam(slug: string, name: string): Promise<void> {
@@ -188,7 +188,7 @@ export async function revokeGrantSessions(namespace: string, name: string): Prom
   const payload = asRecord(await fetchJSON(`/runtime/grants/${segment(namespace)}/${segment(name)}/revoke-sessions`, {
     method: "POST",
   }));
-  return Number(payload.revokedSessions || 0);
+  return Number(payload.revoked_sessions || 0);
 }
 
 export async function createTeamUser(

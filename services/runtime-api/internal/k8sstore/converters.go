@@ -68,6 +68,8 @@ func ToGrantSummary(grant MCPAccessGrant) access.GrantSummary {
 		ExpiresAt:          grant.Spec.ExpiresAt,
 		Disabled:           grant.Spec.Disabled,
 		CreatedAt:          grant.CreationTimestamp.UTC().Format(time.RFC3339),
+		PolicyVersion:      grant.Spec.PolicyVersion,
+		ToolRules:          append([]access.ToolRule(nil), grant.Spec.ToolRules...),
 	}
 }
 

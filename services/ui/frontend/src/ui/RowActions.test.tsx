@@ -25,6 +25,13 @@ describe("RowActions", () => {
     expect(details.open).toBe(false);
   });
 
+  it("parks focus on the toggle after an action, so a dialog it opened can hand focus back", async () => {
+    const { details } = setup();
+    details.open = true;
+    await userEvent.click(screen.getByRole("button", { name: "Disable" }));
+    expect(details.querySelector("summary")).toHaveFocus();
+  });
+
   it("closes on Escape and returns focus to the toggle", () => {
     const { details } = setup();
     details.open = true;

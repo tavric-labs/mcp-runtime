@@ -26,7 +26,12 @@ struct DaemonStatus: Decodable {
 
     enum CodingKeys: String, CodingKey {
         case protocolVersion = "protocol"
-        case processRunning, listenAddr, listenerReady, checkedAt, startupAtLogin, profiles
+        case processRunning = "process_running"
+        case listenAddr = "listen_addr"
+        case listenerReady = "listener_ready"
+        case checkedAt = "checked_at"
+        case startupAtLogin = "startup_at_login"
+        case profiles
     }
 }
 
@@ -50,6 +55,24 @@ struct ProfileStatus: Decodable, Identifiable {
     var lastError: String?
     var upstreamReachable: Bool?
     var upstreamCheckedAt: String?
+
+    // The daemon's control API is snake_case (protocol 2).
+    enum CodingKeys: String, CodingKey {
+        case id, server, team, human, agent, namespace
+        case platformUrl = "platform_url"
+        case runtimeUrl = "runtime_url"
+        case localUrl = "local_url"
+        case authState = "auth_state"
+        case oauthRequired = "oauth_required"
+        case certExpires = "cert_expires"
+        case sessionExpires = "session_expires"
+        case certNotBefore = "cert_not_before"
+        case certSpiffe = "cert_spiffe"
+        case renewalError = "renewal_error"
+        case lastError = "last_error"
+        case upstreamReachable = "upstream_reachable"
+        case upstreamCheckedAt = "upstream_checked_at"
+    }
 }
 
 enum ControlClient {
@@ -409,7 +432,7 @@ enum ControlClient {
             "server": server,
             "namespace": namespace,
             "agent": agent,
-            "runtimeUrl": runtimeURL,
+            "runtime_url": runtimeURL,
         ]
         let body = try JSONSerialization.data(withJSONObject: payload)
         _ = try request(method: "POST", path: "/v1/profiles", body: body)

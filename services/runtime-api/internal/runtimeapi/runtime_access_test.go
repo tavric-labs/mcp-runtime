@@ -32,17 +32,17 @@ func TestRuntimeGrantApplyRejectsUnknownServer(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/api/runtime/grants", bytes.NewReader([]byte(`{
 		"name": "grant-orphan",
 		"namespace": "mcp-servers-org",
-		"serverRef": {"name": "definitely-missing", "namespace": "mcp-servers-org"},
-		"subject": {"humanID": "user-1"},
-		"allowedSideEffects": ["read"],
-		"maxTrust": "low"
+		"server_ref": {"name": "definitely-missing", "namespace": "mcp-servers-org"},
+		"subject": {"human_id": "user-1"},
+		"allowed_side_effects": ["read"],
+		"max_trust": "low"
 	}`)))
 	server.Access().handleRuntimeGrantApply(recorder, request)
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
-	if !strings.Contains(recorder.Body.String(), "unknown serverRef") {
-		t.Fatalf("body = %q, want unknown serverRef", recorder.Body.String())
+	if !strings.Contains(recorder.Body.String(), "unknown server_ref") {
+		t.Fatalf("body = %q, want unknown server_ref", recorder.Body.String())
 	}
 }
 
@@ -53,9 +53,9 @@ func TestRuntimeSessionApplyRejectsUnknownServer(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/api/runtime/sessions", bytes.NewReader([]byte(`{
 		"name": "sess-orphan",
 		"namespace": "mcp-servers-org",
-		"serverRef": {"name": "definitely-missing", "namespace": "mcp-servers-org"},
-		"subject": {"humanID": "user-1"},
-		"consentedTrust": "low"
+		"server_ref": {"name": "definitely-missing", "namespace": "mcp-servers-org"},
+		"subject": {"human_id": "user-1"},
+		"consented_trust": "low"
 	}`)))
 	server.Access().handleRuntimeSessionApply(recorder, request)
 	if recorder.Code != http.StatusBadRequest {
@@ -99,10 +99,10 @@ func TestRuntimeGrantApplyRejectsNormalUserInPersonalNamespace(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, "/api/runtime/grants", bytes.NewReader([]byte(`{
 		"name": "grant-user",
-		"serverRef": {"name": "demo"},
-		"subject": {"humanID": "user-1"},
-		"allowedSideEffects": ["read"],
-		"maxTrust": "low"
+		"server_ref": {"name": "demo"},
+		"subject": {"human_id": "user-1"},
+		"allowed_side_effects": ["read"],
+		"max_trust": "low"
 	}`)))
 	request = request.WithContext(withPrincipal(request.Context(), principal{
 		Role:      roleUser,
@@ -139,10 +139,10 @@ func TestRuntimeGrantApplyDefaultsSubjectTeamID(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/api/runtime/grants", bytes.NewReader([]byte(`{
 		"name": "grant-team",
 		"namespace": "mcp-team-acme",
-		"serverRef": {"name": "demo"},
-		"subject": {"humanID": "user-1"},
-		"allowedSideEffects": ["read"],
-		"maxTrust": "low"
+		"server_ref": {"name": "demo"},
+		"subject": {"human_id": "user-1"},
+		"allowed_side_effects": ["read"],
+		"max_trust": "low"
 	}`)))
 	request = request.WithContext(withPrincipal(request.Context(), principal{
 		Role:      roleUser,
@@ -205,11 +205,11 @@ func TestRuntimeGrantApplyAllowsValidatedCrossTeamSubjectWithoutChangingServerOw
 	request := httptest.NewRequest(http.MethodPost, "/api/runtime/grants", bytes.NewReader([]byte(`{
 		"name": "grant-team",
 		"namespace": "mcp-team-acme",
-		"serverRef": {"name": "demo"},
-		"subject": {"humanID": "user-1", "agentID": "agt_01arz3ndektsv4rrffq69g5faw", "teamID": "team-other"},
-		"expiresAt": "`+time.Now().Add(24*time.Hour).UTC().Format(time.RFC3339)+`",
-		"allowedSideEffects": ["read"],
-		"maxTrust": "low"
+		"server_ref": {"name": "demo"},
+		"subject": {"human_id": "user-1", "agent_id": "agt_01arz3ndektsv4rrffq69g5faw", "team_id": "team-other"},
+		"expires_at": "`+time.Now().Add(24*time.Hour).UTC().Format(time.RFC3339)+`",
+		"allowed_side_effects": ["read"],
+		"max_trust": "low"
 	}`)))
 	request = request.WithContext(withPrincipal(request.Context(), principal{
 		Role:      roleUser,
@@ -270,10 +270,10 @@ func TestRuntimeGrantApplyRejectsTeamMemberForTeamServer(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/api/runtime/grants", bytes.NewReader([]byte(`{
 		"name": "grant-team",
 		"namespace": "mcp-team-acme",
-		"serverRef": {"name": "demo"},
-		"subject": {"humanID": "user-2"},
-		"allowedSideEffects": ["read"],
-		"maxTrust": "low"
+		"server_ref": {"name": "demo"},
+		"subject": {"human_id": "user-2"},
+		"allowed_side_effects": ["read"],
+		"max_trust": "low"
 	}`)))
 	request = request.WithContext(withPrincipal(request.Context(), principal{
 		Role:      roleUser,
@@ -314,10 +314,10 @@ func TestRuntimeGrantApplyRejectsTeamMemberServerOwner(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/api/runtime/grants", bytes.NewReader([]byte(`{
 		"name": "grant-team",
 		"namespace": "mcp-team-acme",
-		"serverRef": {"name": "demo"},
-		"subject": {"humanID": "user-2"},
-		"allowedSideEffects": ["read"],
-		"maxTrust": "low"
+		"server_ref": {"name": "demo"},
+		"subject": {"human_id": "user-2"},
+		"allowed_side_effects": ["read"],
+		"max_trust": "low"
 	}`)))
 	request = request.WithContext(withPrincipal(request.Context(), principal{
 		Role:      roleUser,
@@ -343,10 +343,10 @@ func TestRuntimeGrantApplyRejectsCrossNamespaceServerRef(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/api/runtime/grants", bytes.NewReader([]byte(`{
 		"name": "grant-cross",
 		"namespace": "mcp-team-acme",
-		"serverRef": {"name": "demo", "namespace": "mcp-team-globex"},
-		"subject": {"humanID": "user-1"},
-		"allowedSideEffects": ["read"],
-		"maxTrust": "low"
+		"server_ref": {"name": "demo", "namespace": "mcp-team-globex"},
+		"subject": {"human_id": "user-1"},
+		"allowed_side_effects": ["read"],
+		"max_trust": "low"
 	}`)))
 	server.Access().handleRuntimeGrantApply(recorder, request)
 	if recorder.Code != http.StatusBadRequest {
@@ -364,9 +364,9 @@ func TestRuntimeSessionApplyRejectsCrossNamespaceServerRef(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/api/runtime/sessions", bytes.NewReader([]byte(`{
 		"name": "session-cross",
 		"namespace": "mcp-team-acme",
-		"serverRef": {"name": "demo", "namespace": "mcp-team-globex"},
-		"subject": {"humanID": "user-1"},
-		"consentedTrust": "low"
+		"server_ref": {"name": "demo", "namespace": "mcp-team-globex"},
+		"subject": {"human_id": "user-1"},
+		"consented_trust": "low"
 	}`)))
 	server.Access().handleRuntimeSessionApply(recorder, request)
 	if recorder.Code != http.StatusBadRequest {
@@ -389,9 +389,9 @@ func TestRuntimeSessionApplyRejectsNonAdminDirectApply(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/api/runtime/sessions", bytes.NewReader([]byte(`{
 		"name": "session-user",
 		"namespace": "user-1",
-		"serverRef": {"name": "demo"},
-		"subject": {"humanID": "user-1"},
-		"consentedTrust": "low"
+		"server_ref": {"name": "demo"},
+		"subject": {"human_id": "user-1"},
+		"consented_trust": "low"
 	}`)))
 	request = request.WithContext(withPrincipal(request.Context(), principal{
 		Role:      roleUser,
@@ -411,10 +411,10 @@ func TestRuntimeGrantApplyNonAdminRejectsSharedCatalogNamespace(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/api/runtime/grants", bytes.NewReader([]byte(`{
 		"name": "grant-shared",
 		"namespace": "mcp-servers-org",
-		"serverRef": {"name": "demo"},
-		"subject": {"humanID": "user-1"},
-		"allowedSideEffects": ["read"],
-		"maxTrust": "low"
+		"server_ref": {"name": "demo"},
+		"subject": {"human_id": "user-1"},
+		"allowed_side_effects": ["read"],
+		"max_trust": "low"
 	}`)))
 	request = request.WithContext(withPrincipal(request.Context(), principal{
 		Role:      roleUser,
@@ -989,10 +989,10 @@ func TestRuntimeGrantApplyPreservesOmittedDisabled(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/api/runtime/grants", bytes.NewReader([]byte(`{
 		"name": "grant-new",
 		"namespace": "mcp-servers-org",
-		"serverRef": {"name": "demo"},
-		"subject": {"humanID": "user-1"},
-		"allowedSideEffects": ["read"],
-		"maxTrust": "low"
+		"server_ref": {"name": "demo"},
+		"subject": {"human_id": "user-1"},
+		"allowed_side_effects": ["read"],
+		"max_trust": "low"
 	}`)))
 	server.Access().handleRuntimeGrantApply(recorder, request)
 	if recorder.Code != http.StatusOK {
@@ -1015,10 +1015,10 @@ func TestRuntimeGrantApplyPreservesOmittedDisabled(t *testing.T) {
 	request = httptest.NewRequest(http.MethodPost, "/api/runtime/grants", bytes.NewReader([]byte(`{
 		"name": "grant-a",
 		"namespace": "mcp-servers-org",
-		"serverRef": {"name": "demo"},
-		"subject": {"humanID": "user-1"},
-		"allowedSideEffects": ["read"],
-		"maxTrust": "high"
+		"server_ref": {"name": "demo"},
+		"subject": {"human_id": "user-1"},
+		"allowed_side_effects": ["read"],
+		"max_trust": "high"
 	}`)))
 	server.Access().handleRuntimeGrantApply(recorder, request)
 	if recorder.Code != http.StatusOK {
@@ -1036,10 +1036,10 @@ func TestRuntimeGrantApplyPreservesOmittedDisabled(t *testing.T) {
 	request = httptest.NewRequest(http.MethodPost, "/api/runtime/grants", bytes.NewReader([]byte(`{
 		"name": "grant-a",
 		"namespace": "mcp-servers-org",
-		"serverRef": {"name": "demo"},
-		"subject": {"humanID": "user-1"},
-		"allowedSideEffects": ["read"],
-		"maxTrust": "high",
+		"server_ref": {"name": "demo"},
+		"subject": {"human_id": "user-1"},
+		"allowed_side_effects": ["read"],
+		"max_trust": "high",
 		"disabled": false
 	}`)))
 	server.Access().handleRuntimeGrantApply(recorder, request)
@@ -1064,9 +1064,9 @@ func TestRuntimeSessionApplyPreservesOmittedRevoked(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/api/runtime/sessions", bytes.NewReader([]byte(`{
 		"name": "session-new",
 		"namespace": "mcp-servers-org",
-		"serverRef": {"name": "demo"},
-		"subject": {"humanID": "user-1"},
-		"consentedTrust": "low"
+		"server_ref": {"name": "demo"},
+		"subject": {"human_id": "user-1"},
+		"consented_trust": "low"
 	}`)))
 	server.Access().handleRuntimeSessionApply(recorder, request)
 	if recorder.Code != http.StatusOK {
@@ -1089,9 +1089,9 @@ func TestRuntimeSessionApplyPreservesOmittedRevoked(t *testing.T) {
 	request = httptest.NewRequest(http.MethodPost, "/api/runtime/sessions", bytes.NewReader([]byte(`{
 		"name": "session-a",
 		"namespace": "mcp-servers-org",
-		"serverRef": {"name": "demo"},
-		"subject": {"humanID": "user-1"},
-		"consentedTrust": "medium"
+		"server_ref": {"name": "demo"},
+		"subject": {"human_id": "user-1"},
+		"consented_trust": "medium"
 	}`)))
 	server.Access().handleRuntimeSessionApply(recorder, request)
 	if recorder.Code != http.StatusOK {
@@ -1109,9 +1109,9 @@ func TestRuntimeSessionApplyPreservesOmittedRevoked(t *testing.T) {
 	request = httptest.NewRequest(http.MethodPost, "/api/runtime/sessions", bytes.NewReader([]byte(`{
 		"name": "session-a",
 		"namespace": "mcp-servers-org",
-		"serverRef": {"name": "demo"},
-		"subject": {"humanID": "user-1"},
-		"consentedTrust": "medium",
+		"server_ref": {"name": "demo"},
+		"subject": {"human_id": "user-1"},
+		"consented_trust": "medium",
 		"revoked": false
 	}`)))
 	server.Access().handleRuntimeSessionApply(recorder, request)

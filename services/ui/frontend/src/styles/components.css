@@ -97,8 +97,13 @@
 
 .btn:disabled,
 .btn[aria-disabled="true"] {
-  opacity: 0.55;
+  opacity: var(--disabled-opacity);
   cursor: not-allowed;
+}
+
+/* A running action is working, not unavailable. */
+.btn[aria-busy="true"] {
+  cursor: progress;
 }
 
 .btn .icon {
@@ -137,7 +142,7 @@
 }
 
 .icon-btn:disabled {
-  opacity: 0.55;
+  opacity: var(--disabled-opacity);
   cursor: not-allowed;
 }
 
@@ -226,15 +231,15 @@
 }
 
 .section-note {
-  font-size: 13px;
-  line-height: 1.65;
+  font-size: var(--fs-meta);
+  line-height: var(--lh-prose);
   max-width: 80ch;
   color: var(--text-secondary);
 }
 
 .subsection-title {
   margin: var(--space-5) 0 var(--space-3);
-  font-size: 15px;
+  font-size: var(--fs-subsection);
   font-weight: 600;
 }
 
@@ -284,7 +289,7 @@
 
 .page-description {
   margin-top: 10px;
-  line-height: 1.65;
+  line-height: var(--lh-prose);
   color: var(--text-secondary);
 }
 
@@ -351,11 +356,16 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
+  line-height: var(--lh-tight);
+  /* A version string or hostname used as a value wraps inside its tile. */
+  overflow-wrap: anywhere;
 }
 
 .metric-value.is-unknown {
   color: var(--text-tertiary);
   font-size: 18px;
+  /* Same box height as a known value, so tiles do not jump when data lands. */
+  line-height: calc(24px * var(--lh-tight));
 }
 
 .metric-hint {
@@ -421,8 +431,26 @@
   color: var(--text);
 }
 
+.chip {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .chip-label {
+  flex: none;
   color: var(--text-secondary);
+}
+
+/* A long search term is cut with an ellipsis instead of widening the page. */
+.chip > span:not(.chip-label) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chip .icon-btn {
+  flex: none;
 }
 
 .chip .icon-btn {
@@ -468,10 +496,12 @@
   color: var(--text);
 }
 
+/* The chosen segment is marked by an accent underline as well as its fill:
+   the fill alone is about 1.1:1 against the track. */
 .segment[aria-pressed="true"] {
   background: var(--surface-raised);
   color: var(--text);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), inset 0 -2px 0 var(--accent);
 }
 
 /* Fields ------------------------------------------------------------------- */
@@ -512,13 +542,33 @@ fieldset.field > .field-label {
   width: 100%;
   min-height: var(--control-h);
   padding: 0 10px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-control);
   border-radius: var(--radius-md);
   background: var(--surface-raised);
   color: var(--text);
   font: inherit;
   font-size: var(--fs-body);
   transition: border-color var(--transition), box-shadow var(--transition);
+}
+
+.input:hover:not(:disabled, :focus),
+.select:hover:not(:disabled, :focus),
+.textarea:hover:not(:disabled, :focus) {
+  border-color: var(--text-secondary);
+}
+
+.input:disabled,
+.select:disabled,
+.textarea:disabled {
+  background: var(--surface-sunken);
+  opacity: var(--disabled-opacity);
+  cursor: not-allowed;
+}
+
+/* A read-only value is visibly not an editable box. */
+.input[readonly],
+.textarea[readonly] {
+  background: var(--surface-sunken);
 }
 
 .textarea {
@@ -530,6 +580,8 @@ fieldset.field > .field-label {
 .input::placeholder,
 .textarea::placeholder {
   color: var(--text-tertiary);
+  /* Firefox fades placeholders to 54%, which drops them below 4.5:1. */
+  opacity: 1;
 }
 
 .input:focus,
@@ -542,6 +594,23 @@ fieldset.field > .field-label {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
+/* The accent border and tint alone are a faint change, so keyboard and text
+   focus also get the same solid ring as every other control. */
+.input:focus-visible,
+.select:focus-visible,
+.textarea:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* An invalid field keeps its error colour while focused. */
+.input[aria-invalid="true"]:focus,
+.select[aria-invalid="true"]:focus,
+.textarea[aria-invalid="true"]:focus {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px var(--danger-soft);
+}
+
 .input[aria-invalid="true"],
 .select[aria-invalid="true"],
 .textarea[aria-invalid="true"] {
@@ -551,6 +620,7 @@ fieldset.field > .field-label {
 .field-hint {
   font-size: var(--fs-meta);
   color: var(--text-tertiary);
+  overflow-wrap: anywhere;
 }
 
 .field-error {
@@ -559,6 +629,11 @@ fieldset.field > .field-label {
   gap: 5px;
   font-size: var(--fs-meta);
   color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.field-error .icon {
+  margin-top: 0.3em;
 }
 
 .input-with-icon {
@@ -648,12 +723,37 @@ fieldset.field > .field-label {
   white-space: nowrap;
 }
 
+/* The marker changes shape with the tone, so the kind of status survives
+   without colour: a disc for good, a triangle for caution, a diamond for a
+   problem, and a hollow ring for neutral or unknown. The label still carries
+   the exact meaning. */
 .badge .dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: currentColor;
   flex: none;
+}
+
+.badge-medium .dot,
+.badge-warning .dot {
+  width: 8px;
+  height: 7px;
+  border-radius: 0;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.badge-attention .dot,
+.badge-high .dot,
+.badge-danger .dot {
+  border-radius: 1px;
+  transform: rotate(45deg);
+}
+
+.badge-neutral .dot,
+.badge-unknown .dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px currentColor;
 }
 
 .badge-ready,
@@ -685,6 +785,25 @@ fieldset.field > .field-label {
 .badge-unknown {
   background: var(--neutral-soft);
   color: var(--text-secondary);
+}
+
+/* Tints and currentColor fills disappear in forced-colour modes. */
+@media (forced-colors: active) {
+  .badge {
+    border: 1px solid CanvasText;
+  }
+
+  .badge .dot {
+    forced-color-adjust: none;
+    background: CanvasText;
+    box-shadow: none;
+  }
+
+  .badge-neutral .dot,
+  .badge-unknown .dot {
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px CanvasText;
+  }
 }
 
 /* Tables ------------------------------------------------------------------- */
@@ -722,7 +841,7 @@ fieldset.field > .field-label {
 .data-table th,
 .data-table td {
   padding: 14px 16px;
-  line-height: 1.6;
+  line-height: var(--lh-body);
   text-align: left;
   vertical-align: top;
   border-bottom: 1px solid var(--border);
@@ -781,13 +900,24 @@ fieldset.field > .field-label {
   color: var(--text);
 }
 
+/* Drawn inside the header cell: a ring outside it is cut off by the
+   scrolling region. */
+.column-sort:focus-visible {
+  outline-offset: -3px;
+}
+
 .data-table thead th[aria-sort="ascending"] .column-sort,
 .data-table thead th[aria-sort="descending"] .column-sort {
   color: var(--accent);
 }
 
 .sort-indicator {
-  opacity: 0.55;
+  opacity: 0.8;
+}
+
+.data-table thead th[aria-sort="ascending"] .sort-indicator,
+.data-table thead th[aria-sort="descending"] .sort-indicator {
+  opacity: 1;
 }
 
 .data-table tbody tr {
@@ -850,6 +980,11 @@ fieldset.field > .field-label {
   padding: var(--space-6) var(--space-4);
   text-align: center;
   color: var(--text-secondary);
+}
+
+/* The "nothing here" row is not a data row: no hover highlight. */
+.data-table tbody tr:has(> .table-empty):hover {
+  background: transparent;
 }
 
 .pagination {
@@ -976,6 +1111,12 @@ fieldset.field > .field-label {
   color: var(--text);
 }
 
+/* The strip scrolls sideways, which clips anything drawn outside a tab. */
+.tab:focus-visible,
+.detail-tab:focus-visible {
+  outline-offset: -2px;
+}
+
 .tab[aria-selected="true"],
 .tab[aria-current="page"] {
   color: var(--text);
@@ -1028,8 +1169,9 @@ fieldset.field > .field-label {
 }
 
 .state-title {
-  font-size: 15px;
+  font-size: var(--fs-subsection);
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .state-detail {
@@ -1069,9 +1211,28 @@ fieldset.field > .field-label {
   color: var(--danger);
 }
 
+/* Three states, three surfaces. Empty is a quiet dashed placeholder: nothing
+   is wrong and nothing is pending. Error is tinted, outlined and titled in the
+   danger colour with an alert icon. Loading is borderless and transient. */
+.state-empty {
+  border-style: dashed;
+  border-color: var(--border-strong);
+  background: transparent;
+  box-shadow: none;
+}
+
+.state-error {
+  border-left-width: 3px;
+  border-left-color: var(--danger);
+}
+
 .state-loading {
   flex-direction: row;
   align-items: center;
+  padding: var(--space-4) var(--space-5);
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
   color: var(--text-secondary);
 }
 
@@ -1094,9 +1255,18 @@ fieldset.field > .field-label {
   }
 }
 
+/* Without motion the placeholder is a flat, static block; the status text
+   ("Loading ...") still tells assistive technology what is happening. */
 @media (prefers-reduced-motion: reduce) {
   .skeleton {
     animation: none;
+    background: var(--skeleton);
+  }
+}
+
+@media (forced-colors: active) {
+  .skeleton {
+    border: 1px dashed GrayText;
   }
 }
 
@@ -1112,7 +1282,7 @@ fieldset.field > .field-label {
 
 .skeleton-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
   gap: var(--space-4);
 }
 
@@ -1137,13 +1307,13 @@ fieldset.field > .field-label {
 }
 
 .notice-success {
-  border-color: rgba(74, 222, 128, 0.4);
+  border-color: var(--success-line);
   background: var(--success-soft);
   color: var(--success);
 }
 
 .notice-warning {
-  border-color: var(--warning);
+  border-color: var(--warning-line);
   background: var(--warning-soft);
   color: var(--warning);
 }
@@ -1196,6 +1366,7 @@ fieldset.field > .field-label {
 .dialog-title {
   font-size: var(--fs-section);
   margin-bottom: var(--space-2);
+  overflow-wrap: anywhere;
 }
 
 .dialog-body {
@@ -1235,6 +1406,13 @@ fieldset.field > .field-label {
   border: 0;
   border-radius: 0;
   max-height: none;
+  /* Clear the notch and home indicator on phones. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.sheet-overlay .sheet-body {
+  flex: 1;
+  min-height: 0;
 }
 
 .sheet-head {
@@ -1327,6 +1505,11 @@ fieldset.field > .field-label {
   background: linear-gradient(90deg, var(--accent), var(--link));
 }
 
+/* Zero is drawn as an empty track, not a sliver that reads as "a little". */
+.proportion-fill.is-empty {
+  min-width: 0;
+}
+
 .proportion-fill.tone-danger {
   background: linear-gradient(90deg, var(--danger), color-mix(in srgb, var(--danger) 55%, var(--warning)));
 }
@@ -1395,14 +1578,14 @@ fieldset.field > .field-label {
 .series-point { fill: var(--surface-raised); stroke: var(--accent); stroke-width: 2; }
 .series-legend { color: var(--text-secondary); font-size: 12px; }
 .series-dot { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; background: var(--accent); }
-.series-range { display: flex; justify-content: space-between; gap: var(--space-3); color: var(--text-secondary); font-size: 11px; padding-top: 6px; }
+.series-range { display: flex; justify-content: space-between; gap: var(--space-3); color: var(--text-secondary); font-size: var(--fs-caption); padding-top: 6px; }
 
 .client-install-actions { margin-block: var(--space-3); }
 .detail-tabs { display: flex; gap: 4px; overflow-x: auto; margin-top: var(--space-3); border-bottom: 1px solid var(--border); }
-.detail-tab { border: 0; border-bottom: 2px solid transparent; padding: 8px 10px; background: transparent; color: var(--text-secondary); white-space: nowrap; cursor: pointer; }
+.detail-tab { border: 0; border-bottom: 2px solid transparent; padding: 8px 10px; background: transparent; color: var(--text-secondary); font: inherit; white-space: nowrap; cursor: pointer; }
 .detail-tab:hover, .detail-tab.is-active { color: var(--text); border-bottom-color: var(--accent); }
 .event-list { display: grid; gap: 6px; }
-.event-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 12px; }
+.event-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: var(--fs-caption); overflow-wrap: anywhere; }
 .event-row time { color: var(--text-secondary); white-space: nowrap; }
 
 /* Give reset typography a consistent rhythm inside data and management panels. */
@@ -1415,8 +1598,8 @@ fieldset.field > .field-label {
 .section > .section-note { margin-bottom: 16px; }
 .section > p { max-width: 80ch; }
 .form-grid + .inline-actions { margin-top: 24px; }
-.field-label { font-size: 13px; line-height: 1.5; }
-.field-hint, .field-error { line-height: 1.6; }
+.field-label { font-size: var(--fs-meta); line-height: var(--lh-snug); overflow-wrap: anywhere; }
+.field-hint, .field-error { line-height: var(--lh-body); }
 .btn, .icon-btn, .tab, .nav-item { touch-action: manipulation; }
 @media (max-width: 600px) {
   .page-actions { width: 100%; }
@@ -1447,6 +1630,13 @@ a.btn, a.btn:hover { text-decoration: none; }
   .data-table thead th .th-static, .column-sort { padding-inline: var(--space-3); }
 }
 @media (max-width: 900px) {
+  /* Touch layouts: every compact control reaches the 44px target. Text
+     buttons and tabs grow; icon buttons keep their size, so dense rows do not
+     reflow, and extend an invisible hit area instead. */
+  .btn-sm { min-height: var(--hit-target); }
+  .tab, .detail-tab, .column-sort { min-height: var(--hit-target); }
+  .icon-btn-sm { position: relative; }
+  .icon-btn-sm::after { content: ""; position: absolute; top: 50%; left: 50%; width: var(--hit-target); height: var(--hit-target); transform: translate(-50%, -50%); }
   .segment, .link-button { min-height: var(--control-h); }
   .link-button { display: inline-flex; align-items: center; }
   /* Inside a sentence the link keeps its line height. */
@@ -1458,4 +1648,87 @@ a.btn, a.btn:hover { text-decoration: none; }
   .tabs { gap: 0; }
   .tab { padding-inline: 7px; font-size: 13px; min-height: 44px; }
   .tab-count { margin-left: 4px; }
+}
+
+/* iOS zooms the whole page when a focused field is set below 16px. */
+@media (pointer: coarse) {
+  .input, .select, .textarea { font-size: 16px; }
+}
+
+/* Forced-colour modes remove fills and shadows; restore the cues they carried. */
+@media (forced-colors: active) {
+  .btn, .icon-btn-bordered, .chip, .segmented { border-color: ButtonText; }
+  .btn:disabled, .icon-btn:disabled { border-color: GrayText; color: GrayText; opacity: 1; }
+  .tab[aria-selected="true"]::after, .tab[aria-current="page"]::after { background: Highlight; }
+  .segment[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .data-table tbody tr.is-selected { outline: 2px solid Highlight; outline-offset: -2px; }
+  .proportion-fill { forced-color-adjust: none; background: Highlight; }
+  .state-error { border-width: 2px; }
+}
+
+/* Actions stay reachable -------------------------------------------------- */
+/* A wide table scrolls sideways inside its region. Its Actions column is
+   pinned to the right edge so the row's controls never scroll out of view. */
+@media (min-width: 641px) {
+  .data-table :is(th, td).col-actions {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    background-color: var(--surface);
+    box-shadow: -1px 0 0 var(--border);
+  }
+  .data-table thead th.col-actions { background-color: var(--surface); }
+  .data-table tbody tr:hover > .col-actions { background-color: var(--surface-hover, var(--surface)); }
+  .data-table tbody tr.is-selected > .col-actions { background-color: var(--surface-selected, var(--surface)); }
+}
+
+/* Phones: one card per row ------------------------------------------------- */
+/* Below 640px a table cannot show its columns side by side without scrolling.
+   Each row becomes a card that lists its values under their column names; the
+   header row shrinks to the sort controls. Roles are set explicitly on the
+   elements, because block layout drops the native table semantics. */
+@media (max-width: 640px) {
+  .table-region { overflow-x: visible; background-image: none; }
+  .data-table,
+  .data-table-fixed { display: block; min-width: 0 !important; table-layout: auto; }
+  .data-table colgroup { display: none; }
+  .data-table :is(thead, tbody, tr, th, td) { display: block; }
+  .data-table thead tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--border);
+  }
+  .data-table thead th { padding: 0; border: 0; }
+  .data-table thead th:not([data-sortable]) { display: none; }
+  .data-table thead tr:not(:has(th[data-sortable])) { display: none; }
+  .data-table tbody tr { padding: var(--space-3); border-bottom: 1px solid var(--border); }
+  .data-table tbody tr:last-child { border-bottom: 0; }
+  /* The label sits in a fixed left column; the cell's own content flows
+     normally beside it, however many elements it has. */
+  .data-table tbody :is(th, td) {
+    position: relative;
+    min-height: 28px;
+    padding: var(--space-1) 0 var(--space-1) calc(34% + var(--space-3));
+    border: 0;
+    text-align: left;
+    min-width: 0 !important;
+    white-space: normal !important;
+  }
+  .data-table tbody :is(th, td)::before {
+    content: attr(data-label);
+    position: absolute;
+    left: 0;
+    top: var(--space-1);
+    width: 34%;
+    color: var(--text-secondary);
+    font-size: var(--fs-meta);
+    font-weight: 500;
+    line-height: var(--lh-body);
+  }
+  .data-table tbody td.table-empty { padding-left: 0; }
+  .data-table tbody td.table-empty::before { content: none; }
+  .data-table tbody tr > :first-child > .link-button { white-space: normal; overflow-wrap: anywhere; }
+  .data-table .cell-code { white-space: normal; overflow-wrap: anywhere; }
 }

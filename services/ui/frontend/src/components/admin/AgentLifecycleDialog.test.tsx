@@ -8,9 +8,9 @@ import type { SessionSummary } from "../../api/types";
 
 const agent = { id: "agt-one", name: "Demo", status: "active", team_id: "B", team_slug: "b" } as const;
 const sessions: SessionSummary[] = [
-  { name: "live", namespace: "team-a", subject: { humanID: "alice", agentID: agent.id }, revoked: false, expiresAt: "2099-01-01T00:00:00Z" },
-  { name: "expired", namespace: "team-a", revoked: false, expiresAt: "2000-01-01T00:00:00Z" },
-  { name: "old", namespace: "team-a", revoked: true, revocationCause: "manual" },
+  { name: "live", namespace: "team-a", subject: { human_id: "alice", agent_id: agent.id }, revoked: false, expires_at: "2099-01-01T00:00:00Z" },
+  { name: "expired", namespace: "team-a", revoked: false, expires_at: "2000-01-01T00:00:00Z" },
+  { name: "old", namespace: "team-a", revoked: true, revocation_cause: "manual" },
 ];
 function setup(options: { partial?: boolean; unavailable?: boolean; impactError?: boolean } = {}) {
   let changed = false;
@@ -22,7 +22,7 @@ function setup(options: { partial?: boolean; unavailable?: boolean; impactError?
       return new Response(JSON.stringify({ agent: { ...agent, status: "inactive" } }));
     }
     if (options.impactError || (changed && options.unavailable)) return new Response("unavailable", { status: 503 });
-    return new Response(JSON.stringify({ agent: { ...agent, status: changed ? "inactive" : "active" }, can_manage: true, grants: [], sessions: changed ? sessions.map((s) => s.name === "live" ? { ...s, revoked: true, revocationCause: "agent_deactivated" } : s) : sessions }));
+    return new Response(JSON.stringify({ agent: { ...agent, status: changed ? "inactive" : "active" }, can_manage: true, grants: [], sessions: changed ? sessions.map((s) => s.name === "live" ? { ...s, revoked: true, revocation_cause: "agent_deactivated" } : s) : sessions }));
   });
   vi.stubGlobal("fetch", fetchMock);
   const view = render(<AppProviders><AgentLifecycleDialog agent={agent} onClose={onClose} onChanged={onChanged} /></AppProviders>);
@@ -75,4 +75,27 @@ it("allows cancelling when the impact read fails and sends no write", async () =
   await user.click(screen.getByTestId("agent-confirm-cancel"));
   expect(onClose).toHaveBeenCalledOnce();
   expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+});
+
+it("says plainly that deactivation revokes sessions and can be undone", async () => {
+  const user = userEvent.setup();
+  setup();
+  const dialog = await screen.findByTestId("agent-confirm");
+  await screen.findByText(/1 visible active session will lose access/);
+  expect(dialog).toHaveTextContent("Deactivating revokes every session for this agent right away");
+  expect(dialog).toHaveTextContent("You can reactivate it later");
+  expect(dialog).toHaveTextContent("revoked sessions stay revoked");
+  await user.click(screen.getByTestId("agent-confirm-yes"));
+  const result = await screen.findByTestId("agent-lifecycle-result");
+  expect(within(result).getByRole("heading", { name: "Agent deactivated" })).toBeInTheDocument();
+});
+
+it("does not title an unverified result as a completed deactivation", async () => {
+  const user = userEvent.setup();
+  setup({ unavailable: true });
+  await screen.findByText(/1 visible active session will lose access/);
+  await user.click(screen.getByTestId("agent-confirm-yes"));
+  const result = await screen.findByTestId("agent-lifecycle-result");
+  expect(within(result).queryByRole("heading", { name: "Agent deactivated" })).not.toBeInTheDocument();
+  expect(within(result).getByRole("heading", { name: "Deactivation could not be confirmed" })).toBeInTheDocument();
 });

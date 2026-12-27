@@ -19,7 +19,7 @@ func TestAccessApplyRejectsInvalidManifestsBeforeHTTP(t *testing.T) {
 		t.Fatal("invalid request reached HTTP transport")
 		return nil, nil
 	})}}
-	grant := grantAPIBody{Name: "grant-a", ServerRef: access.ServerReference{Name: "server-a"}, Subject: access.SubjectRef{TeamID: "team-a"}, AllowedSideEffects: []access.ToolSideEffect{"delete"}}
+	grant := grantAPIBody{Name: "grant-a", ServerRef: access.ServerReference{Name: "server-a"}, Subject: access.APISubject{TeamID: "team-a"}, AllowedSideEffects: []access.ToolSideEffect{"delete"}}
 	if err := client.postGrant(context.Background(), grant); err == nil || err.Error() != "allowedSideEffects[0] must be read, write, or destructive" {
 		t.Fatalf("CLI validation: %v", err)
 	}
@@ -34,7 +34,7 @@ func TestAccessApplyRejectsInvalidManifestsBeforeHTTP(t *testing.T) {
 
 func TestAccessApplyValidationLeavesPayloadAndExplicitStateUnchanged(t *testing.T) {
 	no := false
-	body := grantAPIBody{Name: " grant-a ", ServerRef: access.ServerReference{Name: " server-a "}, Subject: access.SubjectRef{TeamID: " team-a "}, AllowedSideEffects: []access.ToolSideEffect{" read "}, ToolRules: []access.ToolRule{{Name: " ping ", Decision: " allow "}}, Disabled: &no}
+	body := grantAPIBody{Name: " grant-a ", ServerRef: access.ServerReference{Name: " server-a "}, Subject: access.APISubject{TeamID: " team-a "}, AllowedSideEffects: []access.ToolSideEffect{" read "}, ToolRules: []access.APIToolRule{{Name: " ping ", Decision: " allow "}}, Disabled: &no}
 	expected, err := json.Marshal(body)
 	if err != nil {
 		t.Fatal(err)

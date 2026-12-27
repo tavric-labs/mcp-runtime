@@ -12,7 +12,7 @@ type EmptyStateProps = {
 
 export function EmptyState({ title, detail, icon = "inbox", action, testId = "empty-state" }: EmptyStateProps) {
   return (
-    <div className="state" data-testid={testId}>
+    <div className="state state-empty" data-testid={testId}>
       <span className="state-icon" aria-hidden="true">
         <Icon name={icon} size={18} />
       </span>
@@ -72,7 +72,7 @@ type LoadingStateProps = {
 export function LoadingState({ label, testId = "loading-state", variant = "rows", rows = 5 }: LoadingStateProps) {
   if (variant === "inline") {
     return (
-      <div className="state state-loading" role="status" data-testid={testId}>
+      <div className="state state-loading" role="status" aria-busy="true" data-testid={testId}>
         <Icon name="refresh" className="spin" />
         <span>{label}</span>
       </div>
@@ -80,7 +80,7 @@ export function LoadingState({ label, testId = "loading-state", variant = "rows"
   }
 
   return (
-    <div role="status" aria-live="polite" data-testid={testId}>
+    <div className="loading-skeleton" role="status" aria-live="polite" aria-busy="true" data-testid={testId}>
       <span className="visually-hidden">{label}</span>
       {variant === "cards" ? (
         <div className="skeleton-cards" aria-hidden="true">

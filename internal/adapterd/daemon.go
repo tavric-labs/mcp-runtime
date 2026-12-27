@@ -41,8 +41,8 @@ type AddProfileRequest struct {
 	Namespace   string `json:"namespace,omitempty"`
 	Team        string `json:"team,omitempty"`
 	Agent       string `json:"agent,omitempty"`
-	PlatformURL string `json:"platformUrl,omitempty"`
-	RuntimeURL  string `json:"runtimeUrl"`
+	PlatformURL string `json:"platform_url,omitempty"`
+	RuntimeURL  string `json:"runtime_url"`
 }
 
 // UpdateProfileRequest edits a saved profile. Only the Agent ID can change:
@@ -62,11 +62,11 @@ type Hooks struct {
 // Status is the machine-readable daemon snapshot.
 type Status struct {
 	Protocol       int             `json:"protocol"`
-	ProcessRunning bool            `json:"processRunning"`
-	ListenAddr     string          `json:"listenAddr"`
-	ListenerReady  bool            `json:"listenerReady"`
-	CheckedAt      time.Time       `json:"checkedAt"`
-	StartupAtLogin bool            `json:"startupAtLogin"`
+	ProcessRunning bool            `json:"process_running"`
+	ListenAddr     string          `json:"listen_addr"`
+	ListenerReady  bool            `json:"listener_ready"`
+	CheckedAt      time.Time       `json:"checked_at"`
+	StartupAtLogin bool            `json:"startup_at_login"`
 	Profiles       []ProfileStatus `json:"profiles"`
 }
 
@@ -78,20 +78,20 @@ type ProfileStatus struct {
 	Team              string     `json:"team,omitempty"`
 	Human             string     `json:"human,omitempty"`
 	Agent             string     `json:"agent,omitempty"`
-	PlatformURL       string     `json:"platformUrl,omitempty"`
-	RuntimeURL        string     `json:"runtimeUrl,omitempty"`
+	PlatformURL       string     `json:"platform_url,omitempty"`
+	RuntimeURL        string     `json:"runtime_url,omitempty"`
 	Namespace         string     `json:"namespace,omitempty"`
-	LocalURL          string     `json:"localUrl"`
-	UpstreamReachable *bool      `json:"upstreamReachable"`
-	UpstreamCheckedAt time.Time  `json:"upstreamCheckedAt,omitempty"`
-	AuthState         string     `json:"authState"`
-	OAuthRequired     *bool      `json:"oauthRequired,omitempty"`
-	CertExpires       *time.Time `json:"certExpires,omitempty"`
-	SessionExpires    *time.Time `json:"sessionExpires,omitempty"`
-	CertNotBefore     *time.Time `json:"certNotBefore,omitempty"`
-	CertSPIFFE        string     `json:"certSpiffe,omitempty"`
-	RenewalError      string     `json:"renewalError,omitempty"`
-	LastError         string     `json:"lastError,omitempty"`
+	LocalURL          string     `json:"local_url"`
+	UpstreamReachable *bool      `json:"upstream_reachable"`
+	UpstreamCheckedAt time.Time  `json:"upstream_checked_at,omitempty"`
+	AuthState         string     `json:"auth_state"`
+	OAuthRequired     *bool      `json:"oauth_required,omitempty"`
+	CertExpires       *time.Time `json:"cert_expires,omitempty"`
+	SessionExpires    *time.Time `json:"session_expires,omitempty"`
+	CertNotBefore     *time.Time `json:"cert_not_before,omitempty"`
+	CertSPIFFE        string     `json:"cert_spiffe,omitempty"`
+	RenewalError      string     `json:"renewal_error,omitempty"`
+	LastError         string     `json:"last_error,omitempty"`
 }
 
 // Daemon supervises one loopback listener and many profile paths.
@@ -218,7 +218,7 @@ func (d *Daemon) AddProfile(ctx context.Context, req AddProfileRequest) (Profile
 	d.profilesMu.Lock()
 	defer d.profilesMu.Unlock()
 	if strings.TrimSpace(req.Server) == "" || strings.TrimSpace(req.RuntimeURL) == "" {
-		return Profile{}, "", fmt.Errorf("server and runtimeUrl are required")
+		return Profile{}, "", fmt.Errorf("server and runtime_url are required")
 	}
 	base, err := SlugFromServer(req.Server)
 	if err != nil {

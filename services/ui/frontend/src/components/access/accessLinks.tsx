@@ -12,14 +12,14 @@ export function AccessLink({ kind, namespace, name, agent }: AccessReference) {
 }
 
 export function AuthorizingGrant({ session }: { session: SessionSummary }) {
-  return session.grantName && session.grantNamespace
-    ? <AccessLink kind="grant" namespace={session.grantNamespace} name={session.grantName} agent={session.subject?.agentID} />
+  return session.grant_name && session.grant_namespace
+    ? <AccessLink kind="grant" namespace={session.grant_namespace} name={session.grant_name} agent={session.subject?.agent_id} />
     : <span>Unknown — no grant linkage recorded</span>;
 }
 
 export function revocationLabel(session: SessionSummary): string {
   if (!session.revoked) return "—";
-  switch (session.revocationCause) {
+  switch (session.revocation_cause) {
     case "agent_deactivated": return "Agent was deactivated";
     case "access_revoked": return "Session revoked";
     case "grant_revoked": return "Revoked with all sessions of its grant";

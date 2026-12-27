@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import { GoogleSignInButton } from "./GoogleSignInButton";
 import { Button } from "../ui/Button";
@@ -28,6 +28,7 @@ export function SignInPanel({ onSubmit, onCancel, error, onModeChange, busy, des
   const [apiKey, setApiKey] = useState("");
   const [googleError, setGoogleError] = useState("");
   const [validation, setValidation] = useState<{ email?: string; password?: string; apiKey?: string }>({});
+  const formRef = useRef<HTMLFormElement>(null);
   const googleClientId = readRuntimeConfig().googleClientId;
   const platformUrl = `${window.location.origin}${uiPath("")}`;
 
@@ -40,6 +41,12 @@ export function SignInPanel({ onSubmit, onCancel, error, onModeChange, busy, des
     },
     [onSubmit]
   );
+
+  // Sign-in is the only task on this page: start in the first field, on
+  // arrival and after choosing the other method.
+  useEffect(() => {
+    formRef.current?.querySelector<HTMLInputElement>("input")?.focus();
+  }, [mode]);
 
   function switchMode(next: Mode) {
     setMode(next);
@@ -112,7 +119,7 @@ export function SignInPanel({ onSubmit, onCancel, error, onModeChange, busy, des
             </button>
           </fieldset>
 
-          <form className="signin-form" onSubmit={handleSubmit} data-testid="login-form" noValidate>
+          <form className="signin-form" ref={formRef} onSubmit={handleSubmit} data-testid="login-form" noValidate>
             {mode === "account" ? (
               <>
                 <TextField
@@ -161,6 +168,14 @@ export function SignInPanel({ onSubmit, onCancel, error, onModeChange, busy, des
               <p className="field-error" role="alert" data-testid="login-error">
                 <Icon name="alert" size={13} />
                 {error || googleError}
+              </p>
+            ) : null}
+            {mode === "api-key" && error ? (
+              <p className="signin-switch">
+                <button type="button" className="link-button" data-testid="signin-switch-to-account"
+                  onClick={() => switchMode("account")}>
+                  Sign in with email and password instead
+                </button>
               </p>
             ) : null}
 

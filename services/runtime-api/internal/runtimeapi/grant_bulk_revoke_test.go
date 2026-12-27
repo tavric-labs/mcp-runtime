@@ -114,7 +114,7 @@ func TestGrantBulkRevocationCrossNamespaceAuthorizationAndFailure(t *testing.T) 
 			}
 			var response map[string]any
 			_ = json.Unmarshal(w.Body.Bytes(), &response)
-			if response["revokedSessions"] != float64(2) || len(audit.events) != 3 {
+			if response["revoked_sessions"] != float64(2) || len(audit.events) != 3 {
 				t.Fatalf("response=%v audit=%+v", response, audit.events)
 			}
 			for _, event := range audit.events {
@@ -128,7 +128,7 @@ func TestGrantBulkRevocationCrossNamespaceAuthorizationAndFailure(t *testing.T) 
 				t.Fatalf("retry status=%d", w.Code)
 			}
 			_ = json.Unmarshal(w.Body.Bytes(), &response)
-			if response["revokedSessions"] != float64(0) {
+			if response["revoked_sessions"] != float64(0) {
 				t.Fatalf("retry response=%v", response)
 			}
 		})

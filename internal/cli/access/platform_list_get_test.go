@@ -32,13 +32,13 @@ func platformAccessFixture(t *testing.T) (*httptest.Server, func() []recordedReq
 		w.Header().Set("content-type", "application/json")
 		switch r.URL.Path {
 		case "/api/v1/runtime/grants":
-			_, _ = w.Write([]byte(`{"grants":[{"name":"demo-grant","namespace":"mcp-servers-org","serverRef":{"name":"demo"},"maxTrust":"high"}]}`))
+			_, _ = w.Write([]byte(`{"grants":[{"name":"demo-grant","namespace":"mcp-servers-org","server_ref":{"name":"demo"},"max_trust":"high"}]}`))
 		case "/api/v1/runtime/grants/mcp-servers-org/demo-grant":
-			_, _ = w.Write([]byte(`{"grant":{"name":"demo-grant","namespace":"mcp-servers-org","serverRef":{"name":"demo"},"maxTrust":"high"}}`))
+			_, _ = w.Write([]byte(`{"grant":{"name":"demo-grant","namespace":"mcp-servers-org","server_ref":{"name":"demo"},"max_trust":"high"}}`))
 		case "/api/v1/runtime/sessions":
-			_, _ = w.Write([]byte(`{"sessions":[{"name":"sess-1","namespace":"mcp-servers-org","serverRef":{"name":"demo"},"consentedTrust":"low","revoked":false}]}`))
+			_, _ = w.Write([]byte(`{"sessions":[{"name":"sess-1","namespace":"mcp-servers-org","server_ref":{"name":"demo"},"consented_trust":"low","revoked":false}]}`))
 		case "/api/v1/runtime/sessions/mcp-servers-org/sess-1":
-			_, _ = w.Write([]byte(`{"session":{"name":"sess-1","namespace":"mcp-servers-org","serverRef":{"name":"demo"},"consentedTrust":"low","revoked":false}}`))
+			_, _ = w.Write([]byte(`{"session":{"name":"sess-1","namespace":"mcp-servers-org","server_ref":{"name":"demo"},"consented_trust":"low","revoked":false}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -73,7 +73,7 @@ func TestPlatformGovernanceListGetThroughCLI(t *testing.T) {
 			name:       "grant get",
 			args:       []string{"grant", "get", "demo-grant", "--namespace", "mcp-servers-org"},
 			wantPath:   "/api/v1/runtime/grants/mcp-servers-org/demo-grant",
-			wantOutput: []string{`"name": "demo-grant"`, `"maxTrust": "high"`},
+			wantOutput: []string{`"name": "demo-grant"`, `"max_trust": "high"`},
 		},
 		{
 			name:       "session list",
@@ -86,7 +86,7 @@ func TestPlatformGovernanceListGetThroughCLI(t *testing.T) {
 			name:       "session get",
 			args:       []string{"session", "get", "sess-1", "--namespace", "mcp-servers-org"},
 			wantPath:   "/api/v1/runtime/sessions/mcp-servers-org/sess-1",
-			wantOutput: []string{`"name": "sess-1"`, `"consentedTrust": "low"`},
+			wantOutput: []string{`"name": "sess-1"`, `"consented_trust": "low"`},
 		},
 	}
 	for _, tt := range tests {

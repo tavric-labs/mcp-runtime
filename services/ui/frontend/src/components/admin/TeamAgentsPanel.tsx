@@ -30,10 +30,13 @@ export function TeamAgentsPanel({ team, members }: Props) {
       return cursor && !params.includes(cursor) ? cursor : undefined;
     },
   });
-  const agents = [...new Map((query.data?.pages.flatMap(page => page.agents) ?? []).map(agent => [agent.id, agent])).values()];
+  // Active agents first, then newest, so a long tail of deactivated agents
+  // (automated audits leave dozens) does not bury the ones in use.
+  const agents = [...new Map((query.data?.pages.flatMap(page => page.agents) ?? []).map(agent => [agent.id, agent])).values()]
+    .sort((a, b) => Number(b.status === "active") - Number(a.status === "active") || (b.created_at || "").localeCompare(a.created_at || "") || a.id.localeCompare(b.id));
   const columns = buildColumns<AgentRecord>([
-    { id: "name", header: "Agent", rowHeader: true, sortValue: agent => agent.name, cell: agent => <a className="link-button" href={`#/agents?team=${encodeURIComponent(team.slug)}&agent=${encodeURIComponent(agent.id)}`}>{agent.name}</a> },
-    { id: "status", header: "Status", cell: agent => <StatusBadge tone={agent.status === "active" ? "ready" : "attention"}>{agent.status === "active" ? "Active" : "Inactive"}</StatusBadge> },
+    { id: "name", header: "Agent", rowHeader: true, sortValue: agent => agent.name, cell: agent => <a className={agent.status === "active" ? "link-button" : "link-button agent-row-quiet"} href={`#/agents?team=${encodeURIComponent(team.slug)}&agent=${encodeURIComponent(agent.id)}`}>{agent.name}</a> },
+    { id: "status", header: "Status", cell: agent => <StatusBadge tone={agent.status === "active" ? "ready" : "neutral"}>{agent.status === "active" ? "Active" : "Inactive"}</StatusBadge> },
     { id: "id", header: "Agent ID", cell: agent => <span className="copy-row"><span className="copy-value" title={agent.id}>{agent.id}</span><CopyButton value={agent.id} label={`Copy agent ID ${agent.id}`} /></span> },
     { id: "creator", header: "Created by", cell: agent => {
       const member = members?.find(row => row.user_id === agent.created_by);
@@ -48,7 +51,7 @@ export function TeamAgentsPanel({ team, members }: Props) {
       <h2 className="section-title" id="team-agents-title">Agents of {team.name || team.slug}</h2>
       <a className="link-button" href={`#/agents?team=${encodeURIComponent(team.slug)}`}>Manage team agents</a>
     </div>
-    <p className="section-note">Includes active and inactive agents owned by this team. Open an agent for its grants, sessions, recorded certificates and tool activity. The creator identifies who registered the agent; it does not identify every human who uses it.</p>
+    <p className="section-note">Active agents are listed first, then inactive ones, newest first. Open an agent for its grants, sessions, recorded certificates and tool activity. The creator identifies who registered the agent; it does not identify every human who uses it.</p>
     {query.isPending ? <LoadingState label={`Loading agents of ${team.name || team.slug}…`} testId="team-agents-loading" /> : null}
     {query.error ? <ErrorState title="Team agents could not be loaded." detail={readableError(query.error, "Could not load team agents. Try again.")} onRetry={() => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())} testId="team-agents-error" /> : null}
     {query.data ? <>

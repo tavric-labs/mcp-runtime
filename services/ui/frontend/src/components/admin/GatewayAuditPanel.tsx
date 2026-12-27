@@ -38,10 +38,14 @@ function Decision({ event }: { event: GatewayEvent }) {
 
 export function GatewayAuditPanel() {
   const [enabled, setEnabled] = useState(false);
+  const [deniedOnly, setDeniedOnly] = useState(false);
   const query = useQuery({ queryKey: [ADMIN_QUERY_KEY, "gateway-audit"], queryFn: () => listEvents({ limit: "100" }), enabled });
   const teamsQuery = useTeams(enabled);
   const teamNames = new Map((teamsQuery.data ?? []).map((team) => [team.id, team.name || team.slug]));
   const team = (id: string) => id ? <span title={id}>{actorLabel(id, teamNames)}</span> : "Not recorded";
+  const events = query.data ?? [];
+  // Monitor-mode "would be denied" calls count: they are what enforce mode would block.
+  const denied = events.filter((event) => decisionTone(event.decision) === "attention" || event.payload?.would_deny === true);
   const columns = buildColumns<GatewayEvent>([
     { id: "time", header: "Time", rowHeader: true, sortValue: (event) => Date.parse(event.timestamp ?? "") || 0, cell: (event) => <span title={formatAbsolute(event.timestamp)}>{formatTimestamp(event.timestamp)}</span> },
     { id: "server", header: "Server", sortValue: (event) => event.server ? `${event.namespace || "?"}/${event.server}` : "", cell: (event) => event.server ? `${event.namespace || "?"}/${event.server}` : "Not recorded" },
@@ -56,6 +60,12 @@ export function GatewayAuditPanel() {
     <h2 className="section-title">Gateway decisions</h2>
     <p className="section-note">The latest 100 gateway decisions. Use this to see which grant and session allowed or denied each call.</p>
     <Button variant="secondary" busy={enabled && query.isFetching && !query.isPending} onClick={() => { if (enabled) void query.refetch(); else setEnabled(true); }}>{query.data ? "Refresh decisions" : "Load decisions"}</Button>
-    {enabled ? query.isPending ? <LoadingState label="Loading gateway decisions…" /> : query.error ? <ErrorState title="Could not load gateway decisions. This does not mean there were none." detail={readableError(query.error, "The gateway decisions request failed. Try again.")} onRetry={() => void query.refetch()} /> : <DataTable columns={columns} rows={query.data ?? []} rowKey={(event) => JSON.stringify(event)} caption="Recent gateway decisions with the grant and session that matched." regionLabel="Gateway decision events" testId="gateway-audit-table" emptyMessage="No gateway decisions yet. They appear after an agent uses a tool through the gateway." /> : null}
+    {enabled ? query.isPending ? <LoadingState label="Loading gateway decisions…" /> : query.error ? <ErrorState title="Could not load gateway decisions. This does not mean there were none." detail={readableError(query.error, "The gateway decisions request failed. Try again.")} onRetry={() => void query.refetch()} /> : <>
+      <div className="gateway-audit-bar">
+        <p className="refresh-status" role="status" data-testid="gateway-audit-status">{events.length === 1 ? "1 decision" : `${events.length} decisions`} loaded, {denied.length} denied · updated <time dateTime={new Date(query.dataUpdatedAt).toISOString()}>{new Date(query.dataUpdatedAt).toLocaleTimeString()}</time></p>
+        {events.length ? <label className="row-toggle"><input type="checkbox" checked={deniedOnly} onChange={(event) => setDeniedOnly(event.target.checked)} data-testid="gateway-audit-denied-only" /><span>Only denied or would-be-denied calls</span></label> : null}
+      </div>
+      <DataTable columns={columns} rows={deniedOnly ? denied : events} rowKey={(event) => JSON.stringify(event)} caption="Recent gateway decisions with the grant and session that matched." regionLabel="Gateway decision events" testId="gateway-audit-table" emptyMessage={deniedOnly && events.length ? `None of the ${events.length} loaded decisions was a denial.` : "No gateway decisions yet. They appear after an agent uses a tool through the gateway."} />
+    </> : null}
   </section>;
 }

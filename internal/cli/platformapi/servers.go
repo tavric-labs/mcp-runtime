@@ -11,11 +11,12 @@ import (
 	"net/url"
 	"strings"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
 	mcpv1alpha1 "mcp-runtime/api/v1alpha1"
 	"mcp-runtime/pkg/controlplane"
 )
+
+// ServerCondition is the API view of a server status condition.
+type ServerCondition = controlplane.ServerCondition
 
 // ServerListItem is one row from the platform API runtime servers list.
 type ServerListItem struct {
@@ -24,29 +25,29 @@ type ServerListItem struct {
 	UID                string                           `json:"uid,omitempty"`
 	TeamID             string                           `json:"team_id,omitempty"`
 	Image              string                           `json:"image,omitempty"`
-	ImageTag           string                           `json:"imageTag,omitempty"`
+	ImageTag           string                           `json:"image_tag,omitempty"`
 	Description        string                           `json:"description,omitempty"`
 	Ready              string                           `json:"ready"`
 	Status             string                           `json:"status"`
 	Message            string                           `json:"message,omitempty"`
-	Conditions         []metav1.Condition               `json:"conditions,omitempty"`
+	Conditions         []ServerCondition                `json:"conditions,omitempty"`
 	Generation         int64                            `json:"generation,omitempty"`
 	Labels             map[string]string                `json:"labels"`
 	CreatedAt          string                           `json:"created_at"`
 	Endpoint           string                           `json:"endpoint,omitempty"`
-	AuthMode           string                           `json:"authMode,omitempty"`
-	AuthHeaders        []string                         `json:"authHeaders,omitempty"`
-	CredentialPresence string                           `json:"credentialPresence,omitempty"`
-	GatewayEnabled     bool                             `json:"gatewayEnabled"`
-	ServicePort        int32                            `json:"servicePort,omitempty"`
+	AuthMode           string                           `json:"auth_mode,omitempty"`
+	AuthHeaders        []string                         `json:"auth_headers,omitempty"`
+	CredentialPresence string                           `json:"credential_presence,omitempty"`
+	GatewayEnabled     bool                             `json:"gateway_enabled"`
+	ServicePort        int32                            `json:"service_port,omitempty"`
 	Tools              []ToolConfig                     `json:"tools,omitempty"`
 	Prompts            []mcpv1alpha1.InventoryItem      `json:"prompts,omitempty"`
 	Resources          []mcpv1alpha1.InventoryItem      `json:"resources,omitempty"`
 	Tasks              []mcpv1alpha1.InventoryItem      `json:"tasks,omitempty"`
-	LiveInventory      *LiveInventory                   `json:"liveInventory,omitempty"`
-	LiveInventoryError string                           `json:"liveInventoryError,omitempty"`
+	LiveInventory      *LiveInventory                   `json:"live_inventory,omitempty"`
+	LiveInventoryError string                           `json:"live_inventory_error,omitempty"`
 	AccessJSON         map[string]any                   `json:"access_json,omitempty"`
-	RuntimeStatus      controlplane.ServerRuntimeStatus `json:"runtimeStatus"`
+	RuntimeStatus      controlplane.ServerRuntimeStatus `json:"runtime_status"`
 	Egress             *controlplane.ServerEgressInfo   `json:"egress,omitempty"`
 }
 
@@ -60,8 +61,8 @@ type LivePromptArgument struct {
 // result observed by the platform runtime API. It is cached and may be absent
 // until the first probe completes.
 type LiveInventory struct {
-	FetchedAt       string         `json:"fetchedAt"`
-	ProtocolVersion string         `json:"protocolVersion,omitempty"`
+	FetchedAt       string         `json:"fetched_at"`
+	ProtocolVersion string         `json:"protocol_version,omitempty"`
 	Tools           []LiveTool     `json:"tools"`
 	Prompts         []LivePrompt   `json:"prompts"`
 	Resources       []LiveResource `json:"resources"`
@@ -100,9 +101,9 @@ type runtimeServerItemResponse struct {
 type ToolConfig struct {
 	Name          string            `json:"name"`
 	Description   string            `json:"description,omitempty"`
-	RequiredTrust string            `json:"requiredTrust,omitempty"`
-	SideEffect    string            `json:"sideEffect,omitempty"`
-	RiskLevel     string            `json:"riskLevel,omitempty"`
+	RequiredTrust string            `json:"required_trust,omitempty"`
+	SideEffect    string            `json:"side_effect,omitempty"`
+	RiskLevel     string            `json:"risk_level,omitempty"`
 	Labels        map[string]string `json:"labels,omitempty"`
 }
 

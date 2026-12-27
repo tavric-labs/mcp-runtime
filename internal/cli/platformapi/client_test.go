@@ -132,7 +132,7 @@ func TestGetRuntimeServer(t *testing.T) {
 			if r.Header.Get("x-api-key") != "token-1" {
 				t.Fatalf("x-api-key = %q, want token-1", r.Header.Get("x-api-key"))
 			}
-			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"server":{"name":"demo","namespace":"mcp-team-acme","runtimeStatus":{"connectionState":"ready","lastSessionState":"none"},"egress":{"hosts":["www.googleapis.com"],"ports":[443],"approved":true}}}`))}, nil
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"server":{"name":"demo","namespace":"mcp-team-acme","runtime_status":{"connection_state":"ready","last_session_state":"none"},"egress":{"hosts":["www.googleapis.com"],"ports":[443],"approved":true}}}`))}, nil
 		})},
 	}
 
@@ -388,7 +388,7 @@ func TestPlatformClientTeamAndServerRoutes(t *testing.T) {
 				}
 				return &http.Response{
 					StatusCode: http.StatusOK,
-					Body:       io.NopCloser(strings.NewReader(`{"servers":[{"name":"demo","namespace":"mcp-team-core","uid":"server-uid","authMode":"header","authHeaders":["X-API-Key"],"credentialPresence":"all","gatewayEnabled":true,"servicePort":8080,"tools":[{"name":"lookup"}],"prompts":[{"name":"summary"}],"liveInventory":{"fetchedAt":"2026-10-16T12:00:00Z","protocolVersion":"2025-06-18","tools":[{"name":"lookup","inputSchema":{"type":"object"}}],"prompts":[{"name":"summary","arguments":[{"name":"id","required":true}]}],"resources":[{"uri":"file:///readme","mimeType":"text/plain"}],"extensions":{"io.modelcontextprotocol/skills":{"directoryRead":true}}},"liveInventoryError":""}]}`)),
+					Body:       io.NopCloser(strings.NewReader(`{"servers":[{"name":"demo","namespace":"mcp-team-core","uid":"server-uid","auth_mode":"header","auth_headers":["X-API-Key"],"credential_presence":"all","gateway_enabled":true,"service_port":8080,"tools":[{"name":"lookup"}],"prompts":[{"name":"summary"}],"live_inventory":{"fetched_at":"2026-10-16T12:00:00Z","protocol_version":"2025-06-18","tools":[{"name":"lookup","inputSchema":{"type":"object"}}],"prompts":[{"name":"summary","arguments":[{"name":"id","required":true}]}],"resources":[{"uri":"file:///readme","mimeType":"text/plain"}],"extensions":{"io.modelcontextprotocol/skills":{"directoryRead":true}}},"live_inventory_error":""}]}`)),
 				}, nil
 			case r.Method == http.MethodGet && r.URL.Path == "/api/v1/auth/me":
 				return &http.Response{

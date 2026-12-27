@@ -18,6 +18,20 @@ function response(json: unknown, status = 200) {
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe("TeamAgentsPanel", () => {
+  it("lists active agents first and keeps inactive ones visually quiet", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => response({ agents: [
+      { ...agent, id: "agt-old-1", name: "qa-audit-1", status: "inactive", created_at: "2026-10-25T10:00:00Z" },
+      { ...agent, id: "agt-old-2", name: "qa-audit-2", status: "inactive", created_at: "2026-10-26T10:00:00Z" },
+      agent,
+    ] })));
+    mount();
+    const rows = within(await screen.findByTestId("team-agents-table")).getAllByTestId("team-agents-table-row");
+    expect(rows.map(row => within(row).getByRole("link").textContent)).toEqual(["Build agent", "qa-audit-2", "qa-audit-1"]);
+    expect(within(rows[0]).getByRole("link")).not.toHaveClass("agent-row-quiet");
+    expect(within(rows[1]).getByRole("link")).toHaveClass("agent-row-quiet");
+    expect(within(rows[1]).getByText("Inactive").closest(".badge")).toHaveClass("badge-neutral");
+  });
+
   it("loads every cursor page and labels partial counts honestly", async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => String(input).includes("cursor=next")

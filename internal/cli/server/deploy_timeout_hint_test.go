@@ -15,7 +15,7 @@ import (
 func TestDeployTimeoutHintExplainsStrictIngressReadiness(t *testing.T) {
 	server := platformapi.ServerListItem{
 		Name: "demo", Status: "PartiallyReady", Ready: "1/1",
-		Conditions: []metav1.Condition{
+		Conditions: []platformapi.ServerCondition{
 			{Type: "DeploymentReady", Status: metav1.ConditionTrue},
 			{Type: "IngressReady", Status: metav1.ConditionFalse, Reason: "PartiallyReady"},
 		},
@@ -31,7 +31,7 @@ func TestDeployTimeoutHintExplainsStrictIngressReadiness(t *testing.T) {
 func TestDeployTimeoutHintSilentWhenIngressIsNotTheBlocker(t *testing.T) {
 	server := platformapi.ServerListItem{
 		Name: "demo", Status: "Pending", Ready: "0/1",
-		Conditions: []metav1.Condition{
+		Conditions: []platformapi.ServerCondition{
 			{Type: "DeploymentReady", Status: metav1.ConditionFalse},
 			{Type: "IngressReady", Status: metav1.ConditionTrue},
 		},

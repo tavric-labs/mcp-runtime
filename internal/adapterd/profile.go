@@ -8,7 +8,8 @@ import (
 
 const (
 	// ProtocolVersion is the management API version shared by the daemon and the Dock app.
-	ProtocolVersion = 1
+	// Version 2 renamed every field to snake_case.
+	ProtocolVersion = 2
 	// LocalTokenHeader is the per-profile loopback credential. It is never forwarded upstream.
 	LocalTokenHeader = "X-MCP-Runtime-Local-Token" // #nosec G101 -- HTTP header name; no credential value is embedded.
 	// DefaultListenAddr is the single loopback listener shared by every profile path.
@@ -23,18 +24,18 @@ type Profile struct {
 	Namespace      string    `json:"namespace,omitempty"`
 	Team           string    `json:"team,omitempty"`
 	Agent          string    `json:"agent,omitempty"`
-	PlatformURL    string    `json:"platformUrl,omitempty"`
-	RuntimeURL     string    `json:"runtimeUrl"`
+	PlatformURL    string    `json:"platform_url,omitempty"`
+	RuntimeURL     string    `json:"runtime_url"`
 	Human          string    `json:"human,omitempty"`
 	Session        string    `json:"session,omitempty"`
-	SessionExpires time.Time `json:"sessionExpires,omitempty"`
-	TrustDomain    string    `json:"trustDomain,omitempty"`
-	CreatedAt      time.Time `json:"createdAt"`
-	CertExpires    time.Time `json:"certExpires,omitempty"`
-	AuthState      string    `json:"authState"`
-	OAuthRequired  *bool     `json:"oauthRequired,omitempty"`
-	LastError      string    `json:"lastError,omitempty"`
-	RenewalError   string    `json:"renewalError,omitempty"`
+	SessionExpires time.Time `json:"session_expires,omitempty"`
+	TrustDomain    string    `json:"trust_domain,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+	CertExpires    time.Time `json:"cert_expires,omitempty"`
+	AuthState      string    `json:"auth_state"`
+	OAuthRequired  *bool     `json:"oauth_required,omitempty"`
+	LastError      string    `json:"last_error,omitempty"`
+	RenewalError   string    `json:"renewal_error,omitempty"`
 }
 
 const (

@@ -1,10 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 
 import { TeamMembershipPanel } from "./TeamMembershipPanel";
 import { UsageMetrics } from "../usage/UsageMetrics";
 import { RecentActivityTable, ServerUsageRanking, ServerUsageTable, ToolUsageTable } from "../usage/UsageTables";
-import { Button } from "../../ui/Button";
+import { Button, ButtonLink } from "../../ui/Button";
 import { SelectField } from "../../ui/Field";
 import { FilterBar } from "../../ui/FilterBar";
 import { PageHeader } from "../../ui/PageHeader";
@@ -39,6 +39,10 @@ export function ActivityWorkspace({ auth, onSignIn }: ActivityWorkspaceProps) {
     queryKey: ["user", "usage", windowDays, server],
     queryFn: () => readUserUsage(windowDays, server || undefined),
     enabled,
+    // Changing a filter keeps the filters and the current figures on screen
+    // (marked as updating) instead of swapping the page for a skeleton, which
+    // also dropped keyboard focus from the filter that was just changed.
+    placeholderData: keepPreviousData,
   });
 
   const teamsQuery = useQuery({
@@ -99,20 +103,27 @@ export function ActivityWorkspace({ auth, onSignIn }: ActivityWorkspaceProps) {
         <EmptyState
           icon="activity"
           title="This page is for team members."
-          detail="Administrators see platform-wide activity in Administration → Requests."
+          detail="Activity lists requests in a member’s own namespaces. You are signed in as an administrator, so nothing is missing here: requests and decisions for the whole platform are in Administration → Requests."
           testId="activity-admin-hidden"
+          action={
+            <ButtonLink variant="primary" icon="activity" href="#/admin/requests">
+              Open Requests
+            </ButtonLink>
+          }
         />
       </>
     );
   }
 
-  const windowLabel = WINDOW_OPTIONS.find((option) => option.value === String(windowDays))?.label ?? "";
-  const scope = server ? `${server}, ${windowLabel.toLowerCase()}` : `your namespaces, ${windowLabel.toLowerCase()}`;
+  const labelFor = (days: number) =>
+    WINDOW_OPTIONS.find((option) => option.value === String(days))?.label ?? `Last ${days} days`;
+  const windowLabel = labelFor(windowDays);
+  const updating = usageQuery.isPlaceholderData;
 
   const header = (
     <PageHeader
       title="Activity"
-      description="Gateway decisions for the MCP servers in your user and team namespaces."
+      description="Requests that agents made to the MCP servers in your own and your teams’ namespaces, and whether the gateway allowed or denied each one."
       actions={
         <Button
           variant="secondary"
@@ -144,55 +155,8 @@ export function ActivityWorkspace({ auth, onSignIn }: ActivityWorkspaceProps) {
       )}
   </>);
 
-  if (usageQuery.isPending) {
-    return (
-      <>
-        {header}
-        {membershipSection}
-        <LoadingState label="Loading your activity…" testId="activity-loading" />
-      </>
-    );
-  }
-
-  if (usageQuery.error instanceof UnauthorizedError) {
-    return (
-      <>
-        {header}
-        {membershipSection}
-        <ErrorState
-          title="Your session expired."
-          detail="Sign in again to see your activity."
-          onRetry={onSignIn}
-          retryLabel="Sign in"
-          testId="activity-unauthorized"
-        />
-      </>
-    );
-  }
-
-  if (usageQuery.error) {
-    return (
-      <>
-        {header}
-        {membershipSection}
-        <ErrorState
-          title="Activity is unavailable."
-          detail={readableError(usageQuery.error, "Could not load activity. This does not mean there was none. Try again.")}
-          onRetry={() => void usageQuery.refetch()}
-          testId="activity-error"
-        />
-      </>
-    );
-  }
-
-  const usage = usageQuery.data;
-  const servers = usage?.servers ?? [];
-  const tools = usage?.tools ?? [];
-
-  return (
+  const filters = (
     <>
-      {header}
-
       <FilterBar label="Filter activity">
         <SelectField
           label="Server"
@@ -209,46 +173,148 @@ export function ActivityWorkspace({ auth, onSignIn }: ActivityWorkspaceProps) {
           onChange={(event) => setWindowDays(Number(event.target.value))}
         />
       </FilterBar>
+      <p className="activity-context" role="status" data-testid="activity-context">
+        <span>
+          Showing: <strong>{windowLabel}</strong> · <strong>{server || "All servers"}</strong>
+          {server ? "" : " in your namespaces"}
+        </span>
+        <span>
+          {usageQuery.isPending || updating
+            ? "Updating…"
+            : usageQuery.error
+              ? "Not loaded"
+              : `Updated ${new Date(usageQuery.dataUpdatedAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`}
+        </span>
+      </p>
+    </>
+  );
 
-      {usage ? <UsageMetrics totals={usage.totals} scope={scope} /> : null}
+  if (usageQuery.isPending) {
+    return (
+      <>
+        {header}
+        {filters}
+        <LoadingState label="Loading your activity…" testId="activity-loading" />
+        {membershipSection}
+      </>
+    );
+  }
 
-      {servers.length > 0 ? (
-        <section className="section">
-          <div className="section-head">
-            <h2 className="section-title" id="activity-ranking-title">
-              Requests by server
-            </h2>
-            <p className="section-note">Totals for the selected window, not a trend over time.</p>
-          </div>
-          <ServerUsageRanking rows={servers} />
-        </section>
-      ) : null}
+  if (usageQuery.error instanceof UnauthorizedError) {
+    return (
+      <>
+        {header}
+        <ErrorState
+          title="Your session expired."
+          detail="Sign in again to see your activity."
+          onRetry={onSignIn}
+          retryLabel="Sign in"
+          testId="activity-unauthorized"
+        />
+        {membershipSection}
+      </>
+    );
+  }
 
-      <section className="section">
-        <div className="section-head">
-          <h2 className="section-title" id="activity-servers-title">
-            Servers
-          </h2>
-        </div>
-        <ServerUsageTable rows={servers} />
-      </section>
+  if (usageQuery.error) {
+    return (
+      <>
+        {header}
+        {filters}
+        <ErrorState
+          title="Activity is unavailable."
+          detail={readableError(usageQuery.error, "Could not load activity. This does not mean there was none. Try again.")}
+          onRetry={() => void usageQuery.refetch()}
+          testId="activity-error"
+        />
+        {membershipSection}
+      </>
+    );
+  }
 
-      <section className="section">
-        <div className="section-head">
-          <h2 className="section-title" id="activity-tools-title">
-            Tools
-          </h2>
-        </div>
-        <ToolUsageTable rows={tools} />
-      </section>
+  const usage = usageQuery.data;
+  const servers = usage?.servers ?? [];
+  const tools = usage?.tools ?? [];
+  const recent = usage?.recent ?? [];
+  // While a new filter loads, the figures on screen still belong to the
+  // previous time range, so they are labelled with the range they cover.
+  const shownWindow = labelFor(usage?.window_days ?? windowDays).toLowerCase();
+  const scope = server && !updating ? `${server}, ${shownWindow}` : `your namespaces, ${shownWindow}`;
+  const nothingYet =
+    !!usage && !usage.totals.events && servers.length === 0 && tools.length === 0 && recent.length === 0;
 
-      <section className="section">
-        <div className="section-head">
-          <h2 className="section-title" id="activity-recent-title">Recent activity</h2>
-          <p className="section-note">Allowed is a gateway policy decision, not proof the tool succeeded.</p>
-        </div>
-        <RecentActivityTable rows={usage?.recent ?? []} />
-      </section>
+  return (
+    <>
+      {header}
+      {filters}
+
+      <div className={updating ? "activity-results is-updating" : "activity-results"} aria-busy={updating}>
+        {usage ? <UsageMetrics totals={usage.totals} scope={scope} /> : null}
+
+        {nothingYet ? (
+          <EmptyState
+            icon="activity"
+            title={`No activity in the ${shownWindow}${server ? ` for ${server}` : ""}`}
+            detail={
+              <>
+                This is expected until an agent is in use: requests appear here after an agent calls a tool on one
+                of your servers through the gateway.
+                {windowDays < 90 ? " Try a longer time range above, or connect an agent to a server." : " Connect an agent to a server to see its calls."}
+              </>
+            }
+            testId="activity-empty"
+            action={
+              <ButtonLink variant="secondary" icon="server" href="#/servers">
+                Open server catalog
+              </ButtonLink>
+            }
+          />
+        ) : (
+          <>
+            {servers.length > 0 ? (
+              <section className="section" aria-labelledby="activity-ranking-title">
+                <div className="section-head">
+                  <h2 className="section-title" id="activity-ranking-title">
+                    Requests by server
+                  </h2>
+                  <p className="section-note">Totals for the {shownWindow}, not a trend over time.</p>
+                </div>
+                <ServerUsageRanking rows={servers} />
+              </section>
+            ) : null}
+
+            <section className="section" aria-labelledby="activity-servers-title">
+              <div className="section-head">
+                <h2 className="section-title" id="activity-servers-title">
+                  Servers
+                </h2>
+                <p className="section-note">Request counts per server in the {shownWindow}.</p>
+              </div>
+              <ServerUsageTable rows={servers} />
+            </section>
+
+            <section className="section" aria-labelledby="activity-tools-title">
+              <div className="section-head">
+                <h2 className="section-title" id="activity-tools-title">
+                  Tools
+                </h2>
+                <p className="section-note">Request counts per tool in the {shownWindow}.</p>
+              </div>
+              <ToolUsageTable rows={tools} />
+            </section>
+
+            <section className="section" aria-labelledby="activity-recent-title">
+              <div className="section-head">
+                <h2 className="section-title" id="activity-recent-title">Recent activity</h2>
+                <p className="section-note">
+                  The most recent requests. Allowed is a gateway policy decision, not proof the tool succeeded.
+                </p>
+              </div>
+              <RecentActivityTable rows={recent} />
+            </section>
+          </>
+        )}
+      </div>
 
       {membershipSection}
     </>

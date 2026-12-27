@@ -30,14 +30,14 @@ export type InventoryDetail = InventoryItem & {
   mimeType?: string;
 };
 
-// GET /runtime/servers's liveInventory field
+// GET /runtime/servers's live_inventory field
 // (services/runtime-api/internal/runtimeapi/live_inventory.go): what the
 // server itself reported the last time its live MCP session was inspected,
 // as opposed to `prompts`/`resources`/`tasks` below, which are declared on
 // the MCPServer spec and may drift from what the server actually serves.
 export type LiveInventory = {
-  fetchedAt?: string;
-  protocolVersion?: string;
+  fetched_at?: string;
+  protocol_version?: string;
   tools?: Array<{ name: string; description?: string }>;
   prompts?: Array<InventoryItem & { arguments?: PromptArgument[] }>;
   resources?: Array<Partial<InventoryItem> & { uri?: string; mimeType?: string }>;
@@ -95,12 +95,12 @@ export type ServerObservabilityMetrics = {
 
 export type ServerRuntimeStatus = {
   transport?: string;
-  connectionState?: string;
-  authSource?: string;
-  lastProbeTime?: string;
-  lastError?: { reason: string; message: string; observedAt: string };
-  lastSession?: { id: string; namespace?: string; usedAt: string; toolName?: string };
-  lastSessionState?: "observed" | "none" | "unavailable" | string;
+  connection_state?: string;
+  auth_source?: string;
+  last_probe_time?: string;
+  last_error?: { reason: string; message: string; observed_at: string };
+  last_session?: { id: string; namespace?: string; used_at: string; tool_name?: string };
+  last_session_state?: "observed" | "none" | "unavailable" | string;
 };
 
 export type ServerSummary = {
@@ -114,25 +114,25 @@ export type ServerSummary = {
   status: string;
   created_at?: string;
   endpoint?: string;
-  authMode?: string;
-  gatewayEnabled?: boolean;
-  authHeaders?: string[];
-  credentialPresence?: string;
+  auth_mode?: string;
+  gateway_enabled?: boolean;
+  auth_headers?: string[];
+  credential_presence?: string;
   // The server's declared tools, with the governance metadata the gateway
   // enforces. Same shape as the catalog rows, scoped to this server.
   tools?: Array<{
     name?: string;
     description?: string;
-    requiredTrust?: string;
-    sideEffect?: string;
-    riskLevel?: string;
+    required_trust?: string;
+    side_effect?: string;
+    risk_level?: string;
   }>;
   prompts?: InventoryItem[];
   resources?: InventoryItem[];
   tasks?: InventoryItem[];
-  liveInventory?: LiveInventory | null;
-  liveInventoryError?: string;
-  runtimeStatus?: ServerRuntimeStatus;
+  live_inventory?: LiveInventory | null;
+  live_inventory_error?: string;
+  runtime_status?: ServerRuntimeStatus;
   // The full MCP client config for this server ({"mcpServers": {...}}), only
   // present when the runtime resolved a public connect endpoint for it.
   access_json?: Record<string, unknown>;
@@ -217,10 +217,10 @@ export type ServerAuthInfo = {
   detail: string;
 };
 
-export function serverAuthInfo(server?: Pick<ServerSummary, "authMode" | "authHeaders" | "credentialPresence">): ServerAuthInfo {
-  if (server?.authMode === "header") {
-    const names = (server.authHeaders || []).filter((name) => name.trim()).join(", ");
-    const presence = server.credentialPresence === "all" ? "all" : "any";
+export function serverAuthInfo(server?: Pick<ServerSummary, "auth_mode" | "auth_headers" | "credential_presence">): ServerAuthInfo {
+  if (server?.auth_mode === "header") {
+    const names = (server.auth_headers || []).filter((name) => name.trim()).join(", ");
+    const presence = server.credential_presence === "all" ? "all" : "any";
     const fill =
       presence === "all"
         ? "Fill every header. An empty header is rejected."
@@ -233,7 +233,7 @@ export function serverAuthInfo(server?: Pick<ServerSummary, "authMode" | "authHe
         : `This server expects caller credential headers. Presence is ${presence}. ${fill}`,
     };
   }
-  if (server?.authMode === "oauth") {
+  if (server?.auth_mode === "oauth") {
     return {
       label: "OAuth",
       tone: "info",
@@ -276,11 +276,11 @@ export function serverTasks(server: ServerSummary): string[] {
 }
 
 export function serverPromptDetails(server: ServerSummary): InventoryDetail[] {
-  return mergedInventoryDetails(server.prompts, server.liveInventory?.prompts);
+  return mergedInventoryDetails(server.prompts, server.live_inventory?.prompts);
 }
 
 export function serverResourceDetails(server: ServerSummary): InventoryDetail[] {
-  return mergedInventoryDetails(server.resources, server.liveInventory?.resources);
+  return mergedInventoryDetails(server.resources, server.live_inventory?.resources);
 }
 
 export function serverTaskDetails(server: ServerSummary): InventoryDetail[] {
@@ -327,9 +327,9 @@ export function isServerReady(server: ServerSummary): boolean {
 // --- Phase 4: admin governance and operations -------------------------------
 
 export type SubjectRef = {
-  humanID?: string;
-  agentID?: string;
-  teamID?: string;
+  human_id?: string;
+  agent_id?: string;
+  team_id?: string;
 };
 
 export type ServerRef = {
@@ -341,11 +341,11 @@ export type GrantSummary = {
   mode?: "enforce" | "monitor";
   name: string;
   namespace: string;
-  serverRef?: ServerRef;
+  server_ref?: ServerRef;
   subject?: SubjectRef;
-  maxTrust?: string;
-  allowedSideEffects?: string[];
-  expiresAt?: string;
+  max_trust?: string;
+  allowed_side_effects?: string[];
+  expires_at?: string;
   disabled: boolean;
   created_at?: string;
 };
@@ -353,16 +353,16 @@ export type GrantSummary = {
 export type SessionSummary = {
   name: string;
   namespace: string;
-  serverRef?: ServerRef;
+  server_ref?: ServerRef;
   subject?: SubjectRef;
-  consentedTrust?: string;
+  consented_trust?: string;
   revoked: boolean;
-  expiresAt?: string;
-  grantName?: string;
-  grantNamespace?: string;
-  revokedAt?: string;
-  revocationCause?: string;
-  policyVersion?: string;
+  expires_at?: string;
+  grant_name?: string;
+  grant_namespace?: string;
+  revoked_at?: string;
+  revocation_cause?: string;
+  policy_version?: string;
   created_at?: string;
 };
 
@@ -530,7 +530,7 @@ export function subjectLabel(subject: SubjectRef | undefined): string {
   if (!subject) {
     return "—";
   }
-  return [subject.humanID, subject.agentID, subject.teamID].filter(Boolean).join(" / ") || "—";
+  return [subject.human_id, subject.agent_id, subject.team_id].filter(Boolean).join(" / ") || "—";
 }
 
 export function accessKey(item: { name: string; namespace: string }): string {

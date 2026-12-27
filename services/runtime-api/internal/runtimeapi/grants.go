@@ -33,7 +33,7 @@ func (s *AccessService) HandleRuntimeGrants(w http.ResponseWriter, r *http.Reque
 		s.handleRuntimeGrantApply(w, r)
 	default:
 		w.Header().Set("allow", "GET, POST")
-		writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		writeAccessError(w, http.StatusMethodNotAllowed, "method_not_allowed")
 	}
 }
 
@@ -43,7 +43,7 @@ func (s *AccessService) HandleGrantItemPath(w http.ResponseWriter, r *http.Reque
 	case http.MethodGet:
 		ns, name, err := runtimeaccess.ExtractNamespacedPath(r.URL.Path, "/api/runtime/grants/", 2)
 		if err != nil {
-			writeAPIError(w, http.StatusBadRequest, err.Error())
+			writeAccessError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		s.handleGrantGet(w, r, ns, name)
@@ -51,7 +51,7 @@ func (s *AccessService) HandleGrantItemPath(w http.ResponseWriter, r *http.Reque
 	case http.MethodDelete:
 		ns, name, err := runtimeaccess.ExtractNamespacedResourceDelete(r, "/api/runtime/grants/")
 		if err != nil {
-			writeAPIError(w, http.StatusBadRequest, err.Error())
+			writeAccessError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		s.handleGrantDelete(w, r, ns, name)
@@ -59,7 +59,7 @@ func (s *AccessService) HandleGrantItemPath(w http.ResponseWriter, r *http.Reque
 	case http.MethodPatch:
 		ns, name, err := runtimeaccess.ExtractNamespacedPath(r.URL.Path, "/api/runtime/grants/", 2)
 		if err != nil {
-			writeAPIError(w, http.StatusBadRequest, err.Error())
+			writeAccessError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		s.handleGrantPatch(w, r, ns, name)
@@ -74,18 +74,18 @@ func (s *AccessService) HandleGrantItemPath(w http.ResponseWriter, r *http.Reque
 		return
 	default:
 		w.Header().Set("allow", "GET, POST, PATCH, DELETE")
-		writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		writeAccessError(w, http.StatusMethodNotAllowed, "method_not_allowed")
 	}
 }
 
 func (s *AccessService) handleGrantRevokeSessions(w http.ResponseWriter, r *http.Request, namespace, name string) {
 	if s == nil || s.accessMgr == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "kubernetes not available")
+		writeAccessError(w, http.StatusServiceUnavailable, "kubernetes not available")
 		return
 	}
 	namespace, err := s.scopedAccessWriteNamespaceForPrincipal(r.Context(), namespace)
 	if err != nil {
-		writeAPIError(w, http.StatusForbidden, err.Error())
+		writeAccessError(w, http.StatusForbidden, err.Error())
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -93,21 +93,21 @@ func (s *AccessService) handleGrantRevokeSessions(w http.ResponseWriter, r *http
 	grant, err := s.accessMgr.GetGrant(ctx, name, namespace)
 	if err != nil {
 		code, msg := k8sclient.HTTPStatusFromK8sError(err)
-		writeAPIError(w, code, msg)
+		writeAccessError(w, code, msg)
 		return
 	}
 	allowed, err := s.canAdministerAccessServerRef(ctx, namespace, grant.Spec.ServerRef)
 	if err != nil {
-		writeAPIError(w, http.StatusInternalServerError, "failed to verify server authority")
+		writeAccessError(w, http.StatusInternalServerError, "failed to verify server authority")
 		return
 	}
 	if !allowed {
-		writeAPIError(w, http.StatusForbidden, "forbidden server")
+		writeAccessError(w, http.StatusForbidden, "forbidden server")
 		return
 	}
 	sessions, err := s.accessMgr.ListGrantSessions(ctx, namespace, name)
 	if err != nil {
-		writeAPIError(w, http.StatusInternalServerError, "failed to list grant sessions")
+		writeAccessError(w, http.StatusInternalServerError, "failed to list grant sessions")
 		return
 	}
 	resourceTeam := ""
@@ -120,7 +120,7 @@ func (s *AccessService) handleGrantRevokeSessions(w http.ResponseWriter, r *http
 			p, _ := principalFromContext(r.Context())
 			s.audit.WriteAudit(ctx, auditEvent{UserID: p.Subject, Action: "grant.sessions.revoked", Resource: name, Namespace: namespace, Status: "error", Message: "linked session revocation failed; retry required", AuthIdentity: auditIdentityLabel(p)})
 		}
-		writeAPIError(w, http.StatusInternalServerError, "failed to revoke every grant session; retry revocation")
+		writeAccessError(w, http.StatusInternalServerError, "failed to revoke every grant session; retry revocation")
 		return
 	}
 	for _, session := range sessions.Items {
@@ -146,17 +146,17 @@ func (s *AccessService) handleGrantRevokeSessions(w http.ResponseWriter, r *http
 		message, _ := json.Marshal(map[string]any{"grant": name, "grant_namespace": namespace, "revoked_sessions": revoked, "subject_team_id": string(grant.Spec.Subject.TeamID), "resource_team_id": resourceTeam})
 		s.audit.WriteAudit(ctx, auditEvent{UserID: p.Subject, Action: "grant.sessions.revoked", Resource: name, Namespace: namespace, Status: "success", Message: string(message), AuthIdentity: auditIdentityLabel(p)})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"grant": name, "revokedSessions": revoked})
+	writeJSON(w, http.StatusOK, map[string]any{"grant": name, "revoked_sessions": revoked})
 }
 
 func (s *AccessService) handleGrantGet(w http.ResponseWriter, r *http.Request, namespace, name string) {
 	if s.accessMgr == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "kubernetes not available")
+		writeAccessError(w, http.StatusServiceUnavailable, "kubernetes not available")
 		return
 	}
 	namespace, err := s.scopedNamespaceForPrincipal(r.Context(), namespace)
 	if err != nil {
-		writeAPIError(w, http.StatusForbidden, err.Error())
+		writeAccessError(w, http.StatusForbidden, err.Error())
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -164,11 +164,11 @@ func (s *AccessService) handleGrantGet(w http.ResponseWriter, r *http.Request, n
 	grant, err := s.accessMgr.GetGrant(ctx, name, namespace)
 	if err != nil {
 		code, msg := k8sclient.HTTPStatusFromK8sError(err)
-		writeAPIError(w, code, msg)
+		writeAccessError(w, code, msg)
 		return
 	}
 	if !s.grantVisibleToPrincipal(ctx, *grant) {
-		writeAPIError(w, http.StatusForbidden, "forbidden server")
+		writeAccessError(w, http.StatusForbidden, "forbidden server")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"grant": k8sstore.ToGrantSummary(*grant)})
@@ -176,12 +176,12 @@ func (s *AccessService) handleGrantGet(w http.ResponseWriter, r *http.Request, n
 
 func (s *AccessService) handleGrantDelete(w http.ResponseWriter, r *http.Request, namespace, name string) {
 	if s.accessMgr == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "kubernetes not available")
+		writeAccessError(w, http.StatusServiceUnavailable, "kubernetes not available")
 		return
 	}
 	namespace, err := s.scopedAccessWriteNamespaceForPrincipal(r.Context(), namespace)
 	if err != nil {
-		writeAPIError(w, http.StatusForbidden, err.Error())
+		writeAccessError(w, http.StatusForbidden, err.Error())
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -190,23 +190,23 @@ func (s *AccessService) handleGrantDelete(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		code, msg := k8sclient.HTTPStatusFromK8sError(err)
 		log.Printf("delete grant %s/%s failed before authz (status=%d): %v", namespace, name, code, err)
-		writeAPIError(w, code, fmt.Sprintf("failed to delete grant: %s", msg))
+		writeAccessError(w, code, fmt.Sprintf("failed to delete grant: %s", msg))
 		return
 	}
 	allowed, err := s.canAdministerAccessServerRef(ctx, namespace, grant.Spec.ServerRef)
 	if err != nil {
 		log.Printf("delete grant %s/%s authz lookup failed: %v", namespace, name, err)
-		writeAPIError(w, http.StatusInternalServerError, "failed to verify server reference")
+		writeAccessError(w, http.StatusInternalServerError, "failed to verify server reference")
 		return
 	}
 	if !allowed {
-		writeAPIError(w, http.StatusForbidden, "forbidden server")
+		writeAccessError(w, http.StatusForbidden, "forbidden server")
 		return
 	}
 	if err := s.accessMgr.DeleteGrant(ctx, name, namespace); err != nil {
 		code, msg := k8sclient.HTTPStatusFromK8sError(err)
 		log.Printf("delete grant %s/%s failed (status=%d): %v", namespace, name, code, err)
-		writeAPIError(w, code, fmt.Sprintf("failed to delete grant: %s", msg))
+		writeAccessError(w, code, fmt.Sprintf("failed to delete grant: %s", msg))
 		return
 	}
 	if server, serverErr := s.accessMgr.GetMCPServerRef(ctx, grant.Spec.ServerRef); serverErr == nil && server != nil {
@@ -221,13 +221,13 @@ func (s *AccessService) handleGrantDelete(w http.ResponseWriter, r *http.Request
 
 func (s *AccessService) handleGrantPatch(w http.ResponseWriter, r *http.Request, namespace, name string) {
 	if s.accessMgr == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "kubernetes not available")
+		writeAccessError(w, http.StatusServiceUnavailable, "kubernetes not available")
 		return
 	}
 
 	namespace, err := s.scopedAccessWriteNamespaceForPrincipal(r.Context(), namespace)
 	if err != nil {
-		writeAPIError(w, http.StatusForbidden, err.Error())
+		writeAccessError(w, http.StatusForbidden, err.Error())
 		return
 	}
 
@@ -236,17 +236,17 @@ func (s *AccessService) handleGrantPatch(w http.ResponseWriter, r *http.Request,
 	grant, err := s.accessMgr.GetGrant(ctx, name, namespace)
 	if err != nil {
 		code, msg := k8sclient.HTTPStatusFromK8sError(err)
-		writeAPIError(w, code, msg)
+		writeAccessError(w, code, msg)
 		return
 	}
 	allowed, err := s.canAdministerAccessServerRef(ctx, namespace, grant.Spec.ServerRef)
 	if err != nil {
 		log.Printf("patch grant %s/%s authz lookup failed: %v", namespace, name, err)
-		writeAPIError(w, http.StatusInternalServerError, "failed to verify server reference")
+		writeAccessError(w, http.StatusInternalServerError, "failed to verify server reference")
 		return
 	}
 	if !allowed {
-		writeAPIError(w, http.StatusForbidden, "forbidden server")
+		writeAccessError(w, http.StatusForbidden, "forbidden server")
 		return
 	}
 
@@ -258,15 +258,15 @@ func (s *AccessService) handleGrantPatch(w http.ResponseWriter, r *http.Request,
 	}
 	if req.Mode != nil {
 		if req.Disabled != nil {
-			writeAPIError(w, http.StatusBadRequest, "update mode or disabled separately")
+			writeAccessError(w, http.StatusBadRequest, "update mode or disabled separately")
 			return
 		}
 		if *req.Mode != mcpaccess.GrantModeEnforce && *req.Mode != mcpaccess.GrantModeMonitor {
-			writeAPIError(w, http.StatusBadRequest, "mode must be enforce or monitor")
+			writeAccessError(w, http.StatusBadRequest, "mode must be enforce or monitor")
 			return
 		}
 		if err := s.accessMgr.SetGrantMode(ctx, name, namespace, *req.Mode); err != nil {
-			writeAPIError(w, http.StatusInternalServerError, "failed to update grant mode")
+			writeAccessError(w, http.StatusInternalServerError, "failed to update grant mode")
 			return
 		}
 		if s.audit != nil {
@@ -277,7 +277,7 @@ func (s *AccessService) handleGrantPatch(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	if req.Disabled == nil {
-		writeAPIError(w, http.StatusBadRequest, "disabled or mode is required")
+		writeAccessError(w, http.StatusBadRequest, "disabled or mode is required")
 		return
 	}
 	s.handleGrantStateChange(w, ctx, namespace, name, *req.Disabled)
@@ -288,9 +288,9 @@ func (s *AccessService) handleGrantPostTogglePath(w http.ResponseWriter, r *http
 	params, err := runtimeaccess.ExtractGrantActionParams(r, "/api/runtime/grants/")
 	if err != nil {
 		if errors.Is(err, runtimeaccess.ErrMethodNotAllowed) {
-			writeAPIError(w, http.StatusMethodNotAllowed, err.Error())
+			writeAccessError(w, http.StatusMethodNotAllowed, err.Error())
 		} else {
-			writeAPIError(w, http.StatusBadRequest, err.Error())
+			writeAccessError(w, http.StatusBadRequest, err.Error())
 		}
 		return
 	}
@@ -301,13 +301,13 @@ func (s *AccessService) handleGrantPostTogglePath(w http.ResponseWriter, r *http
 
 func (s *AccessService) handleGrantToggle(w http.ResponseWriter, r *http.Request, namespace, name string, disable bool) {
 	if s.accessMgr == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "kubernetes not available")
+		writeAccessError(w, http.StatusServiceUnavailable, "kubernetes not available")
 		return
 	}
 
 	namespace, nsErr := s.scopedAccessWriteNamespaceForPrincipal(r.Context(), namespace)
 	if nsErr != nil {
-		writeAPIError(w, http.StatusForbidden, nsErr.Error())
+		writeAccessError(w, http.StatusForbidden, nsErr.Error())
 		return
 	}
 
@@ -316,17 +316,17 @@ func (s *AccessService) handleGrantToggle(w http.ResponseWriter, r *http.Request
 	grant, err := s.accessMgr.GetGrant(ctx, name, namespace)
 	if err != nil {
 		code, msg := k8sclient.HTTPStatusFromK8sError(err)
-		writeAPIError(w, code, msg)
+		writeAccessError(w, code, msg)
 		return
 	}
 	allowed, err := s.canAdministerAccessServerRef(ctx, namespace, grant.Spec.ServerRef)
 	if err != nil {
 		log.Printf("toggle grant %s/%s authz lookup failed: %v", namespace, name, err)
-		writeAPIError(w, http.StatusInternalServerError, "failed to verify server reference")
+		writeAccessError(w, http.StatusInternalServerError, "failed to verify server reference")
 		return
 	}
 	if !allowed {
-		writeAPIError(w, http.StatusForbidden, "forbidden server")
+		writeAccessError(w, http.StatusForbidden, "forbidden server")
 		return
 	}
 
@@ -342,7 +342,7 @@ func (s *AccessService) handleGrantStateChange(w http.ResponseWriter, ctx contex
 		updateErr = s.accessMgr.EnableGrant(ctx, name, namespace)
 	}
 	if updateErr != nil {
-		writeAPIError(w, http.StatusInternalServerError, "failed to update grant")
+		writeAccessError(w, http.StatusInternalServerError, "failed to update grant")
 		return
 	}
 	if disable && grant != nil {

@@ -2,13 +2,14 @@
 .access-page { min-width: 0; }
 .access-introduction { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 24px; color: var(--text-secondary); font-size: 13px; line-height: 1.7; max-width: 80ch; }
 .access-introduction .icon { margin-top: 3px; color: var(--accent); flex-shrink: 0; }
-.access-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-block: 1px solid var(--border); padding: 24px 0; margin-bottom: 28px; }
+.access-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-block: 1px solid var(--border); padding: 24px 0; margin-bottom: 12px; }
+.access-summary-reasons { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 0 0 28px; font-size: 12px; line-height: 1.7; color: var(--text-secondary); min-height: 1.7em; }
 .access-summary > div { padding: 0 24px; border-left: 1px solid var(--border); min-width: 0; }
 .access-summary > div:first-child { border-left: 0; padding-left: 0; }
 .access-summary dt { font-size: 12px; color: var(--text-secondary); }
 .access-summary dd { font-size: 28px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; margin-top: 8px; }
 .access-filter-panel { padding: 24px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 28px; }
-.access-filter-panel .filter-bar { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(200px, 1fr); align-items: start; gap: 24px; margin-bottom: 16px; }
+.access-filter-panel .filter-bar { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(150px, 0.8fr) minmax(180px, 1fr); align-items: start; gap: 24px; margin-bottom: 16px; }
 .access-filter-panel .filter-bar .field, .access-filter-panel .field.grow { min-width: 0; max-width: none; }
 .access-filter-panel .filter-summary { margin: 0; gap: 12px; }
 .access-readonly { display: flex; gap: 10px; align-items: flex-start; color: var(--text-secondary); font-size: 13px; margin-bottom: 24px; max-width: 80ch; }
@@ -32,7 +33,26 @@
 .access-row-actions[open] summary { color: var(--accent); border-color: var(--accent-line); }
 .access-row-actions > div { display: grid; gap: 8px; margin-top: 10px; }
 .access-row-actions .btn { justify-content: flex-start; text-align: left; white-space: normal; min-width: 0; }
-.access-page > .form-panel { padding: 28px; border-radius: 12px; margin-bottom: 28px; }
+.access-page .form-panel { padding: 28px; border-radius: 12px; margin-bottom: 28px; }
+.access-directory > .form-panel { margin-bottom: 24px; }
+.access-directory-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.access-form-lead { margin: -16px 0 24px; max-width: 80ch; line-height: 1.7; }
+.access-form-wide { grid-column: 1 / -1; margin: 0; }
+.access-form-coverage { margin: 16px 0 0; }
+.access-form-summary { padding: 16px 20px; margin-bottom: 8px; border-left: 3px solid var(--accent); background: var(--surface-sunken); border-radius: 6px; font-size: 13px; line-height: 1.7; max-width: 90ch; }
+.access-form-summary p { margin: 4px 0 0; color: var(--text-secondary); overflow-wrap: anywhere; }
+.access-permits { display: grid; gap: 2px; min-width: 170px; }
+.access-status-reason { max-width: 30ch; white-space: normal; }
+.access-permits-panel { margin-bottom: var(--space-6); }
+.access-permits-panel .notice { margin: 12px 0 0; }
+.access-permits-list { margin: 12px 0 0; padding-left: 20px; list-style: disc; display: grid; gap: 6px; font-size: 13px; line-height: 1.7; max-width: 85ch; }
+.access-permits-subtitle { margin: 20px 0 8px; font-size: 13px; font-weight: 600; }
+.access-tool-rules { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 8px; max-width: 720px; }
+.access-tool-rules li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 14px; border-top: 1px solid var(--border); }
+.access-tool-rules li:first-child { border-top: 0; }
+.access-tool-rules code { font-size: 12px; min-width: min(100%, 180px); }
+.access-tool-rules .cell-detail { margin: 0; }
+.access-decision-breakdown { margin: 0 0 12px; font-size: 13px; color: var(--text-secondary); }
 .access-page .form-panel-title { font-size: 20px; margin-bottom: 28px; }
 .access-page .form-fieldset { margin-bottom: 28px; }
 .access-page .form-fieldset > legend { font-size: 13px; letter-spacing: normal; text-transform: none; margin-bottom: 16px; }
@@ -44,7 +64,9 @@
   .access-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 0; }
   .access-summary > div { padding-inline: 16px; }
   .access-summary > div:nth-child(odd) { padding-left: 0; border-left: 0; }
-  .access-filter-panel, .access-directory, .access-page > .form-panel { padding: 20px; }
+  .access-filter-panel, .access-directory, .access-page .form-panel { padding: 20px; }
+  .access-directory > .form-panel { padding: 16px; }
+  .access-directory-actions .btn { width: 100%; justify-content: center; min-height: 44px; }
   .access-filter-panel .filter-bar { grid-template-columns: minmax(0, 1fr); }
   .access-directory > .state:not(.state-error) { padding: 20px; grid-template-columns: minmax(0, 1fr); }
   .access-directory > .state:not(.state-error) .state-icon { grid-row: auto; }

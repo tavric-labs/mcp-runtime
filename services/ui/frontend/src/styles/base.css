@@ -13,10 +13,21 @@ body,
   margin: 0;
 }
 
+html {
+  /* Stop iOS inflating text in landscape; user zoom still works. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  /* A control focused by keyboard, or a section reached by link, is never left
+     hidden underneath the sticky top bar. */
+  scroll-padding-top: calc(var(--topbar-h) + var(--space-4));
+}
+
 body {
   font-family: var(--font-sans);
   font-size: var(--fs-body);
-  line-height: 1.6;
+  line-height: var(--lh-body);
+  /* Native checkboxes, radios and progress bars take the brand colour. */
+  accent-color: var(--accent);
   color: var(--text);
   /* Two wide, low-opacity brand washes over the canvas colour. They sit far
      behind every surface, so no text contrast depends on them. */
@@ -36,7 +47,7 @@ h3,
 h4 {
   margin: 0;
   font-weight: 600;
-  line-height: 1.25;
+  line-height: var(--lh-tight);
   overflow-wrap: break-word;
 }
 
@@ -76,15 +87,52 @@ a:hover {
   text-decoration: underline;
 }
 
+/* A link inside running text is told apart by more than its colour (WCAG
+   1.4.1). :where() keeps this at the weight of the plain `a` rule, so any
+   screen or component style still overrides it. */
+:where(p, .section-note, .page-description, .state-detail, .field-hint, .notice-body, .dialog-body) a {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+/* Long commands and payloads scroll inside their block, not the page. */
+pre {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
 :focus-visible {
-  outline: 2px solid var(--focus);
+  outline: var(--focus-ring-width) solid var(--focus);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--focus) 22%, transparent);
+  box-shadow: var(--focus-halo);
 }
 
 ::selection {
-  background: var(--accent-soft);
+  background: var(--selection);
+}
+
+/* Windows high contrast and other forced-colour modes drop box shadows and
+   background tints, so the ring falls back to the system highlight colour. */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline-color: Highlight;
+  }
+}
+
+/* A blanket stop for anything that moves. Individual components already swap
+   their animation for a static state; this covers the rest, including screen
+   styles added later, without each of them having to remember. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Utilities ---------------------------------------------------------------- */
@@ -122,6 +170,8 @@ a:hover {
 }
 
 .truncate {
+  min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -137,4 +187,10 @@ a:hover {
 
 .wrap-anywhere {
   overflow-wrap: anywhere;
+}
+
+/* Placeholder for a value the platform could not supply; see ui/Unavailable. */
+.unavailable {
+  color: var(--text-tertiary);
+  cursor: help;
 }

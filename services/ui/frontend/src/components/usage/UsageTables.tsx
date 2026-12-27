@@ -43,7 +43,7 @@ export function ServerUsageTable({ rows }: { rows: ServerUsage[] }) {
       columns={columns}
       rows={rows}
       rowKey={(row) => `${row.namespace}/${row.server}`}
-      caption="Servers you can see, with total, allowed and denied requests."
+      caption="Servers you can see, with total, allowed and denied requests and when each was last called."
       regionLabel="Server usage"
       testId="server-usage-table"
       rowTestId="server-usage-row"
@@ -95,9 +95,9 @@ export function RecentActivityTable({ rows }: { rows: RecentActivity[] }) {
         <tbody>
           {rows.length === 0 ? <tr><td colSpan={4} className="table-empty">{NO_CALLS}</td></tr> : rows.map((row, index) => (
             <tr key={`${row.timestamp}-${row.server || ""}-${row.tool_name || ""}-${index}`}>
-              <th scope="row"><time dateTime={row.timestamp}>{formatTimestamp(row.timestamp)}</time></th>
-              <td>{row.server || "—"}<span className="cell-detail">{row.namespace || ""}</span></td>
-              <td>{row.tool_name || row.event_type || "—"}</td>
+              <th scope="row"><time dateTime={row.timestamp} title={formatAbsolute(row.timestamp)}>{formatTimestamp(row.timestamp)}</time></th>
+              <td>{row.server || <span className="cell-detail">Not recorded</span>}{row.namespace ? <span className="cell-detail">{row.namespace}</span> : null}</td>
+              <td>{row.tool_name || row.event_type || <span className="cell-detail">Not recorded</span>}</td>
               <td><StatusBadge tone={decisionTone(row.decision)}>{decisionLabel(row.decision)}</StatusBadge></td>
             </tr>
           ))}
