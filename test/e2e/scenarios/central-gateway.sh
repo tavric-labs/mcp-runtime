@@ -12,6 +12,18 @@
 #   - server B's replica count, through `server patch` (kubectl scale would be
 #     reverted by the operator, which owns the Deployment)
 # None of this counts as CLI/UI validation of those settings.
+#
+# The run also records a measurement (no further mutation): the latency of
+# sequential initialize requests on server A through the central route and,
+# inside the rollback window of step 7, on the direct route, plus a number of
+# event streams held open together through the central route. The result is
+# ${WORKDIR}/central-gateway/measurement.json, which the harness copies to
+# E2E_ARTIFACT_DIR. These are Kind numbers taken through kubectl port-forward,
+# minutes apart: a record for comparison, not a capacity result.
+#   CENTRAL_GATEWAY_LATENCY_SAMPLES   requests per route (default 200, at least 100)
+#   CENTRAL_GATEWAY_STREAMS           concurrent event streams (default 20)
+#   CENTRAL_GATEWAY_MAX_P50_DELTA_MS  ceiling for central minus direct p50
+#                                     (default 100); the only latency gate
 
 # shellcheck source=../lib/poll.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/poll.sh"
@@ -403,6 +415,8 @@ cg_run_checks() (
   local tenant host_a host_b url_a url_b unknown_url baseline_b
   local -a origin_args=(--http-origin "http://127.0.0.1:${TRAEFIK_PORT}")
   local replica_count streams trace_id traceparent log_file services have_session=0
+  local latency_samples="${CENTRAL_GATEWAY_LATENCY_SAMPLES:-200}" measure_streams="${CENTRAL_GATEWAY_STREAMS:-20}"
+  local max_p50_delta_ms="${CENTRAL_GATEWAY_MAX_P50_DELTA_MS:-100}" measure_limit measure_replicas measure_summary
   local -a metric_args=()
 
   # The trap reads globals: locals are already out of scope when errexit
@@ -605,6 +619,29 @@ cg_run_checks() (
   cg_py stream --url "${url_a}" --host "${host_a}" --protocol "${MCP_PROTOCOL_VERSION}" --hold 5 --out "${CG_DIR}/stream.json" ||
     cg_fail "the GET event stream of ${server_a} was not delivered and held open through the central gateway"
 
+  # --- Measurement: central route -----------------------------------------
+  # Taken here because the tenant limit lowered in step 2 and server B scaled
+  # down in step 3 are both restored, and the rollback of step 7 follows at
+  # once, which keeps the two latency sets as close in time as the switch
+  # allows. Recorded on Kind; not a capacity result.
+  measure_limit="$(cg_env_value "${CG_GATEWAY_NAMESPACE}" "${CG_GATEWAY_NAME}" TENANT_MAX_IN_FLIGHT)"
+  [[ "${measure_limit}" == "${CG_LIMIT_ORIGINAL}" ]] ||
+    cg_fail "TENANT_MAX_IN_FLIGHT is '${measure_limit}', want the restored '${CG_LIMIT_ORIGINAL:-unset}' before measuring"
+  # An unset or non-numeric limit is recorded as unknown, not guessed.
+  [[ "${measure_limit}" =~ ^[0-9]+$ ]] || measure_limit=-1
+  cg_poll 120 2 gateway-settled "the central gateway pods are not settled before the measurement" cg_gateway_settled_probe
+  measure_replicas="$(cg_gateway_pods | grep -c . || true)"
+  [[ "${measure_replicas}" =~ ^[1-9][0-9]*$ ]] || cg_fail "cannot count the ready central gateway pods before the measurement"
+  log_line info "[central-gateway] measurement: ${latency_samples} sequential initialize requests on ${server_a} through the central route (${measure_replicas} gateway replica(s))"
+  cg_py latency --route central --url "${url_a}" --host "${host_a}" --protocol "${MCP_PROTOCOL_VERSION}" \
+    --samples "${latency_samples}" --out "${CG_DIR}/latency-central.json" ||
+    cg_fail "the central route latency was not measured: every request must be a relayed 200 and CENTRAL_GATEWAY_LATENCY_SAMPLES at least 100"
+  log_line info "[central-gateway] measurement: ${measure_streams} concurrent event streams on ${server_a} through the central route"
+  cg_py stream-concurrency --url "${url_a}" --host "${host_a}" --protocol "${MCP_PROTOCOL_VERSION}" \
+    --streams "${measure_streams}" --hold 5 --tenant-max-in-flight "${measure_limit}" --replica-count "${replica_count}" \
+    --out "${CG_DIR}/stream-concurrency.json" ||
+    cg_fail "${measure_streams} concurrent event streams were not all admitted and held through the central gateway (see ${CG_DIR}/stream-concurrency.json)"
+
   # --- 7. Rollback switch -------------------------------------------------
   cg_step 7 "MCP_CENTRAL_GATEWAY=false returns the servers to direct routes, true brings the central routes back"
   log_line info "[mutation] kubectl set env deployment/${CG_OPERATOR_NAME} MCP_CENTRAL_GATEWAY=false (the documented rollback; restored below)"
@@ -624,6 +661,13 @@ cg_run_checks() (
     cg_poll 120 3 session-direct "the pre-issued adapter session does not work on the direct route" cg_session_call_probe
     log_line mcp "[central-gateway] the pre-issued adapter session still calls aaa-ping on the direct route"
   fi
+  # Measurement: the same requests on the direct route, which serves only
+  # inside this window. The unknown-path check above showed that the central
+  # gateway no longer answers on the MCP host.
+  log_line info "[central-gateway] measurement: ${latency_samples} sequential initialize requests on ${server_a} through the direct route"
+  cg_py latency --route direct --url "${url_a}" --host "${host_a}" --protocol "${MCP_PROTOCOL_VERSION}" \
+    --samples "${latency_samples}" --out "${CG_DIR}/latency-direct.json" ||
+    cg_fail "the direct route latency was not measured: every request must be a relayed 200"
   log_line info "[central-gateway] rollback: direct routes present, central routes and route table empty, calls succeed without the gateway"
 
   cg_kubectl set env "deployment/${CG_OPERATOR_NAME}" -n "${CG_OPERATOR_NAMESPACE}" MCP_CENTRAL_GATEWAY=true >/dev/null
@@ -643,5 +687,13 @@ cg_run_checks() (
     log_line mcp "[central-gateway] the pre-issued adapter session calls aaa-ping through the restored central route"
   fi
 
-  log_line info "[central-gateway] all seven checks passed"
+  # The result is written before the ceiling is judged, and only after the
+  # rollback drill has put the central routes back.
+  measure_summary="$(cg_py measurement --central "${CG_DIR}/latency-central.json" --direct "${CG_DIR}/latency-direct.json" \
+    --streams "${CG_DIR}/stream-concurrency.json" --gateway-replicas "${measure_replicas}" --replica-count "${replica_count}" \
+    --tenant-max-in-flight "${measure_limit}" --max-p50-delta-ms "${max_p50_delta_ms}" --out "${CG_DIR}/measurement.json")" ||
+    cg_fail "measurement failed (CENTRAL_GATEWAY_MAX_P50_DELTA_MS=${max_p50_delta_ms}; see ${CG_DIR}/measurement.json): ${measure_summary:-no result}"
+  log_line info "[central-gateway] measurement: ${measure_summary}"
+
+  log_line info "[central-gateway] all seven checks passed; measurement recorded in ${CG_DIR}/measurement.json"
 )

@@ -15,6 +15,12 @@ set -euo pipefail
 # skips loudly without it), central-gateway.
 # observability requires the full traffic suite: smoke-auth, governance, trust, oauth.
 #
+# The central-gateway scenario also records a Kind-only measurement (not a
+# capacity result) in central-gateway/measurement.json under the work directory:
+#   CENTRAL_GATEWAY_LATENCY_SAMPLES   initialize requests per route (default 200, minimum 100)
+#   CENTRAL_GATEWAY_STREAMS           concurrent event streams held (default 20)
+#   CENTRAL_GATEWAY_MAX_P50_DELTA_MS  ceiling for central minus direct p50 (default 100)
+#
 # Set E2E_DEEP_REQUEST_FLOWS=1 for pre-release runs that should exercise
 # broader CLI help, platform API, UI auth, registry authz, team, deployment,
 # adapter-proxy, and item-level runtime request flows. This mode requires

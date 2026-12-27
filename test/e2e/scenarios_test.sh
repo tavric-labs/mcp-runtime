@@ -74,7 +74,17 @@ assert "trap 'cg_restore \"$?\"' EXIT" in scenario
 restore = scenario[scenario.index("cg_restore() {"):scenario.index("cg_restore_limit() {")]
 for needle in ("MCP_CENTRAL_GATEWAY=true", "cg_restore_limit", "CG_B_REPLICAS_ORIGINAL", "server --use-kube delete"):
     assert needle in restore, needle
-print("[pass] central-gateway scenario wired, explicit Kind target, mutations restored")
+# Measurement: the central route is measured before the rollback switch, the
+# direct route inside the rollback window, and the result is written last.
+order = [scenario.index(needle) for needle in (
+    "cg_restore_limit || cg_fail", "cg_py latency --route central", "cg_py stream-concurrency",
+    "MCP_CENTRAL_GATEWAY=false >/dev/null", "cg_py latency --route direct", "MCP_CENTRAL_GATEWAY=true >/dev/null\n  cg_rollout",
+    "cg_py measurement ")]
+assert order == sorted(order), order
+for needle in ('"${CENTRAL_GATEWAY_LATENCY_SAMPLES:-200}"', '"${CENTRAL_GATEWAY_STREAMS:-20}"',
+               '"${CENTRAL_GATEWAY_MAX_P50_DELTA_MS:-100}"', '--out "${CG_DIR}/measurement.json"'):
+    assert needle in scenario, needle
+print("[pass] central-gateway scenario wired, explicit Kind target, mutations restored, measurement placed")
 PY
 
 output="$(env -u E2E_CREDENTIAL_BROKER_URL PROJECT_ROOT="${PROJECT_ROOT}" bash -c 'source "$PROJECT_ROOT/test/e2e/scenarios/credential-broker.sh"; run_e2e_credential_broker_scenario' 2>&1)"

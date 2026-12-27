@@ -9,10 +9,12 @@ import argparse
 import hashlib
 import http.client
 import json
+import math
 import re
 import socket
 import ssl
 import sys
+import threading
 import time
 import urllib.parse
 
@@ -27,6 +29,12 @@ SERVER_UID_LABEL = "mcpruntime.org/server-uid"
 CENTRAL_ROUTE_LABEL = "mcpruntime.org/central-route"
 REQUESTS_METRIC = "mcp_central_gateway_requests_total"
 TRANSPORT_ERRORS = (OSError, http.client.HTTPException)
+# Latency measurement: below 100 samples p99 is only the slowest request.
+MIN_LATENCY_SAMPLES = 100
+MAX_LATENCY_SAMPLES = 10000
+LATENCY_WARMUP = 10
+MEASUREMENT_NOTE = ("Recorded on a disposable Kind cluster through kubectl port-forward. The two routes are measured "
+                    "minutes apart, either side of an operator rollout. Not a capacity or production latency result.")
 
 
 class CheckFailed(Exception):
@@ -571,6 +579,26 @@ def run_tool_call(target, protocol, tool, expect_text, timeout=20.0):
     return {"status": result["status"], "marker": has_marker(result)}
 
 
+def _read_held(response, hold):
+    """Read an open stream whose socket timeout is `hold`. Returns (bytes received, cut)."""
+    received = b""
+    limit = time.monotonic() + 4 * hold
+    while time.monotonic() < limit:
+        try:
+            chunk = response.read1(65536)
+        except (socket.timeout, TimeoutError):
+            break  # nothing for `hold` seconds and no end of stream: still open
+        if not chunk:
+            return received, True
+        received += chunk
+    return received, False
+
+
+def _frames(received):
+    text = received.decode("utf-8", "replace").replace("\r\n", "\n")
+    return len([frame for frame in text.split("\n\n") if frame.strip()])
+
+
 def run_stream(target, protocol, hold, timeout=10.0):
     """Open the session's SSE stream through the route and require it to stay open for `hold` seconds."""
     session = session_of(initialize(target, protocol, timeout=timeout), "stream")
@@ -592,20 +620,10 @@ def run_stream(target, protocol, hold, timeout=10.0):
             raise CheckFailed("GET stream response carries X-MCP-Central-Gateway: 1, want the relayed stream")
         if not summary["content_type"].lower().startswith("text/event-stream"):
             raise CheckFailed("GET stream has content type %r, want text/event-stream" % summary["content_type"])
-        received = b""
-        limit = time.monotonic() + 4 * hold
-        while time.monotonic() < limit:
-            try:
-                chunk = response.read1(65536)
-            except (socket.timeout, TimeoutError):
-                break  # nothing for `hold` seconds and no end of stream: still open
-            if not chunk:
-                summary["cut"] = True
-                break
-            received += chunk
+        received, summary["cut"] = _read_held(response, hold)
         text = received.decode("utf-8", "replace").replace("\r\n", "\n")
         summary["bytes"] = len(received)
-        summary["frames"] = len([frame for frame in text.split("\n\n") if frame.strip()])
+        summary["frames"] = _frames(received)
         summary["data_events"] = len([line for line in text.split("\n") if line.startswith("data:")])
     except TRANSPORT_ERRORS as error:
         raise CheckFailed("GET stream failed: %s: %s" % (type(error).__name__, error))
@@ -616,6 +634,206 @@ def run_stream(target, protocol, hold, timeout=10.0):
     if summary["cut"]:
         raise CheckFailed("GET stream was cut after %d frame(s); it must stay open for %ss" % (summary["frames"], hold))
     return summary
+
+
+# --- Measurement -----------------------------------------------------------
+# These numbers describe one Kind run. They are recorded for comparison of the
+# central and the direct route on the same cluster, never as capacity.
+
+
+def distribution(values):
+    """n, p50, p95 and p99 by the lower nearest-rank rule of hack/qa/perf_suite.py."""
+    if not values or any(type(value) not in (int, float) or not math.isfinite(value) or value < 0 for value in values):
+        raise CheckFailed("missing, negative or non-finite latency samples")
+    ordered = sorted(values)
+    result = {"n": len(ordered)}
+    for quantile in (50, 95, 99):
+        result["p%d" % quantile] = ordered[int(quantile / 100 * (len(ordered) - 1))]
+    return result
+
+
+def measure_latency(target, protocol, samples, route, timeout=10.0, clock=time.perf_counter):
+    """Time `samples` sequential initialize requests, one new connection each.
+
+    Every request, warm-up included, must be a relayed 200. The first one that
+    is not ends the measurement: a failed sample is never dropped or retried.
+    """
+    if type(samples) is not int or not MIN_LATENCY_SAMPLES <= samples <= MAX_LATENCY_SAMPLES:
+        raise CheckFailed("latency needs between %d and %d samples, got %r" % (
+            MIN_LATENCY_SAMPLES, MAX_LATENCY_SAMPLES, samples))
+
+    def one(label):
+        started = clock()
+        result = initialize(target, protocol, timeout=timeout, tolerate_transport=True)
+        elapsed = (clock() - started) * 1000
+        try:
+            check_response(result, (200,), "absent")
+        except CheckFailed as error:
+            raise CheckFailed("%s route latency abandoned at %s (a failed request is never dropped): %s" % (
+                route, label, error))
+        return round(elapsed, 3)
+
+    for index in range(LATENCY_WARMUP):
+        one("warm-up request %d of %d" % (index + 1, LATENCY_WARMUP))
+    values = [one("sample %d of %d" % (index + 1, samples)) for index in range(samples)]
+    document = {"route": route, "request": "initialize", "connection": "new connection per request",
+                "warmup": LATENCY_WARMUP, "errors": 0}
+    document.update(distribution(values))
+    document["samples_ms"] = values
+    return document
+
+
+def validate_latency(document, route):
+    """Re-derive the percentiles a latency file claims from its raw samples."""
+    if not isinstance(document, dict) or document.get("route") != route:
+        raise CheckFailed("the %s latency file does not describe the %s route" % (route, route))
+    if document.get("errors") != 0 or type(document.get("errors")) is not int:
+        raise CheckFailed("the %s latency file records failed requests; they cannot be a measurement" % route)
+    samples = document.get("samples_ms")
+    if not isinstance(samples, list) or type(document.get("n")) is not int or document["n"] != len(samples):
+        raise CheckFailed("the %s latency file has a missing or inconsistent sample count" % route)
+    if len(samples) < MIN_LATENCY_SAMPLES:
+        raise CheckFailed("the %s route has %d latency samples, want at least %d" % (route, len(samples), MIN_LATENCY_SAMPLES))
+    stats = distribution(samples)
+    if any(type(document.get(key)) not in (int, float) or document[key] != stats[key] for key in ("p50", "p95", "p99")):
+        raise CheckFailed("the %s latency percentiles do not match the recorded samples" % route)
+    return stats
+
+
+def stream_share(tenant_max_in_flight, replica_count):
+    """In-flight requests one replica admits per tenant; 0 when the limit is off (0) or unknown (negative)."""
+    if tenant_max_in_flight <= 0:
+        return 0
+    return -(-tenant_max_in_flight // max(replica_count, 1))
+
+
+def run_stream_concurrency(target, protocol, streams, hold, timeout=10.0):
+    """Open `streams` GET event streams at once and hold them together for `hold` seconds.
+
+    Each stream has its own session. A barrier releases the streams only after
+    every one of them was admitted with a relayed 200, so the count in the
+    summary is of streams that were open at the same time.
+    """
+    if streams < 1:
+        raise CheckFailed("stream concurrency needs at least one stream, got %d" % streams)
+    sessions = [session_of(initialize(target, protocol, timeout=timeout), "stream concurrency") for _ in range(streams)]
+    barrier = threading.Barrier(streams)
+    entries = [{"status": 0, "marker": False, "error": "", "limit": "", "admitted": False, "held": False,
+                "frames": 0, "bytes": 0, "open_seconds": 0.0} for _ in sessions]
+
+    def worker(entry, session):
+        # As in run_stream, one socket timeout serves the header and the hold.
+        connection, path, netloc = _connect(target["url"], hold)
+        headers = {"accept": "text/event-stream", "Mcp-Protocol-Version": protocol, "Mcp-Session-Id": session}
+        try:
+            response = _send(connection, path, netloc, "GET", target["host"], headers, None)
+            result = {"status": response.status, "headers": _headers_of(response), "body": ""}
+            entry["status"] = response.status
+            content_type = result["headers"].get("content-type", "")
+            if response.status != 200:
+                result["body"] = response.read().decode("utf-8", "replace")
+            entry["marker"] = has_marker(result)
+            entry["error"], entry["limit"] = gateway_denial(result)
+            if response.status != 200 or entry["marker"] or not content_type.lower().startswith("text/event-stream"):
+                barrier.abort()
+                return
+            entry["admitted"] = True
+            barrier.wait(hold + timeout)
+            started = time.monotonic()
+            received, cut = _read_held(response, hold)
+            entry["open_seconds"] = round(time.monotonic() - started, 3)
+            entry["bytes"], entry["frames"] = len(received), _frames(received)
+            entry["held"] = not cut and entry["frames"] >= 1
+        except threading.BrokenBarrierError:
+            pass  # another stream was not admitted; this one is closed unheld
+        except TRANSPORT_ERRORS as error:
+            entry["transport_error"] = type(error).__name__ + ": " + str(error)
+            barrier.abort()
+        finally:
+            connection.close()
+
+    threads = [threading.Thread(target=worker, args=pair, daemon=True) for pair in zip(entries, sessions)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    held = [entry for entry in entries if entry["held"]]
+    return {
+        "requested": streams,
+        "admitted": sum(1 for entry in entries if entry["admitted"]),
+        "held": len(held),
+        "hold_seconds": hold,
+        "min_open_seconds": min(entry["open_seconds"] for entry in held) if held else 0.0,
+        "streams": entries,
+    }
+
+
+def evaluate_stream_concurrency(summary):
+    """Return the failed expectations of a run_stream_concurrency summary (empty when it passed)."""
+    if summary["held"] == summary["requested"]:
+        return []
+    refused = [entry for entry in summary["streams"] if not entry["admitted"]]
+    if refused:
+        seen = set()
+        for entry in refused:
+            answer = "HTTP %s" % entry["status"] + (" " + entry["error"] if entry["error"] else "")
+            seen.add(entry.get("transport_error") or answer + (" (%s)" % entry["limit"] if entry["limit"] else ""))
+        return ["%d of %d streams were admitted; the others: %s" % (
+            summary["admitted"], summary["requested"], ", ".join(sorted(seen)))]
+    return ["%d of %d admitted streams delivered a frame and stayed open for %ss" % (
+        summary["held"], summary["requested"], summary["hold_seconds"])]
+
+
+def build_measurement(central, direct, streams, environment, max_p50_delta_ms, recorded_at=""):
+    """Combine both latency files and the stream summary into the recorded result."""
+    if type(max_p50_delta_ms) not in (int, float) or not math.isfinite(max_p50_delta_ms) or max_p50_delta_ms <= 0:
+        raise CheckFailed("the p50 delta ceiling must be a positive number of milliseconds, got %r" % (max_p50_delta_ms,))
+    stats = {"central": validate_latency(central, "central"), "direct": validate_latency(direct, "direct")}
+    if stats["central"]["n"] != stats["direct"]["n"]:
+        raise CheckFailed("the routes were measured with different sample counts: central %d, direct %d" % (
+            stats["central"]["n"], stats["direct"]["n"]))
+    for field in ("request", "connection", "warmup"):
+        if central.get(field) != direct.get(field):
+            raise CheckFailed("the routes were not measured the same way: %s differs" % field)
+    if (not isinstance(streams, dict) or type(streams.get("requested")) is not int or streams["requested"] < 1
+            or streams.get("held") != streams["requested"]):
+        raise CheckFailed("the stream summary does not record every requested stream as held")
+    delta = {key: round(stats["central"][key] - stats["direct"][key], 3) for key in ("p50", "p95", "p99")}
+    return {
+        "schema": 1,
+        "scenario": "central-gateway",
+        "recorded_at": recorded_at,
+        "environment": dict(environment, cluster="kind", capacity_result=False, note=MEASUREMENT_NOTE),
+        "latency": {
+            "request": central["request"],
+            "connection": central["connection"],
+            "warmup": central["warmup"],
+            "min_samples": MIN_LATENCY_SAMPLES,
+            "errors": 0,
+            "central": stats["central"],
+            "direct": stats["direct"],
+            "central_minus_direct_ms": delta,
+            "samples_ms": {"central": central["samples_ms"], "direct": direct["samples_ms"]},
+        },
+        "streams": {"requested": streams["requested"], "held": streams["held"],
+                    "hold_seconds": streams.get("hold_seconds"), "min_open_seconds": streams.get("min_open_seconds")},
+        "ceiling": {"metric": "central_minus_direct_ms.p50", "max_ms": max_p50_delta_ms,
+                    "exceeded": delta["p50"] > max_p50_delta_ms},
+    }
+
+
+def describe_measurement(report):
+    latency = report["latency"]
+
+    def row(name):
+        return "%s p50/p95/p99 %.1f/%.1f/%.1f ms" % (name, latency[name]["p50"], latency[name]["p95"], latency[name]["p99"])
+
+    delta = latency["central_minus_direct_ms"]
+    return ("Kind, %s gateway replica(s), n=%d per route: %s; %s; central minus direct %+.1f/%+.1f/%+.1f ms "
+            "(p50 ceiling %g ms); %d concurrent stream(s) held %ss. Not a capacity result." % (
+                report["environment"].get("gateway_replicas"), latency["central"]["n"], row("central"), row("direct"),
+                delta["p50"], delta["p95"], delta["p99"], report["ceiling"]["max_ms"],
+                report["streams"]["held"], report["streams"]["hold_seconds"]))
 
 
 # --- Command line ----------------------------------------------------------
@@ -743,6 +961,39 @@ def cmd_trace_services(args):
     print(",".join(trace_services(read_json(args.file))))
 
 
+def cmd_latency(args):
+    document = measure_latency(_target(args), args.protocol, args.samples, args.route, args.timeout)
+    write_json(args.out, document)
+    print("%s route: n=%d p50=%.1f ms p95=%.1f ms p99=%.1f ms, 0 failed" % (
+        args.route, document["n"], document["p50"], document["p95"], document["p99"]))
+
+
+def cmd_stream_concurrency(args):
+    share = stream_share(args.tenant_max_in_flight, args.replica_count)
+    if share and args.streams > share:
+        raise CheckFailed("%d streams exceed the %d in-flight requests one replica admits per tenant "
+                          "(TENANT_MAX_IN_FLIGHT=%d over REPLICA_COUNT=%d): that would test the limit, "
+                          "not the streams carried" % (args.streams, share, args.tenant_max_in_flight, args.replica_count))
+    summary = run_stream_concurrency(_target(args), args.protocol, args.streams, args.hold, args.timeout)
+    write_json(args.out, summary)
+    problems = evaluate_stream_concurrency(summary)
+    if problems:
+        raise CheckFailed("; ".join(problems))
+    print("%d concurrent event stream(s) admitted and held open together for %ss" % (summary["held"], args.hold))
+
+
+def cmd_measurement(args):
+    environment = {"gateway_replicas": args.gateway_replicas, "replica_count_setting": args.replica_count,
+                   "tenant_max_in_flight": args.tenant_max_in_flight if args.tenant_max_in_flight >= 0 else None}
+    report = build_measurement(read_json(args.central), read_json(args.direct), read_json(args.streams), environment,
+                               args.max_p50_delta_ms, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+    write_json(args.out, report)
+    print(describe_measurement(report))
+    if report["ceiling"]["exceeded"]:
+        raise CheckFailed("the central route's p50 is %.1f ms above the direct route's, over the %g ms ceiling" % (
+            report["latency"]["central_minus_direct_ms"]["p50"], args.max_p50_delta_ms))
+
+
 def build_parser():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -845,6 +1096,28 @@ def build_parser():
     metrics.add_argument("--tenant", required=True)
     metrics.add_argument("--outcome", default="tenant_limit_exceeded")
     metrics.add_argument("--file", action="append", required=True)
+
+    latency = add("latency", cmd_latency)
+    add_probe(latency)
+    latency.add_argument("--route", required=True, choices=("central", "direct"))
+    latency.add_argument("--samples", type=int, required=True)
+
+    concurrency = add("stream-concurrency", cmd_stream_concurrency)
+    add_probe(concurrency)
+    concurrency.add_argument("--streams", type=int, required=True)
+    concurrency.add_argument("--hold", type=float, default=5.0)
+    concurrency.add_argument("--tenant-max-in-flight", type=int, default=0)
+    concurrency.add_argument("--replica-count", type=int, default=1)
+
+    measurement = add("measurement", cmd_measurement)
+    measurement.add_argument("--central", required=True)
+    measurement.add_argument("--direct", required=True)
+    measurement.add_argument("--streams", required=True)
+    measurement.add_argument("--gateway-replicas", type=int, required=True)
+    measurement.add_argument("--replica-count", type=int, required=True)
+    measurement.add_argument("--tenant-max-in-flight", type=int, required=True)
+    measurement.add_argument("--max-p50-delta-ms", type=float, required=True)
+    measurement.add_argument("--out", required=True)
 
     add("trace-services", cmd_trace_services).add_argument("--file", required=True)
     return parser

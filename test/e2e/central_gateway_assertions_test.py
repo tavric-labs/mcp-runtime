@@ -4,6 +4,7 @@ central gateway and its sidecars. They check the helper's verdicts; the Kind
 scenario remains the only proof of the deployed gateway."""
 import contextlib
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -37,6 +38,9 @@ class FakeGateway:
         self.cut_stream = False
         self.refuse_streams = False  # True refuses every GET as over the tenant limit
         self.enrolled = False        # True models a proxy that adds an enrolled identity
+        self.fail_after = None       # initialize answers 503 from the sidecar once this many succeeded
+        self.mark_relayed = False    # True models a 200 the gateway produced itself
+        self.peak = {}
         self.release = threading.Event()
         self.sessions = 0
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self.handler())
@@ -60,6 +64,7 @@ class FakeGateway:
             if self.cap and self.in_flight.get(key, 0) >= self.cap:
                 return None
             self.in_flight[key] = self.in_flight.get(key, 0) + 1
+            self.peak[key] = max(self.peak.get(key, 0), self.in_flight[key])
         return key
 
     def done(self, key):
@@ -120,9 +125,12 @@ class FakeGateway:
                             self.reply(401, {"error": "missing_identity", "request_id": os.urandom(4).hex()})
                     elif self.path == "/a/mcp" and fake.a_status != 200:
                         self.reply(fake.a_status, {"error": "upstream_unavailable"})
+                    elif fake.fail_after is not None and fake.sessions >= fake.fail_after:
+                        self.reply(503, {"error": "upstream_unavailable"})
                     else:
                         fake.sessions += 1
-                        self.reply(200, {"result": {}}, {"Mcp-Session-Id": "session-%d" % fake.sessions})
+                        self.reply(200, {"result": {}}, {"Mcp-Session-Id": "session-%d" % fake.sessions},
+                                   gateway=fake.mark_relayed)
                 finally:
                     fake.done(key)
 
@@ -173,6 +181,18 @@ def ingress_route(name="a", uid="uid-a", namespace="mcp-platform", service="mcp-
         "spec": {"entryPoints": list(entry_points), "routes": [
             {"match": "PathPrefix(`/%s/mcp`)" % name, "kind": "Rule", "services": [{"name": service, "port": port}]}]},
     }]}
+
+
+STREAMS = {"requested": 4, "held": 4, "hold_seconds": 5.0, "min_open_seconds": 5.01}
+
+
+def latency_file(route, base, count=100):
+    """A latency document as `latency --out` writes it: `count` samples from base to base + 0.99 ms."""
+    samples = [round(base + index / 100, 3) for index in range(count)]
+    document = {"route": route, "request": "initialize", "connection": "new connection per request",
+                "warmup": a.LATENCY_WARMUP, "errors": 0, "samples_ms": samples}
+    document.update(a.distribution(samples))
+    return document
 
 
 class StaticChecks(unittest.TestCase):
@@ -258,6 +278,88 @@ class StaticChecks(unittest.TestCase):
         self.assertEqual(a.denial_reason('{"error":"missing_identity","request_id":"1"}'),
                          a.denial_reason('{"error":"missing_identity","request_id":"2"}'))
         self.assertNotEqual(a.denial_reason('{"error":"missing_identity"}'), a.denial_reason('{"error":"tool_denied"}'))
+
+    def test_percentiles_use_the_perf_suite_rule(self):
+        self.assertEqual(a.distribution(list(range(1, 101))), {"n": 100, "p50": 50, "p95": 95, "p99": 99})
+        self.assertEqual(a.distribution([3.0, 1.0, 2.0]), {"n": 3, "p50": 2.0, "p95": 2.0, "p99": 2.0})
+        self.assertEqual(a.distribution([7]), {"n": 1, "p50": 7, "p95": 7, "p99": 7})
+        path = Path(__file__).resolve().parents[2] / "hack" / "qa" / "perf_suite.py"
+        spec = importlib.util.spec_from_file_location("perf_suite_reference", path)
+        perf = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(perf)
+        for count in (1, 2, 100, 101, 200, 257, 1000):
+            values = [((index * 7919) % 1009) / 8 for index in range(count)]
+            self.assertEqual(a.distribution(values), perf.distribution(values), count)
+        for bad in ([], [1.0, -0.1], [float("nan")], [float("inf")], [True], ["1"]):
+            with self.assertRaisesRegex(a.CheckFailed, "missing, negative or non-finite"):
+                a.distribution(bad)
+
+    def test_measurement_json_shape_and_delta(self):
+        report = a.build_measurement(latency_file("central", 12.0), latency_file("direct", 10.0), STREAMS,
+                                     {"gateway_replicas": 2, "replica_count_setting": 2, "tenant_max_in_flight": 256},
+                                     100, "2026-01-01T00:00:00Z")
+        self.assertEqual(sorted(report), ["ceiling", "environment", "latency", "recorded_at", "scenario", "schema", "streams"])
+        self.assertEqual(report["environment"], {
+            "cluster": "kind", "capacity_result": False, "gateway_replicas": 2, "replica_count_setting": 2,
+            "tenant_max_in_flight": 256, "note": a.MEASUREMENT_NOTE})
+        latency = report["latency"]
+        self.assertEqual(latency["central"], {"n": 100, "p50": 12.49, "p95": 12.94, "p99": 12.98})
+        self.assertEqual(latency["direct"], {"n": 100, "p50": 10.49, "p95": 10.94, "p99": 10.98})
+        self.assertEqual(latency["central_minus_direct_ms"], {"p50": 2.0, "p95": 2.0, "p99": 2.0})
+        self.assertEqual((latency["errors"], latency["min_samples"], latency["warmup"]), (0, 100, a.LATENCY_WARMUP))
+        self.assertEqual([len(latency["samples_ms"][name]) for name in ("central", "direct")], [100, 100])
+        self.assertEqual(report["streams"], {"requested": 4, "held": 4, "hold_seconds": 5.0, "min_open_seconds": 5.01})
+        self.assertEqual(report["ceiling"], {"metric": "central_minus_direct_ms.p50", "max_ms": 100, "exceeded": False})
+        summary = a.describe_measurement(report)
+        self.assertIn("central p50/p95/p99 12.5/12.9/13.0 ms; direct p50/p95/p99 10.5/10.9/11.0 ms", summary)
+        self.assertIn("central minus direct +2.0/+2.0/+2.0 ms", summary)
+        self.assertIn("4 concurrent stream(s) held 5.0s. Not a capacity result.", summary)
+        self.assertNotIn("\n", summary)
+
+    def test_ceiling_applies_to_the_p50_delta_only(self):
+        environment = {"gateway_replicas": 1}
+        over = a.build_measurement(latency_file("central", 150.0), latency_file("direct", 10.0), STREAMS, environment, 100)
+        self.assertTrue(over["ceiling"]["exceeded"])
+        self.assertFalse(a.build_measurement(latency_file("central", 150.0), latency_file("direct", 10.0), STREAMS,
+                                             environment, 500)["ceiling"]["exceeded"])
+        # A slow tail moves p95 and p99 but not the verdict.
+        tail = latency_file("central", 10.0)
+        tail["samples_ms"][-10:] = [5000.0] * 10
+        tail.update(a.distribution(tail["samples_ms"]))
+        report = a.build_measurement(tail, latency_file("direct", 10.0), STREAMS, environment, 100)
+        self.assertGreater(report["latency"]["central_minus_direct_ms"]["p95"], 4000)
+        self.assertFalse(report["ceiling"]["exceeded"])
+        # A central route that measured faster is recorded as a negative delta, not an error.
+        faster = a.build_measurement(latency_file("central", 8.0), latency_file("direct", 10.0), STREAMS, environment, 100)
+        self.assertEqual((faster["latency"]["central_minus_direct_ms"]["p50"], faster["ceiling"]["exceeded"]), (-2.0, False))
+        for bad in (0, -5, float("nan"), float("inf"), True, "100"):
+            with self.assertRaisesRegex(a.CheckFailed, "ceiling must be a positive number"):
+                a.build_measurement(latency_file("central", 12.0), latency_file("direct", 10.0), STREAMS, environment, bad)
+
+    def test_measurement_rejects_inputs_that_are_not_a_strict_measurement(self):
+        def build(central=None, direct=None, streams=STREAMS):
+            return a.build_measurement(central or latency_file("central", 12.0), direct or latency_file("direct", 10.0),
+                                       streams, {}, 100)
+        with self.assertRaisesRegex(a.CheckFailed, "has 99 latency samples, want at least 100"):
+            build(central=latency_file("central", 12.0, count=99))
+        with self.assertRaisesRegex(a.CheckFailed, "different sample counts: central 100, direct 120"):
+            build(direct=latency_file("direct", 10.0, count=120))
+        with self.assertRaisesRegex(a.CheckFailed, "records failed requests"):
+            build(central=dict(latency_file("central", 12.0), errors=1))
+        with self.assertRaisesRegex(a.CheckFailed, "inconsistent sample count"):
+            build(central=dict(latency_file("central", 12.0), n=200))
+        with self.assertRaisesRegex(a.CheckFailed, "percentiles do not match the recorded samples"):
+            build(direct=dict(latency_file("direct", 10.0), p50=1.0))
+        with self.assertRaisesRegex(a.CheckFailed, "does not describe the direct route"):
+            build(direct=latency_file("central", 10.0))
+        with self.assertRaisesRegex(a.CheckFailed, "not measured the same way: warmup differs"):
+            build(direct=dict(latency_file("direct", 10.0), warmup=0))
+        with self.assertRaisesRegex(a.CheckFailed, "every requested stream as held"):
+            build(streams=dict(STREAMS, held=3))
+
+    def test_stream_share_is_one_replicas_part_of_the_tenant_limit(self):
+        self.assertEqual([a.stream_share(256, 2), a.stream_share(256, 1), a.stream_share(5, 2), a.stream_share(0, 2),
+                          a.stream_share(-1, 2)], [128, 256, 3, 0, 0])
 
 
 class LiveChecks(unittest.TestCase):
@@ -404,6 +506,117 @@ class LiveChecks(unittest.TestCase):
         self.fake.refuse_streams = True
         with self.assertRaisesRegex(a.CheckFailed, "HTTP 429 from the central gateway"):
             a.run_stream(self.fake.target("/b/mcp"), PROTOCOL, hold=0.5, timeout=5)
+
+    def latency_argv(self, route, path="/a/mcp", samples=100):
+        return ["latency", "--route", route, "--url", self.fake.url(path), "--host", "mcp.test", "--protocol", PROTOCOL,
+                "--samples", str(samples), "--timeout", "5", "--out", str(self.dir / ("latency-%s.json" % route))]
+
+    def test_latency_records_every_sample_of_both_routes(self):
+        for route in ("central", "direct"):
+            code, out, err = self.run_cmd(*self.latency_argv(route))
+            self.assertEqual(code, 0, err)
+            self.assertRegex(out, r"^%s route: n=100 p50=\d+\.\d ms p95=\d+\.\d ms p99=\d+\.\d ms, 0 failed\n$" % route)
+            document = json.loads((self.dir / ("latency-%s.json" % route)).read_text())
+            self.assertEqual((document["route"], document["n"], document["errors"], len(document["samples_ms"])),
+                             (route, 100, 0, 100))
+            self.assertEqual(a.validate_latency(document, route), a.distribution(document["samples_ms"]))
+        # Warm-up requests are sent and not counted.
+        self.assertEqual(self.fake.sessions, 2 * (100 + a.LATENCY_WARMUP))
+
+    def test_latency_refuses_fewer_samples_than_the_minimum(self):
+        for samples in (99, 0, a.MAX_LATENCY_SAMPLES + 1):
+            code, _, err = self.run_cmd(*self.latency_argv("central", samples=samples))
+            self.assertEqual(code, 1)
+            self.assertIn("latency needs between 100 and 10000 samples", err)
+        self.assertEqual(self.fake.sessions, 0)
+        self.assertFalse((self.dir / "latency-central.json").exists())
+
+    def test_one_failed_latency_sample_fails_the_measurement(self):
+        target = self.fake.target("/a/mcp")
+        self.fake.fail_after = a.LATENCY_WARMUP + 40
+        with self.assertRaisesRegex(a.CheckFailed, r"central route latency abandoned at sample 41 of 100 .*HTTP 503, want 200"):
+            a.measure_latency(target, PROTOCOL, 100, "central", timeout=5)
+        self.assertEqual(self.fake.sessions, a.LATENCY_WARMUP + 40)
+        # A warm-up failure counts too, and so does a 200 the gateway produced itself.
+        self.fake.sessions, self.fake.fail_after = 0, 3
+        with self.assertRaisesRegex(a.CheckFailed, "abandoned at warm-up request 4 of 10"):
+            a.measure_latency(target, PROTOCOL, 100, "direct", timeout=5)
+        self.fake.fail_after = None
+        self.fake.cap = 1
+        self.fake.in_flight["team-1"] = 1
+        with self.assertRaisesRegex(a.CheckFailed, r"HTTP 429, want 200"):
+            a.measure_latency(target, PROTOCOL, 100, "central", timeout=5)
+        self.fake.cap, self.fake.in_flight["team-1"] = 0, 0
+        self.fake.mark_relayed = True
+        with self.assertRaisesRegex(a.CheckFailed, "carries X-MCP-Central-Gateway: 1"):
+            a.measure_latency(target, PROTOCOL, 100, "central", timeout=5)
+        code, _, err = self.run_cmd("latency", "--route", "direct", "--url", "http://127.0.0.1:9/a/mcp", "--protocol", PROTOCOL,
+                                    "--samples", "100", "--timeout", "1", "--out", str(self.dir / "unreachable.json"))
+        self.assertEqual(code, 1)
+        self.assertIn("request failed before a response", err)
+        self.assertFalse((self.dir / "unreachable.json").exists())
+
+    def test_concurrent_streams_are_all_admitted_and_held_together(self):
+        summary = a.run_stream_concurrency(self.fake.target("/a/mcp"), PROTOCOL, streams=6, hold=0.5, timeout=5)
+        self.assertEqual((summary["requested"], summary["admitted"], summary["held"]), (6, 6, 6))
+        self.assertEqual(self.fake.peak["team-1"], 6)
+        self.assertGreaterEqual(summary["min_open_seconds"], 0.5)
+        self.assertEqual(a.evaluate_stream_concurrency(summary), [])
+
+    def test_a_refused_or_cut_stream_fails_the_concurrency_measurement(self):
+        self.fake.cap = 4
+        argv = ["stream-concurrency", "--url", self.fake.url("/a/mcp"), "--host", "mcp.test", "--protocol", PROTOCOL,
+                "--streams", "6", "--hold", "0.5", "--timeout", "5", "--out", str(self.dir / "streams.json")]
+        code, _, err = self.run_cmd(*argv)
+        self.assertEqual(code, 1)
+        self.assertIn("4 of 6 streams were admitted; the others: HTTP 429 tenant_limit_exceeded (in_flight)", err)
+        recorded = json.loads((self.dir / "streams.json").read_text())
+        self.assertEqual((recorded["requested"], recorded["held"]), (6, 0))
+        self.fake.cap, self.fake.cut_stream = 0, True
+        code, _, err = self.run_cmd(*argv)
+        self.assertEqual(code, 1)
+        self.assertIn("0 of 6 admitted streams delivered a frame and stayed open for 0.5s", err)
+
+    def test_stream_count_above_one_replicas_share_is_refused_before_any_request(self):
+        code, _, err = self.run_cmd("stream-concurrency", "--url", self.fake.url("/a/mcp"), "--protocol", PROTOCOL,
+                                    "--streams", "129", "--tenant-max-in-flight", "256", "--replica-count", "2")
+        self.assertEqual(code, 1)
+        self.assertIn("129 streams exceed the 128 in-flight requests one replica admits per tenant", err)
+        self.assertEqual(self.fake.sessions, 0)
+
+    def test_measurement_command_writes_the_result_and_applies_the_ceiling(self):
+        self.assertEqual(self.run_cmd(*self.latency_argv("central"))[0], 0)
+        self.assertEqual(self.run_cmd(*self.latency_argv("direct"))[0], 0)
+        streams = self.dir / "streams.json"
+        code, out, err = self.run_cmd(
+            "stream-concurrency", "--url", self.fake.url("/a/mcp"), "--host", "mcp.test", "--protocol", PROTOCOL,
+            "--streams", "3", "--hold", "0.5", "--tenant-max-in-flight", "256", "--replica-count", "2", "--out", str(streams))
+        self.assertEqual((code, out), (0, "3 concurrent event stream(s) admitted and held open together for 0.5s\n"), err)
+        argv = ["measurement", "--central", str(self.dir / "latency-central.json"),
+                "--direct", str(self.dir / "latency-direct.json"), "--streams", str(streams), "--gateway-replicas", "2",
+                "--replica-count", "2", "--tenant-max-in-flight", "256", "--out", str(self.dir / "measurement.json")]
+        code, out, err = self.run_cmd(*argv, "--max-p50-delta-ms", "100")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out.count("\n"), 1)
+        self.assertRegex(out, r"^Kind, 2 gateway replica\(s\), n=100 per route: central p50/p95/p99 ")
+        report = json.loads((self.dir / "measurement.json").read_text())
+        self.assertEqual((report["environment"]["cluster"], report["environment"]["gateway_replicas"],
+                          report["latency"]["central"]["n"], report["latency"]["direct"]["n"], report["streams"]["held"]),
+                         ("kind", 2, 100, 100, 3))
+        # Over the ceiling the result is still written, then the command fails.
+        slow = json.loads((self.dir / "latency-central.json").read_text())
+        slow["samples_ms"] = [value + 50 for value in slow["samples_ms"]]
+        slow.update(a.distribution(slow["samples_ms"]))
+        (self.dir / "latency-central.json").write_text(json.dumps(slow))
+        (self.dir / "measurement.json").unlink()
+        code, out, err = self.run_cmd(*argv, "--max-p50-delta-ms", "5")
+        self.assertEqual(code, 1)
+        self.assertIn("over the 5 ms ceiling", err)
+        self.assertIn("Not a capacity result.", out)
+        self.assertTrue(json.loads((self.dir / "measurement.json").read_text())["ceiling"]["exceeded"])
+        # An unknown tenant limit is recorded as null, not as a number.
+        self.assertEqual(self.run_cmd(*[("-1" if value == "256" else value) for value in argv], "--max-p50-delta-ms", "500")[0], 0)
+        self.assertIsNone(json.loads((self.dir / "measurement.json").read_text())["environment"]["tenant_max_in_flight"])
 
 
 if __name__ == "__main__":

@@ -8,11 +8,12 @@ Status: accepted design, delivered in phases. Tracks
 | 1 | The gateway service: routing, tenant admission, target isolation, identity relay, tracing. | Implemented in `services/mcp-central-gateway`; unit-tested. |
 | 2 | Operator: route table, route objects, sidecar peer pin and NetworkPolicy for every server. | Implemented in `internal/operator/central_*.go` behind the `MCP_CENTRAL_GATEWAY` setting; unit-tested. See [operator](operator.md#central-gateway). |
 | 3 | `setup`, release wiring, images and the Kind pilot from #1006. | `setup`, release wiring, the image, the `update` guard and the `cluster doctor` check are implemented and unit-tested. The Kind pilot is not run. |
-| 4 | Latency and stream-concurrency measurement against the direct route; rollback drill. | Not run |
+| 4 | Latency and stream-concurrency measurement against the direct route; rollback drill. | Implemented in the `central-gateway` Kind scenario, which runs the rollback drill and records both on Kind in CI. This is not a capacity result; nothing is measured on staging or production. |
 
-Nothing here has been piloted or measured. The code paths are covered by unit
-and manifest tests only; no live cluster has carried traffic on the central
-route. Operating instructions are in
+Nothing here has been piloted, and no capacity has been measured. The code
+paths are covered by unit and manifest tests; the Kind scenario is the only
+place the central route carries traffic, and no result of it is recorded in
+this document. Operating instructions are in
 [Central MCP gateway](../platform-services.md#central-mcp-gateway). Related:
 [#942](https://github.com/tavric-labs/mcp-runtime/issues/942) (per-identity
 rate limits), [#943](https://github.com/tavric-labs/mcp-runtime/issues/943)
@@ -116,8 +117,9 @@ There is no shared store. The default install has no Redis, and Postgres is
 reachable only through platform-api. Each replica enforces
 `ceil(limit / replicas)`. This makes the tenant limit approximate when the load
 balancer distributes unevenly, and removes the "shared state unavailable"
-failure entirely: there is nothing to fail open or closed on. Phase 4 measures
-how far the effective limit drifts from the configured one. An exact shared
+failure entirely: there is nothing to fail open or closed on. How far the
+effective limit drifts from the configured one is not measured yet; the phase 4
+scenario records latency and a held stream count only. An exact shared
 counter stays out of scope until that drift is shown to matter.
 
 ### Stream affinity
@@ -202,11 +204,29 @@ prod guardrails). Pass criteria come from #1006:
 4. With the install-wide setting turned off, servers return to direct
    Traefik-to-sidecar routing without losing sessions issued on either route.
 
-## Phase 4: measurement (not run)
+## Phase 4: measurement (recorded on Kind in CI)
 
-Latency and sustainable stream concurrency against the direct route on the same
-cluster, and tenant-limit drift across replicas. Record the environment and
-sample counts; do not extrapolate to staging or production.
+The `central-gateway` Kind scenario
+([testing](testing.md#qa-e2e)) measures sequential
+`initialize` latency through the central route and, inside its rollback window,
+through the direct route of the same server on the same cluster, and holds a
+fixed number of concurrent event streams through the central route. It writes
+the environment, sample counts, percentiles of both routes, their difference
+and the streams held to `central-gateway/measurement.json` in the run's
+artifacts.
+
+What this does not establish:
+
+- Capacity. The stream count is a modest fixed number that was carried, not the
+  number the gateway can sustain, and the latency is of one caller at a time.
+- Production or staging latency. Requests go through `kubectl port-forward` on
+  a shared runner, and the two routes are measured minutes apart.
+- Tenant-limit drift across replicas, which is not measured.
+
+The scenario fails on a failed request or stream, on too few samples, and when
+the central p50 exceeds the direct p50 by more than a generous ceiling
+(100 ms by default). It has no p95 or p99 gate. Do not extrapolate these
+numbers to staging or production.
 
 ## Follow-ups
 
