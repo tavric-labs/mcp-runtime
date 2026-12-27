@@ -9,6 +9,7 @@ python3 "${SCRIPT_DIR}/resource_usage_test.py"
 python3 "${SCRIPT_DIR}/grafana_capture_test.py"
 python3 "${SCRIPT_DIR}/scoped_observability_test.py"
 bash "${SCRIPT_DIR}/scoped_observability_port_test.sh"
+bash "${SCRIPT_DIR}/port_forward_reuse_test.sh"
 python3 "${SCRIPT_DIR}/session_revocation_test.py"
 python3 "${SCRIPT_DIR}/release_evidence_test.py"
 python3 "${SCRIPT_DIR}/audience_isolation_test.py"
@@ -18,6 +19,7 @@ PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 QA_E2E_SCRIPT="${PROJECT_ROOT}/test/e2e/qa-e2e.sh"
 SELECT_SCRIPT="${PROJECT_ROOT}/test/e2e/select_pr_scenarios.sh"
 bash "${SCRIPT_DIR}/rollout_diagnostics_test.sh"
+bash "${SCRIPT_DIR}/k8s_wait_helpers_test.sh"
 python3 - "${QA_E2E_SCRIPT}" "${SCRIPT_DIR}/scenarios/port-transition.sh" <<'PY'
 from pathlib import Path
 import sys

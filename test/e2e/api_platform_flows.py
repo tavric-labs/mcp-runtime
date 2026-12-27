@@ -2,6 +2,7 @@ import base64
 import json
 import os
 import time
+import uuid
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -112,7 +113,13 @@ def quote_segment(value):
     return urllib.parse.quote(str(value), safe="")
 
 
-suffix = str(int(time.time()))
+def new_run_suffix():
+    # Unique per run and per concurrent process: time alone collides when two
+    # runs start within the same second.
+    return f"{uuid.uuid4().hex[:12]}{os.getpid():x}"
+
+
+suffix = new_run_suffix()
 admin_key_headers = {"x-api-key": api_key}
 
 expect_status(
@@ -537,6 +544,28 @@ expect_json(
 expect_json(
     f"{api_base}/runtime/sessions/mcp-servers-org/{quote_segment(api_runtime_session)}",
     headers=admin_key_headers,
+)
+grant_disable = expect_json(
+    f"{api_base}/runtime/grants/mcp-servers-org/{quote_segment(api_runtime_grant)}",
+    method="PATCH",
+    headers=admin_key_headers,
+    body={"disabled": True},
+)
+check(
+    grant_disable.get("disabled") is True,
+    "grant disable response marked disabled=true",
+    f"grant disable response unexpected: {grant_disable}",
+)
+grant_enable = expect_json(
+    f"{api_base}/runtime/grants/mcp-servers-org/{quote_segment(api_runtime_grant)}",
+    method="PATCH",
+    headers=admin_key_headers,
+    body={"disabled": False},
+)
+check(
+    grant_enable.get("disabled") is False,
+    "grant enable response marked disabled=false",
+    f"grant enable response unexpected: {grant_enable}",
 )
 expect_json(
     f"{api_base}/runtime/sessions/mcp-servers-org/{quote_segment(api_runtime_session)}",

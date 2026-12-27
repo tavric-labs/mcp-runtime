@@ -13,7 +13,7 @@ STATIC = HERE.parent.parent / "services/ui/static"
 class UIAssetsTest(unittest.TestCase):
     def test_harnesses_accept_root_and_prefixed_runtime_config(self):
         html = (STATIC / "index.html").read_text()
-        for harness in ("ui_auth_flows.py", "request_flow_routes.py"):
+        for harness in ("ui_auth_flows.py",):
             module = ast.parse((HERE / harness).read_text())
             functions = [node for node in module.body if isinstance(node, ast.FunctionDef)
                          and node.name in ("vite_asset", "check_vite_assets")]

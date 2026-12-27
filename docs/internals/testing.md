@@ -263,6 +263,14 @@ namespace and 150 seconds, and a namespace that cannot be read is recorded in
 `bash test/e2e/rollout_diagnostics_test.sh` checks failure preservation,
 redaction, and collection before cleanup without contacting a cluster.
 
+`bash test/e2e/k8s_wait_helpers_test.sh` checks the event-driven Kubernetes
+waits (`test/e2e/lib/k8s-wait.sh`) and the poll-based waits with fake tools and
+a virtual clock: helper timeouts fail rather than being masked, an OAuth issuer
+Endpoints object that does not exist yet is waited for before its address, a
+persistent analytics request failure fails at the deadline with the last error,
+the MCPServer readiness poll runs every 1s inside its unchanged deadline, and an
+unauthenticated public registry catalog answering 2xx fails on its first attempt.
+
 For the component-level request paths behind each scenario, see [Request Flows](request-flows.md).
 
 Useful local runs (first prepare the cluster with

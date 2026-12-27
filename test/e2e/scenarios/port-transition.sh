@@ -1,6 +1,31 @@
 # Fault injection for #533, sourced only by the disposable Kind QA harness.
 # Apply desired MCPServer changes through the supported CLI; kubectl is used
 # for observation and the deliberate operator restart.
+
+# port_transition_wait_deployment_ready <True|False> <timeout-seconds>
+# Event-driven replacement for polling `get -o json` every 2s: wait until the
+# DeploymentReady condition reports the current generation, then the wanted
+# status, within one shared ceiling. The generation is read after the apply, so
+# a condition from an earlier spec cannot satisfy it.
+port_transition_wait_deployment_ready() {
+  local want="$1" timeout="$2" generation end remaining
+  local condition='.status.conditions[?(@.type=="DeploymentReady")]'
+  end=$((SECONDS + timeout))
+  generation="$(kubectl get mcpserver "${SERVER_NAME}" -n mcp-servers-org -o jsonpath='{.metadata.generation}')" || return 1
+  kubectl wait "--for=jsonpath={${condition}.observedGeneration}=${generation}" \
+    "mcpserver/${SERVER_NAME}" -n mcp-servers-org "--timeout=${timeout}s" >/dev/null || return 1
+  remaining=$((end - SECONDS))
+  ((remaining >= 1)) || remaining=1
+  kubectl wait "--for=jsonpath={${condition}.status}=${want}" \
+    "mcpserver/${SERVER_NAME}" -n mcp-servers-org "--timeout=${remaining}s" >/dev/null
+}
+
+# port_transition_wait_target_port <port> <timeout-seconds>
+port_transition_wait_target_port() {
+  kubectl wait "--for=jsonpath={.spec.ports[0].targetPort}=$1" \
+    "service/${SERVER_NAME}" -n mcp-servers-org "--timeout=$2s" >/dev/null
+}
+
 run_e2e_port_transition_scenario() {
   [[ "$(kubectl config current-context)" == "kind-${CLUSTER_NAME}" ]] || {
     echo '[port-transition] requires the QA Kind context' >&2; return 1;
@@ -21,13 +46,11 @@ run_e2e_port_transition_scenario() {
     'del(.status, .metadata.managedFields, .metadata.resourceVersion, .metadata.uid, .metadata.creationTimestamp, .metadata.annotations["kubectl.kubernetes.io/last-applied-configuration"]) | .spec.gateway.port=$port | .spec.gateway.image=$image' \
     "${directory}/original.json" >"${directory}/broken.json"
   ./bin/mcp-runtime server --use-kube apply --file "${directory}/broken.json"
-  deadline=$((SECONDS + 120))
-  while true; do
-    kubectl get mcpserver "${SERVER_NAME}" -n mcp-servers-org -o json >"${directory}/status.json"
-    if jq -e '.metadata.generation as $g | any(.status.conditions[]?; .type=="DeploymentReady" and .status=="False" and .observedGeneration==$g)' "${directory}/status.json" >/dev/null; then break; fi
-    ((SECONDS < deadline)) || { echo '[port-transition] broken candidate was not reported pending' >&2; return 1; }
-    sleep 2
-  done
+  if ! port_transition_wait_deployment_ready False 120; then
+    echo '[port-transition] broken candidate was not reported pending' >&2
+    return 1
+  fi
+  kubectl get mcpserver "${SERVER_NAME}" -n mcp-servers-org -o json >"${directory}/status.json"
   port_transition_assert_old_route "${directory}"
   # A restarted operator must recover the persisted Service route, rather than
   # treating the declared candidate port as the previously serving port.
@@ -41,6 +64,8 @@ run_e2e_port_transition_scenario() {
       port_transition_capture_route "${directory}/retained-failed"
       return 1
     fi
+    # Settle interval between route probes: there is no Kubernetes condition to
+    # wait on, the loop deliberately samples the retained route over time.
     sleep 2
   done
   jq --argjson port "${candidate_port}" --arg image "${gateway_image}" \
@@ -48,24 +73,21 @@ run_e2e_port_transition_scenario() {
     "${directory}/original.json" >"${directory}/fixed.json"
   ./bin/mcp-runtime server --use-kube apply --file "${directory}/fixed.json"
   deadline=$((SECONDS + 180))
-  while true; do
-    kubectl get mcpserver "${SERVER_NAME}" -n mcp-servers-org -o json >"${directory}/repaired-status.json"
-    if jq -e --arg image "${gateway_image}" \
-      '.metadata.generation as $generation | .spec.gateway.image == $image and (.status.conditions // [] | any(.type=="DeploymentReady" and .status=="True" and .observedGeneration==$generation))' \
-      "${directory}/repaired-status.json" >/dev/null; then
-      break
-    fi
-    ((SECONDS < deadline)) || {
-      echo '[port-transition] repaired candidate did not become deployment-ready' >&2
-      jq '{spec: .spec.gateway, deploymentReady: [.status.conditions[]? | select(.type=="DeploymentReady")], message: .status.message}' "${directory}/repaired-status.json" >&2
-      return 1
-    }
-    sleep 2
-  done
-  while [[ "$(kubectl get service "${SERVER_NAME}" -n mcp-servers-org -o jsonpath='{.spec.ports[0].targetPort}')" != "${candidate_port}" ]]; do
-    ((SECONDS < deadline)) || { echo '[port-transition] ready candidate was not promoted' >&2; return 1; }
-    sleep 2
-  done
+  if ! port_transition_wait_deployment_ready True 180; then
+    echo '[port-transition] repaired candidate did not become deployment-ready' >&2
+    kubectl get mcpserver "${SERVER_NAME}" -n mcp-servers-org -o json >"${directory}/repaired-status.json" || true
+    jq '{spec: .spec.gateway, deploymentReady: [.status.conditions[]? | select(.type=="DeploymentReady")], message: .status.message}' "${directory}/repaired-status.json" >&2 || true
+    return 1
+  fi
+  kubectl get mcpserver "${SERVER_NAME}" -n mcp-servers-org -o json >"${directory}/repaired-status.json"
+  jq -e --arg image "${gateway_image}" '.spec.gateway.image == $image' "${directory}/repaired-status.json" >/dev/null || {
+    echo '[port-transition] repaired candidate did not keep the restored gateway image' >&2
+    return 1
+  }
+  port_transition_wait_target_port "${candidate_port}" "$(( deadline - SECONDS > 1 ? deadline - SECONDS : 1 ))" || {
+    echo '[port-transition] ready candidate was not promoted' >&2
+    return 1
+  }
   port_transition_capture_route "${directory}/promoted"
   if ! wait_for_mcp_tool_result "${MCP_SESSION_URL}" aaa-ping '{}' 200 pong "${MCP_POLICY_WAIT_TRIES}" '' port-transition-promoted; then
     port_transition_capture_route "${directory}/promotion-failed"
@@ -74,11 +96,10 @@ run_e2e_port_transition_scenario() {
   jq 'del(.status, .metadata.managedFields, .metadata.resourceVersion, .metadata.uid, .metadata.creationTimestamp)' \
     "${directory}/original.json" >"${directory}/restore.json"
   ./bin/mcp-runtime server --use-kube apply --file "${directory}/restore.json"
-  deadline=$((SECONDS + 180))
-  while [[ "$(kubectl get service "${SERVER_NAME}" -n mcp-servers-org -o jsonpath='{.spec.ports[0].targetPort}')" != "${old_port}" ]]; do
-    ((SECONDS < deadline)) || { echo '[port-transition] original route was not restored' >&2; return 1; }
-    sleep 2
-  done
+  port_transition_wait_target_port "${old_port}" 180 || {
+    echo '[port-transition] original route was not restored' >&2
+    return 1
+  }
 }
 
 port_transition_capture_route() {
