@@ -143,26 +143,6 @@ func TestValidateSessionRequestRequiresSubject(t *testing.T) {
 	}
 }
 
-func newTestAccessManager(t *testing.T) *k8sstore.Manager {
-	t.Helper()
-	srv := &mcpv1alpha1.MCPServer{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "demo",
-			Namespace: mcpaccess.DefaultMCPResourceNamespace,
-		},
-	}
-	return newTestAccessManagerWithObjects(t, srv)
-}
-
-func newTestAccessManagerWithObjects(t *testing.T, objects ...runtime.Object) *k8sstore.Manager {
-	t.Helper()
-	scheme := runtime.NewScheme()
-	if err := mcpv1alpha1.AddToScheme(scheme); err != nil {
-		t.Fatalf("AddToScheme: %v", err)
-	}
-	return k8sstore.NewManager(dynamicfake.NewSimpleDynamicClient(scheme, objects...), nil).WithSessionBackend(newMemorySessionBackend())
-}
-
 func TestRuntimeGrantApplyRejectsUnknownServer(t *testing.T) {
 	accessMgr := newTestAccessManager(t)
 	server := &RuntimeServer{accessMgr: accessMgr}
@@ -2170,23 +2150,6 @@ func TestRuntimeServerRetireDeletesOwnedServer(t *testing.T) {
 	}
 	if _, err := server.controlPlane().GetServer(context.Background(), "user-1", "demo"); err == nil {
 		t.Fatal("server still exists after retire")
-	}
-}
-
-func ownedTestMCPServer(name, namespace, userID string) *mcpv1alpha1.MCPServer {
-	return &mcpv1alpha1.MCPServer{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      name,
-			Namespace: namespace,
-			UID:       types.UID(namespace + "-" + name + "-uid"),
-			Labels: map[string]string{
-				platformUserIDLabel: userID,
-			},
-		},
-		Spec: mcpv1alpha1.MCPServerSpec{
-			Image:   "registry.example.com/" + namespace + "/" + name,
-			Gateway: &mcpv1alpha1.GatewayConfig{Enabled: mcpv1alpha1.BoolPtr(true)},
-		},
 	}
 }
 
