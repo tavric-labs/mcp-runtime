@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { Icon, type IconName } from "./Icon";
-import { Unavailable } from "./Unavailable";
+import { UNAVAILABLE, UNAVAILABLE_LABEL } from "../lib/format";
 
 export type MetricTone = "default" | "success" | "warning" | "danger";
 
@@ -24,9 +24,18 @@ export function MetricCard({ label, value, hint, icon, tone = "default", testId 
         {icon ? <Icon name={icon} size={14} /> : null}
         {label}
       </span>
-      <strong className={unknown ? "metric-value is-unknown" : "metric-value"}>
-        {unknown ? <Unavailable /> : typeof value === "number" ? value.toLocaleString() : value}
-      </strong>
+      {unknown ? (
+        <>
+          {/* The figure stays the dash alone, because drivers read its text.
+              The reason is a sibling so assistive technology still hears it. */}
+          <strong className="metric-value is-unknown" aria-hidden="true" title={UNAVAILABLE_LABEL}>
+            {UNAVAILABLE}
+          </strong>
+          <span className="visually-hidden">{UNAVAILABLE_LABEL}</span>
+        </>
+      ) : (
+        <strong className="metric-value">{typeof value === "number" ? value.toLocaleString() : value}</strong>
+      )}
       {hint ? <p className="metric-hint">{hint}</p> : null}
     </div>
   );

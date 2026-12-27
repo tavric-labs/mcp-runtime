@@ -57,6 +57,8 @@ describe("unavailable values", () => {
     );
     expect(screen.getByTestId("unknown")).toHaveTextContent("—");
     expect(screen.getByTestId("unknown")).toHaveTextContent("Not available");
+    // Browser and staging drivers read the figure itself: it must be the dash alone.
+    expect(screen.getByTestId("unknown").querySelector(".metric-value")?.textContent).toBe("—");
     expect(screen.getByTestId("unknown")).not.toHaveTextContent("0");
     expect(screen.getByTestId("zero")).toHaveTextContent("0");
     expect(screen.getByTestId("zero")).not.toHaveTextContent("Not available");
