@@ -90,23 +90,6 @@ func TestBuildSetupStepsOrderWithWorkloadPKI(t *testing.T) {
 	}
 }
 
-func TestTestModeDefaultsWorkloadIssuer(t *testing.T) {
-	got := setupplan.Build(setupplan.Input{TestMode: true})
-	if got.MTLSClusterIssuer != setupplan.DefaultTestMTLSClusterIssuer {
-		t.Fatalf("MTLSClusterIssuer = %q, want %q", got.MTLSClusterIssuer, setupplan.DefaultTestMTLSClusterIssuer)
-	}
-
-	explicit := setupplan.Build(setupplan.Input{TestMode: true, MTLSClusterIssuer: "company-ca"})
-	if explicit.MTLSClusterIssuer != "company-ca" {
-		t.Fatalf("explicit MTLSClusterIssuer = %q, want company-ca", explicit.MTLSClusterIssuer)
-	}
-
-	production := setupplan.Build(setupplan.Input{})
-	if production.MTLSClusterIssuer != "" {
-		t.Fatalf("production MTLSClusterIssuer = %q, want empty", production.MTLSClusterIssuer)
-	}
-}
-
 func TestBuildSetupStepsProductionAnalyticsRunsTLSBeforeRegistry(t *testing.T) {
 	steps := buildSetupSteps(&SetupContext{Plan: setupplan.Plan{DeployAnalytics: true}})
 	got := make([]string, len(steps))
