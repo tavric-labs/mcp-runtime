@@ -27,6 +27,12 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
   needs the limit check is refused and server lists return an error instead of
   Deployment-only data
   ([#1020](https://github.com/tavric-labs/mcp-runtime/issues/1020)).
+- Applying a bundled StatefulSet whose immutable fields changed no longer
+  fails with `already exists` and leaves the data service deleted. The
+  recreate now waits (up to 5 minutes) for the old StatefulSet and its pods to
+  finish terminating before creating the replacement, and reports a timeout
+  that names the object if it never goes away
+  ([#1020](https://github.com/tavric-labs/mcp-runtime/issues/1020)).
 
 ## [0.25.0] - 2026-12-27
 
