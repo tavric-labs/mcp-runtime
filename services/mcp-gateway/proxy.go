@@ -234,7 +234,7 @@ func (s *gatewayServer) emitAuditFromExchange(ex *Exchange) {
 	}
 	envelope, err := events.NewEnvelope(s.source, s.eventType, s.auditPayload(ex, time.Since(ex.StartTime)), s.currentTime().UTC())
 	if err == nil {
-		s.emitIfEnabled(ex.R.Context(), envelope)
+		s.publishEvent(ex.R.Context(), envelope)
 	}
 }
 

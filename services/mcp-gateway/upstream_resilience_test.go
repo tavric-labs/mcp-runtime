@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mcp-runtime/pkg/events"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -238,7 +239,8 @@ func TestUpstreamAdmissionDenialsHaveDistinctAuditDecisions(t *testing.T) {
 			target, _ := url.Parse("http://upstream.invalid")
 			proxy := newUpstreamReverseProxy(target)
 			proxy.Transport = transport
-			server := &gatewayServer{proxy: proxy, analyticsURL: "http://ingest.invalid", source: "resilience-test", eventType: "mcp.request", analyticsQueue: make(chan analyticsEvent, 1)}
+			server := &gatewayServer{proxy: proxy, analyticsURL: "http://ingest.invalid", source: "resilience-test", eventType: "mcp.request"}
+			published := recordPublishedEvents(server)
 			recorder := httptest.NewRecorder()
 			exchange := newExchange(recorder, httptest.NewRequest("POST", "http://gateway.invalid/mcp", strings.NewReader(`{"method":"tools/call"}`)), "v1")
 			exchange.Decision = policypkg.Allow("allowed", "v1")
@@ -254,9 +256,9 @@ func TestUpstreamAdmissionDenialsHaveDistinctAuditDecisions(t *testing.T) {
 			}
 			server.emitAuditFromExchange(exchange)
 			select {
-			case event := <-server.analyticsQueue:
+			case event := <-published:
 				var payload map[string]any
-				if err := json.Unmarshal(event.Envelope.Payload, &payload); err != nil {
+				if err := json.Unmarshal(event.Payload, &payload); err != nil {
 					t.Fatal(err)
 				}
 				if payload["reason"] != reason || payload["decision"] != "deny" || payload["status"] != float64(want) {
@@ -327,7 +329,7 @@ func TestUpstreamBodyAbortStillFinalizesAudit(t *testing.T) {
 	}
 	server := newTestGatewayServer(t, doc, func(http.ResponseWriter, *http.Request) { t.Fatal("unexpected real upstream call") })
 	server.analyticsURL, server.source, server.eventType = "http://ingest.invalid", "resilience-test", "mcp.request"
-	server.analyticsQueue = make(chan analyticsEvent, 1)
+	published := recordPublishedEvents(server)
 	base := upstreamRoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		reader, writer := io.Pipe()
 		go func() {
@@ -349,21 +351,21 @@ func TestUpstreamBodyAbortStillFinalizesAudit(t *testing.T) {
 		t.Fatalf("partial response did not abort HTTP stream: %v", aborted)
 	}
 	select {
-	case event := <-server.analyticsQueue:
+	case event := <-published:
 		var payload map[string]any
-		if err := json.Unmarshal(event.Envelope.Payload, &payload); err != nil {
+		if err := json.Unmarshal(event.Payload, &payload); err != nil {
 			t.Fatal(err)
 		}
 		if payload["reason"] != "upstream_timeout" || payload["status"] != float64(200) {
 			t.Fatalf("partial response audit lost timeout: %+v", payload)
 		}
-		if strings.Contains(string(event.Envelope.Payload), "fixture-secret") {
+		if strings.Contains(string(event.Payload), "fixture-secret") {
 			t.Fatal("audit leaked upstream credential")
 		}
 	default:
 		t.Fatal("aborted response skipped audit finalization")
 	}
-	if len(server.analyticsQueue) != 0 {
+	if len(published) != 0 {
 		t.Fatal("aborted response emitted duplicate audit")
 	}
 }
@@ -476,4 +478,14 @@ func drainStatus(t *testing.T, tr *resilientUpstreamTransport, r *http.Request) 
 	}
 	_, _ = io.Copy(io.Discard, resp.Body)
 	_ = resp.Body.Close()
+}
+
+// recordPublishedEvents replaces the server's bus with one whose only
+// subscriber records each publication, so a test can assert what was audited
+// without an ingest endpoint.
+func recordPublishedEvents(server *gatewayServer) <-chan events.Envelope {
+	published := make(chan events.Envelope, 8)
+	server.events = events.NewBus()
+	server.events.Subscribe(events.SubscriberFunc(func(_ context.Context, event events.Envelope) { published <- event }))
+	return published
 }

@@ -881,38 +881,19 @@ func TestStartPolicyCacheRequiresConfiguredPolicyFile(t *testing.T) {
 	}
 }
 
-func TestEmitIfEnabledDropsWhenQueueIsFull(t *testing.T) {
+func TestPublishedEventIsDroppedAndCountedAfterTheDispatcherStops(t *testing.T) {
 	t.Parallel()
 
 	registry := prometheus.NewRegistry()
 	proxy := &gatewayServer{
-		analyticsURL:   "http://analytics.example.com",
-		analyticsQueue: make(chan analyticsEvent, 1),
-		metrics:        newGatewayMetrics(registry),
+		analyticsURL: "http://analytics.example.com",
+		metrics:      newGatewayMetrics(registry),
 	}
-	proxy.analyticsQueue <- analyticsEvent{Envelope: events.Envelope{Source: "existing"}}
+	proxy.stopAnalyticsDispatcher()
 
-	done := make(chan struct{})
-	go func() {
-		proxy.emitIfEnabled(context.Background(), events.Envelope{Source: "dropped"})
-		close(done)
-	}()
+	proxy.publishEvent(context.Background(), events.Envelope{Source: "closed", EventType: "mcp.request"})
 
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("emitIfEnabled() blocked with a full queue")
-	}
-
-	select {
-	case event := <-proxy.analyticsQueue:
-		if event.Envelope.Source != "existing" {
-			t.Fatalf("analytics queue head = %#v, want existing event to remain", event)
-		}
-	default:
-		t.Fatal("analytics queue unexpectedly drained")
-	}
-	if got := proxy.analyticsDropped.Load(); got != 1 {
+	if got := proxy.auditSubscriber().Dropped(); got != 1 {
 		t.Fatalf("analytics dropped count = %d, want 1", got)
 	}
 	if got := testutil.ToFloat64(proxy.metrics.analyticsDropsTotal); got != 1 {
@@ -920,44 +901,15 @@ func TestEmitIfEnabledDropsWhenQueueIsFull(t *testing.T) {
 	}
 }
 
-func TestEmitIfEnabledDropsWhenDispatcherClosed(t *testing.T) {
+func TestPublishWithoutIngestURLDeliversNothing(t *testing.T) {
 	t.Parallel()
 
-	registry := prometheus.NewRegistry()
-	proxy := &gatewayServer{
-		analyticsURL:    "http://analytics.example.com",
-		analyticsClosed: true,
-		metrics:         newGatewayMetrics(registry),
-	}
+	proxy := &gatewayServer{metrics: newGatewayMetrics(prometheus.NewRegistry())}
+	proxy.publishEvent(context.Background(), events.Envelope{Source: "proxy", EventType: "mcp.request"})
+	proxy.stopAnalyticsDispatcher()
 
-	proxy.emitIfEnabled(context.Background(), events.Envelope{Source: "closed", EventType: "mcp.request"})
-
-	if got := proxy.analyticsDropped.Load(); got != 1 {
-		t.Fatalf("analytics dropped count = %d, want 1", got)
-	}
-	if got := testutil.ToFloat64(proxy.metrics.analyticsDropsTotal); got != 1 {
-		t.Fatalf("analytics drop metric = %v, want 1", got)
-	}
-}
-
-func TestShouldLogAnalyticsDropSamples(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		dropped uint64
-		want    bool
-	}{
-		{dropped: 0, want: false},
-		{dropped: 1, want: true},
-		{dropped: 2, want: true},
-		{dropped: 3, want: false},
-		{dropped: 4, want: true},
-		{dropped: 7, want: false},
-		{dropped: 8, want: true},
-	} {
-		if got := shouldLogAnalyticsDrop(tc.dropped); got != tc.want {
-			t.Fatalf("shouldLogAnalyticsDrop(%d) = %v, want %v", tc.dropped, got, tc.want)
-		}
+	if got := testutil.ToFloat64(proxy.metrics.analyticsDropsTotal); got != 0 {
+		t.Fatalf("analytics drop metric = %v, want 0 with audit delivery disabled", got)
 	}
 }
 
@@ -978,7 +930,7 @@ func TestStopAnalyticsDispatcherDrainsQueue(t *testing.T) {
 	}
 	proxy.startAnalyticsDispatcher()
 	for i := 0; i < 3; i++ {
-		proxy.emitIfEnabled(context.Background(), events.Envelope{Source: "proxy", EventType: "mcp.request"})
+		proxy.publishEvent(context.Background(), events.Envelope{Source: "proxy", EventType: "mcp.request"})
 	}
 
 	proxy.stopAnalyticsDispatcher()
@@ -1014,7 +966,7 @@ func TestAnalyticsDispatcherPropagatesTraceContext(t *testing.T) {
 		httpClient:   ingest.Client(),
 	}
 	proxy.startAnalyticsDispatcher()
-	proxy.emitIfEnabled(ctx, events.Envelope{Source: "proxy", EventType: "mcp.request"})
+	proxy.publishEvent(ctx, events.Envelope{Source: "proxy", EventType: "mcp.request"})
 	proxy.stopAnalyticsDispatcher()
 
 	select {

@@ -120,10 +120,11 @@ flowchart LR
 ```
 
 1. **Gateway evaluates the request.** Authenticates optional OAuth or a verified adapter certificate, loads policy from the operator-rendered ConfigMap, and calls the shared `pkg/policy` evaluator for allow / deny at `tools/call` time. The evaluator checks both trust and the tool's declared side-effect class.
-2. **Ingest receives the event** on `/events`, validates the shared `pkg/events` envelope, and writes into Kafka topic `mcp.events`.
-3. **Processor batches to ClickHouse.** Reads Kafka envelopes and uses `pkg/clickhouse` storage helpers to write to the event table.
-4. **API exposes query surfaces.** Recent events, stats, sources, types, and filtered audit views use `pkg/clickhouse` query helpers.
-5. **Trace context follows the event path.** Gateway request spans propagate to
+2. **The gateway publishes one `mcp.request` event per audited attempt** on its process-local `pkg/events` bus. Audit delivery is a subscriber (`pkg/eventsink`): it queues the event and returns, and workers post it, so a slow or unavailable ingest never delays the MCP response. A full queue drops the event and counts it in `mcp_gateway_analytics_drop_total`.
+3. **Ingest receives the event** on `/events`, validates the shared `pkg/events` envelope, and writes into Kafka topic `mcp.events`.
+4. **Processor batches to ClickHouse.** Reads Kafka envelopes and uses `pkg/clickhouse` storage helpers to write to the event table.
+5. **API exposes query surfaces.** Recent events, stats, sources, types, and filtered audit views use `pkg/clickhouse` query helpers.
+6. **Trace context follows the event path.** Gateway request spans propagate to
    ingest over HTTP, continue through Kafka headers, and resume in the
    processor. Processor traces include Kafka consume spans and per-event
    ClickHouse persistence spans so a request can be followed across the

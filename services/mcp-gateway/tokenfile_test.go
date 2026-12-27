@@ -70,7 +70,7 @@ func TestEmitSendsServiceAccountBearerToken(t *testing.T) {
 		httpClient:     ingest.Client(),
 		analyticsToken: newTokenFileSource(path),
 	}
-	s.emit(t.Context(), events.Envelope{Source: "x", EventType: "y"})
+	s.auditSubscriber().Post(t.Context(), events.Envelope{Source: "x", EventType: "y"})
 	if got != "Bearer sa-token" {
 		t.Fatalf("Authorization = %q, want Bearer sa-token", got)
 	}
@@ -85,7 +85,7 @@ func TestEmitCountsUnauthorizedFailure(t *testing.T) {
 
 	metrics := newGatewayMetrics(nil)
 	s := &gatewayServer{analyticsURL: ingest.URL, httpClient: ingest.Client(), metrics: metrics}
-	s.emit(t.Context(), events.Envelope{Source: "x", EventType: "y"})
+	s.auditSubscriber().Post(t.Context(), events.Envelope{Source: "x", EventType: "y"})
 
 	if got := testutil.ToFloat64(metrics.analyticsEmitFailures.WithLabelValues("unauthorized")); got != 1 {
 		t.Fatalf("unauthorized failures = %v, want 1", got)

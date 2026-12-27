@@ -45,7 +45,7 @@ func BenchmarkEmitAnalyticsEvent(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		proxy.emit(ctx, event)
+		proxy.auditSubscriber().Post(ctx, event)
 		cancel()
 	}
 }
