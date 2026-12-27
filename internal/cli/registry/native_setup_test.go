@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"go.uber.org/zap"
 	appsv1 "k8s.io/api/apps/v1"
@@ -151,6 +152,46 @@ func TestPushHelperOverridesLabelAndMountPublisher(t *testing.T) {
 	}
 	if spec["securityContext"].(map[string]any)["fsGroup"] == nil {
 		t.Fatal("publisher secret must be group-readable by the non-root helper")
+	}
+}
+
+// The helper sleeps as PID 1 and ignores SIGTERM, so deleting it waits out the
+// whole termination grace period. Shortening that is opt-in: unset must leave
+// the pod spec exactly as before.
+func TestPushHelperOverridesTerminationGraceIsOptIn(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		grace time.Duration
+		want  any
+	}{
+		{name: "unset omits the field", grace: 0, want: nil},
+		{name: "negative omits the field", grace: -time.Second, want: nil},
+		{name: "one second", grace: time.Second, want: float64(1)},
+		{name: "sub-second rounds up and never becomes a force delete", grace: 200 * time.Millisecond, want: float64(1)},
+		{name: "fractional rounds up", grace: 2500 * time.Millisecond, want: float64(3)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			origConfig := core.DefaultCLIConfig
+			t.Cleanup(func() { core.DefaultCLIConfig = origConfig })
+			cfg := *origConfig
+			cfg.HelperPodTerminationGrace = tc.grace
+			core.DefaultCLIConfig = &cfg
+
+			var pod map[string]any
+			if err := json.Unmarshal([]byte(mustOverrides(t, "helper", "")), &pod); err != nil {
+				t.Fatal(err)
+			}
+			got, present := pod["spec"].(map[string]any)["terminationGracePeriodSeconds"]
+			if tc.want == nil {
+				if present {
+					t.Fatalf("terminationGracePeriodSeconds = %v, want the field omitted", got)
+				}
+				return
+			}
+			if got != tc.want {
+				t.Fatalf("terminationGracePeriodSeconds = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 

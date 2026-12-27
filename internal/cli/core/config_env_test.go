@@ -177,3 +177,24 @@ func assertCLIConfig(t *testing.T, cfg CLIConfig, want cliConfigExpectation) {
 		t.Errorf("DefaultServerPort = %v, want %v", cfg.DefaultServerPort, want.defaultServerPort)
 	}
 }
+
+func TestLoadCLIConfigHelperPodTerminationGrace(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		env  string
+		want time.Duration
+	}{
+		{name: "unset keeps the Kubernetes default", env: "", want: 0},
+		{name: "configured", env: "1s", want: time.Second},
+		{name: "invalid keeps the Kubernetes default", env: "soon", want: 0},
+		{name: "unitless keeps the Kubernetes default", env: "1", want: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clearCLIConfigEnv(t)
+			t.Setenv("MCP_HELPER_POD_TERMINATION_GRACE", tc.env)
+			if got := LoadCLIConfig().HelperPodTerminationGrace; got != tc.want {
+				t.Fatalf("HelperPodTerminationGrace = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

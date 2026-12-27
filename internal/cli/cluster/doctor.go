@@ -27,7 +27,7 @@ func newClusterDoctorCmd(mgr *ClusterManager) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "doctor",
 		Short:   "Check whether a cluster is ready for MCP Runtime setup",
-		Long:    "Run pre-setup checks for Kubernetes nodes, storage, ingress, public DNS, TLS, and cluster prerequisites before installing MCP Runtime. See docs/cluster-readiness.md for the full checklist.\n\nRun it before 'mcp-runtime setup'. It uses the current kube context unless --kubeconfig or --context is given (--context switches the current context in your kubeconfig, as setup does); the output prints the context it checked when it can read one. It needs cluster admin access. After install, use 'mcp-runtime cluster diagnostics'.",
+		Long:    "Run pre-setup checks for Kubernetes nodes, storage, ingress, public DNS, TLS, and cluster prerequisites before installing MCP Runtime. See docs/cluster-readiness.md for the full checklist. Each result line ends with the time that check took, and a closing line names the slowest checks.\n\nRun it before 'mcp-runtime setup'. It uses the current kube context unless --kubeconfig or --context is given (--context switches the current context in your kubeconfig, as setup does); the output prints the context it checked when it can read one. It needs cluster admin access. After install, use 'mcp-runtime cluster diagnostics'.",
 		Example: "  mcp-runtime cluster doctor\n  mcp-runtime cluster doctor --kubeconfig <path> --context <context>",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := applyKubeTarget(mgr, kubeconfig, kubeContext); err != nil {
@@ -49,7 +49,7 @@ func newClusterDiagnosticsCmd(mgr *ClusterManager) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "diagnostics",
 		Short:   "Diagnose an installed MCP Runtime cluster",
-		Long:    "Run post-setup diagnostics for the Kubernetes distribution, MCP Runtime services, registry, image pulls, platform dependencies, authentication, and MCPServer reconciliation. Each failure includes a targeted remediation. Setup already runs a shorter operational smoke gate (nodes, PVCs, Postgres, platform-api, platform rollouts, auth probe); use this command for deeper follow-up.\n\nRun it after 'mcp-runtime setup'. It uses the current kube context unless --kubeconfig or --context is given (--context switches the current context in your kubeconfig, as setup does). It needs cluster admin access.",
+		Long:    "Run post-setup diagnostics for the Kubernetes distribution, MCP Runtime services, registry, image pulls, platform dependencies, authentication, and MCPServer reconciliation. Each failure includes a targeted remediation. Setup already runs a shorter operational smoke gate (nodes, PVCs, Postgres, platform-api, platform rollouts, auth probe); use this command for deeper follow-up. Each result line ends with the time that check took, and a closing line names the slowest checks.\n\nRun it after 'mcp-runtime setup'. It uses the current kube context unless --kubeconfig or --context is given (--context switches the current context in your kubeconfig, as setup does). It needs cluster admin access.",
 		Example: "  mcp-runtime cluster diagnostics\n  mcp-runtime cluster diagnostics --kubeconfig <path> --context <context>",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := applyKubeTarget(mgr, kubeconfig, kubeContext); err != nil {

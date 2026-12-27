@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -15,10 +16,17 @@ import (
 	"mcp-runtime/pkg/topology"
 )
 
+// doctorResourcePollInterval is how often doctor waits re-read a resource.
+const doctorResourcePollInterval = 2 * time.Second
+
 func waitForDoctorResource(kubectl core.KubectlRunner, resource, name, namespace string, timeout time.Duration) error {
+	return waitForDoctorResourceEvery(kubectl, resource, name, namespace, timeout, doctorResourcePollInterval)
+}
+
+func waitForDoctorResourceEvery(kubectl core.KubectlRunner, resource, name, namespace string, timeout, interval time.Duration) error {
 	timeoutTimer := time.NewTimer(timeout)
 	defer timeoutTimer.Stop()
-	ticker := time.NewTicker(2 * time.Second)
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
 	var lastErr error
@@ -37,6 +45,43 @@ func waitForDoctorResource(kubectl core.KubectlRunner, resource, name, namespace
 		case <-ticker.C:
 		}
 	}
+}
+
+// waitForDoctorSmokeRoute waits for the route the operator publishes for the
+// smoke MCPServer and returns its kind. The operator creates either a plain
+// Ingress or, for gateway servers with adapter certificates, a Traefik
+// IngressRoute and no Ingress. Both are read on every poll, Ingress first, so
+// an IngressRoute that already exists is accepted at once instead of after the
+// whole Ingress timeout. The windows are unchanged: an Ingress has
+// ingressTimeout to appear and an IngressRoute has ingressTimeout plus
+// routeTimeout. On failure it returns the last error of each read.
+func waitForDoctorSmokeRoute(kubectl core.KubectlRunner, name, namespace string, ingressTimeout, routeTimeout, interval time.Duration) (string, error, error) {
+	const routeResource = "ingressroute.traefik.io"
+	timeoutTimer := time.NewTimer(ingressTimeout)
+	defer timeoutTimer.Stop()
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	jsonpath := "jsonpath={.metadata.name}"
+	var ingressErr error
+	for waiting := true; waiting; {
+		_, ingressErr = readKubectlOutput(kubectl, []string{"get", "ingress", name, "-n", namespace, "-o", jsonpath})
+		if ingressErr == nil {
+			return "ingress", nil, nil
+		}
+		if _, err := readKubectlOutput(kubectl, []string{"get", routeResource, name, "-n", namespace, "-o", jsonpath}); err == nil {
+			return "IngressRoute", ingressErr, nil
+		}
+		select {
+		case <-timeoutTimer.C:
+			waiting = false
+		case <-ticker.C:
+		}
+	}
+	if routeErr := waitForDoctorResourceEvery(kubectl, routeResource, name, namespace, routeTimeout, interval); routeErr != nil {
+		return "", ingressErr, routeErr
+	}
+	return "IngressRoute", ingressErr, nil
 }
 
 func waitForDoctorDeploymentReady(kubectl core.KubectlRunner, name, namespace string, timeout time.Duration) error {
@@ -369,10 +414,49 @@ func printDoctorCheckResult(c DoctorCheck) {
 }
 
 func doctorCheckMessage(c DoctorCheck) string {
-	return fmt.Sprintf("%s — %s", c.Name, c.Detail)
+	if c.Duration <= 0 {
+		return fmt.Sprintf("%s — %s", c.Name, c.Detail)
+	}
+	return fmt.Sprintf("%s — %s (%s)", c.Name, c.Detail, formatDoctorDuration(c.Duration))
+}
+
+func formatDoctorDuration(d time.Duration) string {
+	return fmt.Sprintf("%.1fs", d.Seconds())
+}
+
+// doctorSlowestChecksLimit caps how many checks the timing summary names.
+const doctorSlowestChecksLimit = 5
+
+// doctorTimingSummary reports the time spent in checks and names the slowest
+// ones, so a slow run can be explained from its output alone. It returns ""
+// when no check was timed.
+func doctorTimingSummary(r DoctorReport) string {
+	var total time.Duration
+	timed := make([]DoctorCheck, 0, len(r.Checks))
+	for _, c := range r.Checks {
+		if c.Duration > 0 {
+			total += c.Duration
+			timed = append(timed, c)
+		}
+	}
+	if len(timed) == 0 {
+		return ""
+	}
+	sort.SliceStable(timed, func(i, j int) bool { return timed[i].Duration > timed[j].Duration })
+	if len(timed) > doctorSlowestChecksLimit {
+		timed = timed[:doctorSlowestChecksLimit]
+	}
+	slowest := make([]string, 0, len(timed))
+	for _, c := range timed {
+		slowest = append(slowest, fmt.Sprintf("%s (%s)", c.Name, formatDoctorDuration(c.Duration)))
+	}
+	return fmt.Sprintf("%d checks took %s; slowest: %s", len(r.Checks), formatDoctorDuration(total), strings.Join(slowest, ", "))
 }
 
 func printDoctorReportFooter(r DoctorReport) {
+	if summary := doctorTimingSummary(r); summary != "" {
+		core.Info(summary)
+	}
 	if !r.AllOK() {
 		core.Info("")
 		core.Info(doctorFailureSummary(r))

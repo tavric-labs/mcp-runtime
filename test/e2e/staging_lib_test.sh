@@ -774,6 +774,66 @@ disk_guard_stuck() { DISK_GUARD_PRUNE_HELPS=0 disk_guard_case; }
 expect_ok "disk guard prunes then proceeds once space is recovered" disk_guard_recovers
 expect_fail "disk guard fails fast when pruning does not free enough" disk_guard_stuck
 
+# Setup timing: the filter must leave setup's output byte-for-byte intact, must
+# not mask setup's exit status, and must attribute elapsed time to the step or
+# image that was running. The clock is a counter file, one tick per reading.
+setup_timer_fixture() {
+  printf '\033[1;95mStep 5: Publish runtime images\033[0m\n'
+  printf '\033[96mBuilding operator image\033[0m\n'
+  printf '\033[96m[image] cache hit operator 6d153cfcdb674a88\033[0m\n'
+  printf '\033[96mBuilding gateway proxy image\033[0m\n'
+  printf '\033[1;95mStep 5a: Publish analytics images\033[0m\n'
+  printf '\033[96mBuilding analytics ingest image: registry.e2e.example/mcp-ingest:latest\033[0m\n'
+  printf 'trailing line without a newline'
+}
+setup_timer_case() (
+  echo 100 >"${TMP}/clock"
+  staging_now() {
+    local now
+    now="$(cat "${TMP}/clock")"
+    echo "$((now + 7))" >"${TMP}/clock"
+    printf '%s' "${now}"
+  }
+  setup_timer_fixture | staging_setup_phase_timer "${TMP}/setup-timing.tsv" >"${TMP}/timer-out"
+)
+expect_ok "setup timer runs over setup output" setup_timer_case
+expect_eq "setup timer passes setup output through unchanged" \
+  "$(grep -v 'setup timing:' "${TMP}/timer-out")" "$(setup_timer_fixture)"
+expect_eq "setup timer attributes elapsed time to each step and image" \
+  "$(cat "${TMP}/setup-timing.tsv")" \
+  "$(printf '%s\t%s\n' 'Step 5: Publish runtime images' 7 'Building operator image' 7 'Building gateway proxy image' 7 'Step 5a: Publish analytics images' 7 'Building analytics ingest image' 7)"
+expect_eq "setup timer logs one line per finished phase" \
+  "$(grep -c '] setup timing: .* took 7s$' "${TMP}/timer-out")" "5"
+setup_timer_status_case() (
+  set -o pipefail
+  (setup_timer_fixture; exit 3) | staging_setup_phase_timer "${TMP}/setup-timing-status.tsv" >/dev/null
+)
+setup_timer_status=0
+setup_timer_status_case || setup_timer_status=$?
+expect_eq "setup timer does not mask a failed setup" "${setup_timer_status}" "3"
+setup_timer_unwritable_case() (
+  set -o pipefail
+  setup_timer_fixture | staging_setup_phase_timer "${TMP}/missing-dir/setup-timing.tsv" >"${TMP}/timer-unwritable-out" 2>/dev/null
+)
+expect_ok "setup timer survives an unwritable timing file" setup_timer_unwritable_case
+expect_eq "setup timer still passes output through without a timing file" \
+  "$(grep -v 'setup timing:' "${TMP}/timer-unwritable-out")" "$(setup_timer_fixture)"
+
+# Diagnostics timing: the three post-setup commands are silent while they run,
+# so the stage must say how long each one took without changing its verdict.
+diagnostics_timing_case() (
+  STAGING_ARTIFACT_DIR="${TMP}/diag-artifacts"
+  mkdir -p "${STAGING_ARTIFACT_DIR}"
+  BIN=diagnostics_fixture_cli
+  diagnostics_fixture_cli() { echo "ran: $*"; [[ "$*" != "${DIAG_FAILING_COMMAND:-none}" ]]; }
+  staging_check_diagnostics
+)
+expect_ok "diagnostics stage passes with healthy commands" diagnostics_timing_case
+expect_eq "diagnostics stage reports per-command timing" \
+  "$(grep -c 'timing: cluster diagnostics=[0-9]*s cluster doctor=[0-9]*s cluster status=[0-9]*s' "${TMP}/out")" "1"
+diagnostics_status_fails() { DIAG_FAILING_COMMAND='cluster status' diagnostics_timing_case; }
+expect_fail "diagnostics stage still fails when cluster status fails" diagnostics_status_fails
+
 if [[ "${FAILURES}" -ne 0 ]]; then
   echo "${FAILURES} staging lib test(s) failed" >&2
   exit 1

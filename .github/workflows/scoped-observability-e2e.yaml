@@ -34,6 +34,10 @@ jobs:
     name: Cilium Scoped Observability
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    # Read-only: this job pulls trusted content-hash images and never writes them.
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,6 +46,14 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      # The cache packages are private: without a login every probe is denied,
+      # which the cache treats as a miss and rebuilds all nine images (~6 min).
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Install pinned Linux tools
         run: |
           curl --retry 5 --retry-all-errors -fsSL -o kubectl https://dl.k8s.io/release/v1.34.1/bin/linux/amd64/kubectl
@@ -63,9 +75,14 @@ jobs:
           E2E_CACHE_MODE: "0"
           E2E_KEEP_CLUSTER: "0"
           E2E_ARTIFACT_DIR: ${{ github.workspace }}/.e2e-artifacts/scoped-observability
+          # Pull-only content-hash cache: reuse trusted images, build on a miss
+          # or a failed pull, and never push (image-cache-warm writes from main).
           E2E_IMAGE_CACHE: "1"
+          E2E_GHCR_PUSH: "0"
+          E2E_GHCR_PUSH_REF_GUARD: "1"
           MCP_SETUP_IMAGE_CACHE: "1"
           E2E_IMAGE_CACHE_REGISTRY: ghcr.io/${{ github.repository_owner }}/mcp-runtime
+          GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
           GOMAXPROCS: "4"
           GOFLAGS: -p=4
         run: |
