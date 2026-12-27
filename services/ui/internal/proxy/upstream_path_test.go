@@ -13,6 +13,7 @@ import (
 // request path, so they must not be re-parsed as a query or fragment that
 // truncates the path and turns "remove a member" into "delete the team".
 func TestSessionProxyEncodedDelimitersCannotRetargetAllowlistedWrite(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, method, path, wantPath string
 	}{

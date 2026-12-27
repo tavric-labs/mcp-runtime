@@ -56,6 +56,7 @@ func b8ErrorCode(t *testing.T, body []byte) string {
 }
 
 func TestB8SessionProxyTokenExchangeFailures(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name           string
 		exchangeStatus int
@@ -92,6 +93,7 @@ func TestB8SessionProxyTokenExchangeFailures(t *testing.T) {
 }
 
 func TestB8SessionProxyRejectsSessionWithoutUpstreamCredential(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		session uiSession

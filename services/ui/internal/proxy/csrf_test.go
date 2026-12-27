@@ -10,6 +10,7 @@ import (
 )
 
 func TestSessionProxyUserWriteAllowlist(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		method string
 		path   string
@@ -41,6 +42,7 @@ func TestSessionProxyUserWriteAllowlist(t *testing.T) {
 }
 
 func TestSessionProxyWriteRequiresCSRFToken(t *testing.T) {
+	t.Parallel()
 	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Error("upstream must not be called without a valid CSRF token")
 	}))
@@ -66,6 +68,7 @@ func TestSessionProxyWriteRequiresCSRFToken(t *testing.T) {
 }
 
 func TestSessionProxyWriteWithValidCSRFReachesUpstream(t *testing.T) {
+	t.Parallel()
 	var gotMethod, gotPath, gotAuth, gotBody, gotCSRF, gotContentType string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotMethod = r.Method
@@ -114,6 +117,7 @@ func TestSessionProxyWriteWithValidCSRFReachesUpstream(t *testing.T) {
 }
 
 func TestSessionProxyDeleteWithValidCSRF(t *testing.T) {
+	t.Parallel()
 	var gotMethod, gotPath string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotMethod = r.Method
@@ -139,6 +143,7 @@ func TestSessionProxyDeleteWithValidCSRF(t *testing.T) {
 }
 
 func TestSessionProxyWriteRejectsCrossOrigin(t *testing.T) {
+	t.Parallel()
 	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Error("upstream must not be called for a cross-origin write")
 	}))
@@ -160,6 +165,7 @@ func TestSessionProxyWriteRejectsCrossOrigin(t *testing.T) {
 }
 
 func TestSessionProxyWriteUnauthenticatedIs401NotCSRF(t *testing.T) {
+	t.Parallel()
 	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Error("upstream must not be called")
 	}))
@@ -177,6 +183,7 @@ func TestSessionProxyWriteUnauthenticatedIs401NotCSRF(t *testing.T) {
 }
 
 func TestSessionProxyWriteRejectsNonAllowlistedPath(t *testing.T) {
+	t.Parallel()
 	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Error("upstream must not be called")
 	}))
@@ -197,6 +204,7 @@ func TestSessionProxyWriteRejectsNonAllowlistedPath(t *testing.T) {
 }
 
 func TestSessionProxyGetStillNeedsNoCSRFToken(t *testing.T) {
+	t.Parallel()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"servers":[]}`))
@@ -216,6 +224,7 @@ func TestSessionProxyGetStillNeedsNoCSRFToken(t *testing.T) {
 }
 
 func TestUnsafeHTTPMethodFailsClosed(t *testing.T) {
+	t.Parallel()
 	safe := []string{http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodTrace}
 	for _, m := range safe {
 		if unsafeHTTPMethod(m) {
@@ -231,6 +240,7 @@ func TestUnsafeHTTPMethodFailsClosed(t *testing.T) {
 }
 
 func TestCSRFTokenValidRejectsEmptySessionToken(t *testing.T) {
+	t.Parallel()
 	// A session minted before CSRF existed must not be usable for writes.
 	if csrfTokenValid(uiSession{}, "anything") {
 		t.Fatal("empty session token must never validate")
@@ -244,6 +254,7 @@ func TestCSRFTokenValidRejectsEmptySessionToken(t *testing.T) {
 }
 
 func TestSameOriginRequest(t *testing.T) {
+	t.Parallel()
 	req := httptest.NewRequest(http.MethodPost, "http://dash.example/api/ui/v1/user/api-keys", nil)
 	req.Host = "dash.example"
 
@@ -269,6 +280,7 @@ func TestSameOriginRequest(t *testing.T) {
 }
 
 func TestCreateSessionMintsUniqueCSRFTokens(t *testing.T) {
+	t.Parallel()
 	store := newUISessionStore(time.Now)
 	a := createTestSession(t, store, uiSession{UpstreamAuthHeader: "Bearer a"})
 	b := createTestSession(t, store, uiSession{UpstreamAuthHeader: "Bearer b"})
