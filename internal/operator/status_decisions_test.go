@@ -154,8 +154,12 @@ func TestUpdateStatusWritesPhaseReadinessAndConditions(t *testing.T) {
 		if cond.Status != wantStatus {
 			t.Errorf("condition %s status = %s; want %s", condType, cond.Status, wantStatus)
 		}
-		if cond.Reason != "Pending" || cond.Message != "Waiting for ingress" {
-			t.Errorf("condition %s reason/message = %q/%q; want Pending/Waiting for ingress", condType, cond.Reason, cond.Message)
+		wantReason, wantMessage := "Pending", "Waiting for ingress"
+		if condType == CanaryReady { // test server has no canary rollout configured
+			wantReason, wantMessage = "CanaryNotConfigured", "No canary rollout is configured for this server"
+		}
+		if cond.Reason != wantReason || cond.Message != wantMessage {
+			t.Errorf("condition %s reason/message = %q/%q; want %s/%s", condType, cond.Reason, cond.Message, wantReason, wantMessage)
 		}
 	}
 	if got.Status.LastError != nil {
@@ -423,5 +427,26 @@ func TestReadinessChecksSurfaceAPIErrors(t *testing.T) {
 				t.Fatal("ready = true; want false when the API call failed")
 			}
 		})
+	}
+}
+
+func TestUpdateStatusCanaryConditionExplainsNotConfigured(t *testing.T) {
+	stored := newStatusTestServer() // no canary rollout configured
+	r, c := statusTestReconciler(t, stored)
+
+	r.updateStatus(context.Background(), newStatusTestServer(), "Ready", "All resources reconciled",
+		resourceReadiness{Deployment: true, Service: true, Ingress: true})
+
+	got := getStatusServer(t, c)
+	canary := conditionByType(t, got.Status.Conditions, CanaryReady)
+	if canary.Status != metav1.ConditionFalse {
+		t.Errorf("CanaryReady status = %s; want False (no canary is running)", canary.Status)
+	}
+	if canary.Reason != "CanaryNotConfigured" || !strings.Contains(canary.Message, "No canary") {
+		t.Errorf("CanaryReady reason/message = %q/%q; want CanaryNotConfigured explaining no canary rollout is configured", canary.Reason, canary.Message)
+	}
+	// Other conditions keep the shared phase/message.
+	if dep := conditionByType(t, got.Status.Conditions, DeploymentReady); dep.Reason != "Ready" {
+		t.Errorf("DeploymentReady reason = %q; want Ready", dep.Reason)
 	}
 }

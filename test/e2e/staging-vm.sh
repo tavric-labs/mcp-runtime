@@ -127,6 +127,13 @@ export MCP_TLS_BACKUP_DIR="${BACKUP_DIR}/platform-runtime"
 export E2E_IMAGE_CACHE="${E2E_IMAGE_CACHE:-1}"
 export E2E_GHCR_PUSH="${E2E_GHCR_PUSH:-0}"
 export E2E_IMAGE_CACHE_REGISTRY="${E2E_IMAGE_CACHE_REGISTRY:-ghcr.io/${GITHUB_REPOSITORY_OWNER:-tavric-labs}/mcp-runtime}"
+# Setup publishes each platform image through a registry-pusher helper pod and
+# deletes it afterwards. The helper ignores SIGTERM, so every delete waited out
+# the 30s default grace period after its push had already finished: about 31s
+# of idle time per image, nine images per cell. One second keeps the deletion
+# graceful (never a force delete) and publishes exactly the same images. Set
+# MCP_HELPER_POD_TERMINATION_GRACE=0s in e2e.env to restore the CLI default.
+export MCP_HELPER_POD_TERMINATION_GRACE="${MCP_HELPER_POD_TERMINATION_GRACE:-1s}"
 export BIN PLATFORM_URL MCP_URL REGISTRY_HOST AUTH_URL WORK_DIR RUN_ID ROOT_DIR
 
 # kubelet resolves names through the node's resolver, not CoreDNS, so it cannot
@@ -505,7 +512,9 @@ stage_setup() {
     done
   ) &
   auth_monitor_pid=$!
-  "${BIN}" "${args[@]}" 2>&1 | tee "${ARTIFACT_DIR}/setup.log" || setup_status=$?
+  # setup.log keeps the CLI's exact output; the timer only adds per-step and
+  # per-image durations to the console and setup-timing.tsv, and never fails.
+  "${BIN}" "${args[@]}" 2>&1 | tee "${ARTIFACT_DIR}/setup.log" | staging_setup_phase_timer "${ARTIFACT_DIR}/setup-timing.tsv" || setup_status=$?
   touch "${auth_stop}"
   wait "${auth_monitor_pid}" || true
   if [[ -s "${auth_violation}" ]]; then

@@ -76,7 +76,9 @@ commands below. A display name such as `Cursor` is not an Agent ID.
 
 Create an enabled access grant (`MCPAccessGrant`) before starting the adapter.
 The grant must match the target server and agent. The platform refuses session
-and certificate issuance when no grant matches. In the console, open **Access
+and certificate issuance when no grant matches. See
+[Bind a grant to an agent](teams-and-access.md#bind-a-grant-to-an-agent) for how
+the console's subject fields decide which agent a grant covers. In the console, open **Access
 control** and choose **Create grant**. From the CLI, save a file like this one as
 `grant.yaml` and apply it with `mcp-runtime access grant apply --file grant.yaml`:
 
