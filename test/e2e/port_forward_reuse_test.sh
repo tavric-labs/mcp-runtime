@@ -68,7 +68,8 @@ echo 3 > "${TMP}/release_after"
 rm -f "${TMP}/calls"
 wait_port_released 1 2>"${TMP}/err"
 rm -f "${TMP}/release_after"
-[[ ! -s "${TMP}/err" ]] || fail "released listener should not warn: $(cat "${TMP}/err")"
+! grep -q "result=timeout" "${TMP}/err" || fail "released listener should not hit the poll deadline: $(cat "${TMP}/err")"
+grep -q "result=ok" "${TMP}/err" || fail "released listener should log a successful poll: $(cat "${TMP}/err")"
 [[ "$(cat "${TMP}/calls")" == 3 ]] || fail "expected exactly 3 probes, got $(cat "${TMP}/calls")"
 awk -v m="${SLEPT_MAX}" -v t="${SLEPT_TOTAL}" 'BEGIN { exit !(m > 0 && m <= 0.25 && t < 1) }' \
   || fail "poll intervals must be short (max ${SLEPT_MAX}s, total ${SLEPT_TOTAL}s)"
@@ -77,7 +78,8 @@ awk -v m="${SLEPT_MAX}" -v t="${SLEPT_TOTAL}" 'BEGIN { exit !(m > 0 && m <= 0.25
 touch "${TMP}/listener"
 wait_port_released 1 2>"${TMP}/err"
 grep -q "port_has_no_listener 1" "${TMP}/err" || fail "missing stuck-listener warning: $(cat "${TMP}/err")"
-[[ "$(wc -l < "${TMP}/err" | tr -d ' ')" == 1 ]] || fail "timeout must log exactly one warning: $(cat "${TMP}/err")"
+[[ "$(grep -c 'deadline of' "${TMP}/err")" == 1 ]] || fail "timeout must log exactly one deadline warning: $(cat "${TMP}/err")"
+[[ "$(grep -c 'result=timeout' "${TMP}/err")" == 1 ]] || fail "timeout must log exactly one timeout result: $(cat "${TMP}/err")"
 rm -f "${TMP}/listener"
 
 # --- wait_port fails the run on timeout.

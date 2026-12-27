@@ -634,7 +634,7 @@ source "${PROJECT_ROOT}/test/e2e/lib/poll.sh"
 wait_port() {
   local port="$1"
   local deadline="${2:-60}"
-  if poll_until "${deadline}" 0.1 0.25 port_is_listening "${port}"; then
+  if poll_until "${deadline}" 0.1 0.25 -- port_is_listening "${port}"; then
     return 0
   fi
   echo "timed out waiting for localhost:${port}" >&2
@@ -648,13 +648,13 @@ port_has_no_listener() {
   if ! command -v lsof >/dev/null 2>&1; then
     return 0
   fi
-  [[ -z "$(lsof -ti "tcp:${port}" -sTCP:LISTEN 2>/dev/null || true)" ]]
+  [[ -z "$(lsof -nP -ti "tcp:${port}" -sTCP:LISTEN 2>/dev/null || true)" ]]
 }
 
 wait_port_released() {
   local port="$1"
   # poll_until already logs one timeout warning naming the port; stay non-fatal.
-  poll_until 3 0.1 0.25 port_has_no_listener "${port}" || true
+  poll_until 3 0.1 2 -- port_has_no_listener "${port}" || true
   return 0
 }
 
@@ -748,7 +748,7 @@ wait_http() {
   local url="$1"
   local header="${2:-}"
   local tries="${3:-60}"
-  if poll_until $((tries * 2)) 0.25 2 http_probe_ok "${url}" "${header}"; then
+  if poll_until $((tries * 2)) 0.25 2 -- http_probe_ok "${url}" "${header}"; then
     return 0
   fi
   echo "timed out waiting for ${url}" >&2
@@ -772,11 +772,11 @@ traefik_tls_responding() {
 }
 
 wait_for_traefik_http_response() {
-  poll_until "${1:-10}" 0.1 0.5 traefik_http_responding
+  poll_until "${1:-10}" 0.1 0.5 -- traefik_http_responding
 }
 
 wait_for_traefik_tls_response() {
-  poll_until "${1:-10}" 0.1 0.5 traefik_tls_responding
+  poll_until "${1:-10}" 0.1 0.5 -- traefik_tls_responding
 }
 
 assert_file_contains() {
@@ -1058,7 +1058,7 @@ stop_listener_on_port() {
     return 0
   fi
   local pids
-  pids="$(lsof -ti "tcp:${port}" -sTCP:LISTEN 2>/dev/null || true)"
+  pids="$(lsof -nP -ti "tcp:${port}" -sTCP:LISTEN 2>/dev/null || true)"
   if [[ -z "${pids}" ]]; then
     return 0
   fi
