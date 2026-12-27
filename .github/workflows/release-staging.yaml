@@ -1,0 +1,77 @@
+name: Release Staging
+
+# Second half of the release gate: the four strict-production staging cells on
+# the DISPOSABLE E2E VM. It is a separate top-level run from Pre-release
+# Regression so that a failed regression job can be re-run without waiting for
+# these serialized cells (GitHub re-runs failed jobs only after the whole run
+# completes). hack/release/verify_gate.py requires both runs to succeed on the
+# exact release commit; start them together with hack/release/dispatch_gate.py.
+# There are no inputs: no cell can be narrowed, skipped or pointed elsewhere.
+on:
+  workflow_dispatch: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  regression-prerequisites:
+    name: Await regression prerequisites
+    runs-on: ubuntu-24.04
+    timeout-minutes: 130
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The VM reuses content-hash images published by the regression run's
+      # Kind matrix. Wait for those jobs, and for the static, unit and service
+      # checks, on this same commit before any cell uses the VM.
+      - name: Wait for Pre-release Regression checks and Kind images on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 hack/release/await_gate_jobs.py --repository "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --timeout-minutes 120
+
+  staging-e2e:
+    name: Staging (${{ matrix.mode }}, ${{ matrix.auth }})
+    needs: [regression-prerequisites]
+    strategy:
+      fail-fast: false
+      # One disposable VM; never enqueue competing matrix jobs on its lock.
+      max-parallel: 1
+      matrix:
+        mode: [org, public]
+        auth: [disabled, enabled]
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/staging-e2e.yaml
+    with:
+      platform-mode: ${{ matrix.mode }}
+      mcp-auth-mode: ${{ matrix.auth }}
+      run-multitenancy: true
+    secrets: inherit
+
+  release-gate:
+    name: Staging release gate
+    if: ${{ always() }}
+    needs: [regression-prerequisites, staging-e2e]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every staging cell
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          results = json.loads(os.environ['RESULTS'])
+          failed = {name: item['result'] for name, item in results.items() if item['result'] != 'success'}
+          if failed:
+              raise SystemExit(f'Release blocked: {failed}')
+          print('All staging cells passed for this source commit; Pre-release Regression is verified separately.')
+          PY

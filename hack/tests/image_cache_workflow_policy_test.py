@@ -20,6 +20,7 @@ WORKFLOWS = ROOT / '.github/workflows'
 SPECS_GO = ROOT / 'internal/cli/setup/platform/imagecache/specs.go'
 
 WARM = 'image-cache-warm.yaml'
+RELEASE_STAGING = 'release-staging.yaml'
 TRUSTED_REGISTRY_PREFIX = 'ghcr.io/${{ github.repository_owner }}/'
 
 # ci.yaml's qa-e2e job still pushes from pull_request. Until the lead applies
@@ -278,12 +279,19 @@ def rule_c_staging_reads_trusted_only(name, wf):
                         out.append('%s/%s: staging reads non-trusted cache registry %r' % (name, job_name, registry))
         if packages_permission(wf, {}) not in ('read',):
             out.append('%s: top-level permissions must be packages: read' % name)
-    if name == 'pre-release-regression.yaml':
+    if name == RELEASE_STAGING:
         job = (wf.get('jobs') or {}).get('staging-e2e')
         if job is None:
             out.append('%s: staging-e2e job not found' % name)
         elif packages_permission(wf, job) != 'read':
             out.append('%s/staging-e2e: must have packages: read only' % name)
+        # No job in the release staging run may write the cache it reads.
+        for job_name, other in jobs(wf):
+            if packages_permission(wf, other) not in (None, 'read'):
+                out.append('%s/%s: release staging must not hold packages: %s' % (
+                    name, job_name, packages_permission(wf, other)))
+    elif any(str(job.get('uses', '')).endswith('/staging-e2e.yaml') for _, job in jobs(wf)):
+        out.append('%s: only %s may call staging-e2e.yaml' % (name, RELEASE_STAGING))
     return out
 
 
@@ -528,9 +536,19 @@ class PolicyRules(unittest.TestCase):
         self.assertTrue(any('packages: write' in v for v in found), found)
         self.assertTrue(any('non-trusted' in v for v in found), found)
 
-    def test_c_pre_release_staging_job_must_be_read_only(self):
-        wf = fixture('on:\n  workflow_dispatch: {}\njobs:\n  staging-e2e:\n    permissions:\n      packages: write\n    uses: ./.github/workflows/staging-e2e.yaml\n')
-        self.assertTrue(rule_c_staging_reads_trusted_only('pre-release-regression.yaml', wf))
+    def test_c_release_staging_job_must_be_read_only(self):
+        source = 'on:\n  workflow_dispatch: {}\njobs:\n  staging-e2e:\n    permissions:\n      packages: %s\n    uses: ./.github/workflows/staging-e2e.yaml\n'
+        self.assertTrue(rule_c_staging_reads_trusted_only(RELEASE_STAGING, fixture(source % 'write')))
+        self.assertEqual([], rule_c_staging_reads_trusted_only(RELEASE_STAGING, fixture(source % 'read')))
+        self.assertTrue(rule_c_staging_reads_trusted_only(
+            RELEASE_STAGING, fixture('on:\n  workflow_dispatch: {}\njobs:\n  other:\n    runs-on: x\n')))
+        helper = source % 'read' + '  helper:\n    permissions:\n      packages: write\n    runs-on: x\n'
+        self.assertTrue(rule_c_staging_reads_trusted_only(RELEASE_STAGING, fixture(helper)))
+
+    def test_c_only_release_staging_may_call_the_vm_workflow(self):
+        wf = fixture('on:\n  workflow_dispatch: {}\njobs:\n  staging-e2e:\n    permissions:\n      packages: read\n    uses: ./.github/workflows/staging-e2e.yaml\n')
+        for name in ('pre-release-regression.yaml', 'ci.yaml', 'x.yaml'):
+            self.assertTrue(rule_c_staging_reads_trusted_only(name, wf), name)
 
     def test_d_warm_with_pull_request_trigger_is_flagged(self):
         found = rule_d_warm_is_main_only(WARM, fixture(WARM_PR))
@@ -598,6 +616,20 @@ class RepositoryWorkflows(unittest.TestCase):
             env = job_env(wf, job)
             self.assertTrue(all("github.ref == 'refs/heads/main'" in v for v in env['E2E_GHCR_PUSH']), env)
             self.assertEqual(['1'], env['E2E_GHCR_PUSH_REF_GUARD'])
+
+    def test_scoped_observability_is_a_pull_only_reader(self):
+        wf = self.workflows['scoped-observability-e2e.yaml']
+        self.assertTrue(untrusted_event('scoped-observability-e2e.yaml', self.workflows))
+        for _, job in jobs(wf):
+            env = job_env(wf, job)
+            self.assertEqual('read', packages_permission(wf, job))
+            self.assertEqual(['1'], env['E2E_IMAGE_CACHE'])
+            self.assertEqual(['0'], env['E2E_GHCR_PUSH'])
+            self.assertEqual(['1'], env['E2E_GHCR_PUSH_REF_GUARD'])
+            self.assertNotIn('E2E_IMAGE_CACHE_SCOPE', env)
+        # A called workflow cannot exceed its caller: the gate must grant read, and only read.
+        caller = self.workflows['pre-release-regression.yaml']['jobs']['scoped-observability']
+        self.assertEqual('read', packages_permission(self.workflows['pre-release-regression.yaml'], caller))
 
 
 if __name__ == '__main__':

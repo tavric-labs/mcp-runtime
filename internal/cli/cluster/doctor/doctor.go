@@ -28,6 +28,9 @@ type DoctorCheck struct {
 	OK     bool
 	Detail string
 	Remedy string // Short hint; detailed steps come from the distro checklist.
+	// Duration is how long the check took when a doctor run executed it. It is
+	// zero for a check that was not timed.
+	Duration time.Duration
 }
 
 // DoctorReport aggregates the full preflight result.
@@ -99,6 +102,21 @@ const (
 	doctorIngressReadinessPermissive = "permissive"
 	doctorDNSLookupTimeout           = 10 * time.Second
 )
+
+const (
+	// doctorEnvProbePodTerminationGrace overrides the termination grace period
+	// of the temporary pods doctor checks create (a duration such as "5s").
+	// "0s" leaves the field unset so the Kubernetes default applies.
+	doctorEnvProbePodTerminationGrace = "MCP_HELPER_POD_TERMINATION_GRACE"
+	// doctorProbePodTerminationGrace is the default for those pods. A probe pod
+	// is done once its check has an answer, and its cleanup is a blocking
+	// `kubectl delete pod`: with the 30-second Kubernetes default, a container
+	// that ignores SIGTERM keeps the next check waiting for no result.
+	doctorProbePodTerminationGrace = time.Second
+)
+
+// doctorNow is the clock used to time checks; tests replace it.
+var doctorNow = time.Now
 
 var doctorLookupHost = func(ctx context.Context, host string) ([]string, error) {
 	return net.DefaultResolver.LookupHost(ctx, host)
@@ -237,7 +255,9 @@ func runDoctorChecksWithSpecs(kubectl core.KubectlRunner, distro Distribution, p
 				finish = progressFinish
 			}
 		}
+		started := doctorNow()
 		check := spec.Run()
+		check.Duration = doctorNow().Sub(started)
 		if check.Name == "" {
 			check.Name = spec.Name
 		}
