@@ -36,7 +36,9 @@ export function ProportionList({ rows, label, unit, testId }: ProportionListProp
               aria-label={`${row.name}: ${row.value.toLocaleString()} ${unit}`}
             >
               <span
-                className={row.tone === "danger" ? "proportion-fill tone-danger" : "proportion-fill"}
+                className={["proportion-fill", row.tone === "danger" ? "tone-danger" : "", share === 0 ? "is-empty" : ""]
+                  .filter(Boolean)
+                  .join(" ")}
                 style={{ width: `${share}%` }}
               />
             </span>
