@@ -130,6 +130,20 @@ use GHCR: it keeps one local `:latest` image per component on the VM and
 compares the next checkout to that image's content-hash label. Set
 `E2E_IMAGE_CACHE=0` for a Staging run that must rebuild every platform image.
 
+Setup publishes each platform image to the bundled registry through a
+`registry-pusher` helper pod and deletes that pod afterwards. The helper's
+shell ignores SIGTERM, so each delete waited out the default 30-second
+termination grace period after its push had already completed: about 31 idle
+seconds per image and nine images per cell, while every image was already a
+cache hit. The runner therefore exports `MCP_HELPER_POD_TERMINATION_GRACE=1s`,
+which sets the helper pod's `terminationGracePeriodSeconds`. The deletion stays
+graceful (the value is rounded up to whole seconds and is never zero), and the
+images, registry credentials, NetworkPolicy label and push path are unchanged.
+The CLI leaves the field unset unless the variable is set, so installs outside
+this runner keep the Kubernetes default. Put
+`MCP_HELPER_POD_TERMINATION_GRACE=0s` in `e2e.env` to run a cell with the CLI
+default.
+
 ## Safety: the disposable-target guard
 
 The suite installs and uninstalls k3s, prunes unused Docker images, and wipes
@@ -293,6 +307,15 @@ describe, per-deployment logs, certificates/orders/challenges, ClusterIssuers,
 ingress and Traefik CRs, Secret names only, and the served public
 certificates). A failed stage prints the likely cause and the artifact to open
 first; a failed critical stage skips the stages that depend on it.
+The run ends with a `[staging-vm] stage summary` listing every stage's
+duration. Setup and the post-setup diagnostics are otherwise silent while they
+wait, so the runner adds two finer timings: `setup timing: <phase> took Ns`
+lines (also written to `setup-timing.tsv`) for each setup step and each
+`Building ... image` phase, covering that image's cache lookup or build, its
+push and its helper cleanup; and one `timing: cluster diagnostics=Ns cluster
+doctor=Ns cluster status=Ns` line in the `diagnostics` stage. `setup.log` keeps
+the CLI's unmodified output. Compare these lines between runs before and after
+changing image publication.
 Session diagnostics require the token established by platform login. If setup
 fails before that stage, `diagnostics/sessions.json` records an explicit skipped
 reason and collection continues with Kubernetes/configuration/workload and
