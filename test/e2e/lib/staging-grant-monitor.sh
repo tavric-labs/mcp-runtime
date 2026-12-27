@@ -216,6 +216,9 @@ staging_check_grant_monitor() (
   STAGING_MONITOR_KEEP_SESSION=1
 )
 
+# Owner of the account-deactivation revocation assertion (#1052). The trigger
+# is `user deactivate`, not a grant's revoke-sessions, so this is not a copy of
+# the cross-team scenario's check (test/e2e/scenarios/cross-team.sh).
 staging_check_account_deactivation() (
   [[ "$(staging_stage_status grant-monitor)" == passed ]] || staging_skip "needs the monitor stage's enrolled user session"
   staging_mt_names
