@@ -47,6 +47,9 @@ external identity-provider backup, fresh setup, restoration and verification.
 
 For the disposable multi-team demo, see [QA automation](../../qa/README.md).
 
+The [local adapter profile format note](adapter-profile-format.md) covers
+converting a saved adapter profiles file to snake_case field names.
+
 The preview-only [session CRD removal note](session-crd-removal.md) covers
 retiring the obsolete Kubernetes definition after platform-session acceptance.
 It adds no import or compatibility path to the product.

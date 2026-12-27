@@ -4,9 +4,10 @@ import Foundation
 enum ControlClientTests {
     static func main() throws {
         for requirement in ["true", "false", "null"] {
-            let bytes = Data("{\"id\":\"test\",\"server\":\"demo\",\"localUrl\":\"http://127.0.0.1:8099/demo/mcp\",\"authState\":\"enrolled\",\"oauthRequired\":\(requirement)}".utf8)
+            let bytes = Data("{\"id\":\"test\",\"server\":\"demo\",\"local_url\":\"http://127.0.0.1:8099/demo/mcp\",\"auth_state\":\"enrolled\",\"cert_spiffe\":\"spiffe://d/x\",\"oauth_required\":\(requirement)}".utf8)
             let profile = try JSONDecoder().decode(ProfileStatus.self, from: bytes)
             expect(profile.oauthRequired == (requirement == "null" ? nil : requirement == "true"), "decode OAuth requirement \(requirement) without conflating it with certificate enrollment")
+            expect(profile.localUrl == "http://127.0.0.1:8099/demo/mcp" && profile.authState == "enrolled" && profile.certSpiffe == "spiffe://d/x", "decode the daemon's snake_case profile fields")
         }
         let home = FileManager.default.temporaryDirectory.appendingPathComponent("adapter-client-tests-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])

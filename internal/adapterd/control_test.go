@@ -280,7 +280,7 @@ func TestSocketStatusAllowsSameUser(t *testing.T) {
 	_, _ = io.WriteString(conn, "GET /v1/status HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
 	buf, _ := io.ReadAll(conn)
 	body := string(buf)
-	if !strings.Contains(body, `"protocol": 1`) {
+	if !strings.Contains(body, `"protocol": 2`) {
 		t.Fatalf("status response %s serve %v", body, errCh)
 	}
 }

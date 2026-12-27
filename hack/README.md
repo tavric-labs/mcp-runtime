@@ -31,6 +31,7 @@ those workflows rather than duplicating cluster management.
 | Hosted release acceptance | `deploy/acceptance/` | Thin wrapper for Runtime the post-deployment helper; temporary prod-audit data/access only |
 | Reference platform recovery/update | `deploy/reference/` | Explicit profile, source ref, context and cluster UID; see its README |
 | Preview session CRD removal | `deploy/reference/session-crd-removal.md` | Preview-only deployment note; existing backup/update workflows and explicit CRD cleanup, no session import |
+| Local adapter profile format | `deploy/reference/adapter-profile-format.md` | Note for machines with an adapter service from an earlier build; converts the saved profiles file to snake_case fields, local files only, no cluster access |
 | Preview base namespace retirement | `deploy/reference/base-namespace-retirement.md` | Preview-only deployment note; trust bundle to `mcp-platform`, then explicit removal of the legacy namespace after verification |
 | Preview platform token keys | `deploy/reference/platform-token-keys.md` | Preview-only deployment and rotation note for the ES256 signing key pair; existing backup/update workflows, no HS256 fallback |
 | Preview Grafana SSO migration | `deploy/reference/scoped-grafana-sso.md` | Preparation-only checklist; explicit source/configuration and deployment approval, supported setup, browser/network isolation evidence and rehearsed rollback |

@@ -21,14 +21,14 @@ func TestControlAddProfileHandler(t *testing.T) {
 	t.Run("creates a profile and returns its local URL and token once", func(t *testing.T) {
 		d := testDaemon(t.TempDir())
 		c := &Control{Daemon: d}
-		rec := controlDo(c, http.MethodPost, "/v1/profiles", `{"server":"cully","runtimeUrl":"https://mcp.example/cully/mcp","agent":"agt_a"}`)
+		rec := controlDo(c, http.MethodPost, "/v1/profiles", `{"server":"cully","runtime_url":"https://mcp.example/cully/mcp","agent":"agt_a"}`)
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 		}
 		var got struct {
 			Profile    Profile `json:"profile"`
-			LocalURL   string  `json:"localUrl"`
-			LocalToken string  `json:"localToken"`
+			LocalURL   string  `json:"local_url"`
+			LocalToken string  `json:"local_token"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 			t.Fatal(err)
@@ -47,9 +47,9 @@ func TestControlAddProfileHandler(t *testing.T) {
 	t.Run("rejects bad bodies without storing anything", func(t *testing.T) {
 		for name, body := range map[string]string{
 			"malformed json":      `{`,
-			"missing server":      `{"runtimeUrl":"https://mcp.example/x/mcp"}`,
+			"missing server":      `{"runtime_url":"https://mcp.example/x/mcp"}`,
 			"missing runtime url": `{"server":"cully"}`,
-			"blank fields":        `{"server":"  ","runtimeUrl":"  "}`,
+			"blank fields":        `{"server":"  ","runtime_url":"  "}`,
 		} {
 			d := testDaemon(t.TempDir())
 			rec := controlDo(&Control{Daemon: d}, http.MethodPost, "/v1/profiles", body)

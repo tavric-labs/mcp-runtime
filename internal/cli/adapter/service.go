@@ -281,8 +281,8 @@ func newServiceProfileCmd() *cobra.Command {
 			req.RuntimeURL, _ = cmd.Flags().GetString("runtime-url")
 			var created struct {
 				Profile    adapterd.Profile `json:"profile"`
-				LocalURL   string           `json:"localUrl"`
-				LocalToken string           `json:"localToken"`
+				LocalURL   string           `json:"local_url"`
+				LocalToken string           `json:"local_token"`
 			}
 			body, _ := json.Marshal(req)
 			if err := controlJSON(http.MethodPost, "/v1/profiles", body, &created); err != nil {
