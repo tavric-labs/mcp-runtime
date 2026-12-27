@@ -433,6 +433,22 @@ func isImagePullWaitingReason(reason string) bool {
 	}
 }
 
+// doctorProbePodTerminationGraceSeconds returns the termination grace period
+// for doctor probe pods, rounded up to whole seconds so it is never a force
+// delete. The second result is false when the field should be left unset.
+func doctorProbePodTerminationGraceSeconds() (int64, bool) {
+	grace := doctorProbePodTerminationGrace
+	if raw, set := os.LookupEnv(doctorEnvProbePodTerminationGrace); set {
+		if parsed, err := time.ParseDuration(strings.TrimSpace(raw)); err == nil {
+			grace = parsed
+		}
+	}
+	if grace <= 0 {
+		return 0, false
+	}
+	return int64((grace + time.Second - 1) / time.Second), true
+}
+
 func restrictedRunOverrides(containerName, image, command string, args ...string) string {
 	return restrictedRunOverridesWithPullSecrets(containerName, image, command, nil, args...)
 }
@@ -469,6 +485,9 @@ func restrictedRunOverridesWithPullSecrets(containerName, image, command string,
 			},
 			"containers": []map[string]any{container},
 		},
+	}
+	if seconds, ok := doctorProbePodTerminationGraceSeconds(); ok {
+		overrides["spec"].(map[string]any)["terminationGracePeriodSeconds"] = seconds
 	}
 	if len(pullSecrets) > 0 {
 		refs := make([]map[string]string, 0, len(pullSecrets))
@@ -1054,17 +1073,14 @@ spec:
 	}
 	// Gateway-on servers with adapter certificates use a Traefik IngressRoute
 	// instead of a plain Ingress; accept either so smoke tracks the real route.
-	routeKind := "ingress"
-	if err := waitForDoctorResource(kubectl, "ingress", name, namespace, 150*time.Second); err != nil {
-		if routeErr := waitForDoctorResource(kubectl, "ingressroute.traefik.io", name, namespace, 30*time.Second); routeErr != nil {
-			return DoctorCheck{
-				Name:   "MCPServer reconcile smoke",
-				OK:     false,
-				Detail: fmt.Sprintf("ingress/IngressRoute not created for smoke MCPServer: ingress=%v ingressroute=%v", err, routeErr),
-				Remedy: "inspect operator ingress reconciliation",
-			}
+	routeKind, err, routeErr := waitForDoctorSmokeRoute(kubectl, name, namespace, 150*time.Second, 30*time.Second, doctorResourcePollInterval)
+	if routeErr != nil {
+		return DoctorCheck{
+			Name:   "MCPServer reconcile smoke",
+			OK:     false,
+			Detail: fmt.Sprintf("ingress/IngressRoute not created for smoke MCPServer: ingress=%v ingressroute=%v", err, routeErr),
+			Remedy: "inspect operator ingress reconciliation",
 		}
-		routeKind = "IngressRoute"
 	}
 	if target.WaitForReady {
 		return DoctorCheck{

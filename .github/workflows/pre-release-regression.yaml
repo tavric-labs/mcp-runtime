@@ -316,6 +316,11 @@ jobs:
 
   scoped-observability:
     name: Scoped observability
+    # A called workflow cannot hold more than its caller grants; the Cilium
+    # job needs packages: read to pull trusted content-hash images.
+    permissions:
+      contents: read
+      packages: read
     uses: ./.github/workflows/scoped-observability-e2e.yaml
 
   protocol-transports:
