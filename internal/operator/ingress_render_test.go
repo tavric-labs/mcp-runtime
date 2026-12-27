@@ -2,14 +2,17 @@ package operator
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	mcpv1alpha1 "mcp-runtime/api/v1alpha1"
 )
@@ -282,5 +285,104 @@ func TestReconcileIngressWithoutHostMatchesAnyHost(t *testing.T) {
 	_, c := reconcileIngressForTest(t, server)
 	if got := getIngress(t, c).Spec.Rules[0].Host; got != "" {
 		t.Fatalf("host = %q; want empty so the ingress matches any host", got)
+	}
+}
+
+// reconcileIngress must return API failures instead of reporting success, and a
+// failed step must not leave a half-applied route behind.
+func TestReconcileIngressReturnsAPIErrors(t *testing.T) {
+	apiErr := errors.New("api unavailable")
+	isIngress := func(o client.Object) bool { _, ok := o.(*networkingv1.Ingress); return ok }
+	isUnstructured := func(o client.Object) bool { _, ok := o.(*unstructured.Unstructured); return ok }
+
+	tests := []struct {
+		name     string
+		adapter  bool
+		existing bool
+		funcs    func(failOn func(client.Object) bool) interceptor.Funcs
+		failOn   func(client.Object) bool
+	}{
+		{
+			name:   "traefik cleanup lookup fails before an Ingress is created",
+			failOn: isUnstructured,
+			funcs: func(failOn func(client.Object) bool) interceptor.Funcs {
+				return interceptor.Funcs{Get: func(ctx context.Context, cl client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+					if failOn(obj) {
+						return apiErr
+					}
+					return cl.Get(ctx, key, obj, opts...)
+				}}
+			},
+		},
+		{
+			name:   "creating the Ingress fails",
+			failOn: isIngress,
+			funcs: func(failOn func(client.Object) bool) interceptor.Funcs {
+				return interceptor.Funcs{Create: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+					if failOn(obj) {
+						return apiErr
+					}
+					return cl.Create(ctx, obj, opts...)
+				}}
+			},
+		},
+		{
+			name:    "adapter certificate route: Ingress lookup fails",
+			adapter: true, existing: true,
+			failOn: isIngress,
+			funcs: func(failOn func(client.Object) bool) interceptor.Funcs {
+				return interceptor.Funcs{Get: func(ctx context.Context, cl client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+					if failOn(obj) {
+						return apiErr
+					}
+					return cl.Get(ctx, key, obj, opts...)
+				}}
+			},
+		},
+		{
+			name:    "adapter certificate route: deleting the plain Ingress fails",
+			adapter: true, existing: true,
+			failOn: isIngress,
+			funcs: func(failOn func(client.Object) bool) interceptor.Funcs {
+				return interceptor.Funcs{Delete: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+					if failOn(obj) {
+						return apiErr
+					}
+					return cl.Delete(ctx, obj, opts...)
+				}}
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			scheme := traefikScheme(t)
+			server := newIngressTestServer()
+			r := &MCPServerReconciler{Scheme: scheme}
+			objs := []client.Object{}
+			if tc.adapter {
+				server = mtlsServer()
+				r.GatewayProxyImage = "example.com/mcp-gateway:test"
+				r.AdapterCertificatesEnabled = true
+				r.AdapterTrustDomain = "example.org"
+				r.MTLSClusterIssuer = "mcp-runtime-ca"
+				objs = append(objs, mtlsBackendSecretObjects(server)...)
+			}
+			objs = append(objs, server.DeepCopy())
+			if tc.existing {
+				objs = append(objs, &networkingv1.Ingress{ObjectMeta: metav1.ObjectMeta{Name: server.Name, Namespace: server.Namespace}})
+			}
+			r.Client = fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).WithInterceptorFuncs(tc.funcs(tc.failOn)).Build()
+
+			err := r.reconcileIngress(context.Background(), server)
+			if !errors.Is(err, apiErr) {
+				t.Fatalf("reconcileIngress error = %v; want it to wrap %v", err, apiErr)
+			}
+			if !tc.existing {
+				got := &networkingv1.Ingress{}
+				if getErr := r.Client.Get(context.Background(), types.NamespacedName{Name: server.Name, Namespace: server.Namespace}, got); getErr == nil {
+					t.Fatalf("Ingress exists after a failed reconcile: %+v", got.Spec)
+				}
+			}
+		})
 	}
 }
