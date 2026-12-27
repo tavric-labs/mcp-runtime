@@ -66,7 +66,7 @@ func ToGrantSummary(grant MCPAccessGrant) access.GrantSummary {
 		AllowedSideEffects: append([]access.ToolSideEffect(nil), grant.Spec.AllowedSideEffects...),
 		ExpiresAt:          grant.Spec.ExpiresAt,
 		Disabled:           grant.Spec.Disabled,
-		Age:                grant.CreationTimestamp.Format("2006-01-02T15:04:05Z"),
+		CreatedAt:          grant.CreationTimestamp.Format("2006-01-02T15:04:05Z"),
 	}
 }
 
@@ -80,7 +80,7 @@ func ToSessionSummary(session MCPAgentSession) access.SessionSummary {
 		ConsentedTrust:  session.Spec.ConsentedTrust,
 		Revoked:         session.Spec.Revoked,
 		ExpiresAt:       session.Spec.ExpiresAt,
-		Age:             session.CreationTimestamp.Format("2006-01-02T15:04:05Z"),
+		CreatedAt:       session.CreationTimestamp.Format("2006-01-02T15:04:05Z"),
 		PolicyVersion:   session.Spec.PolicyVersion,
 		ServerUID:       session.Annotations[access.ServerUIDAnnotation],
 		GrantName:       session.Annotations["mcpruntime.org/access-grant-name"],

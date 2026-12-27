@@ -328,7 +328,7 @@ type serverRow struct {
 	Namespace string `json:"namespace"`
 	Ready     string `json:"ready"`
 	Status    string `json:"status"`
-	Age       string `json:"age"`
+	CreatedAt string `json:"createdAt"`
 }
 
 // ListServers lists visible MCP servers, optionally filtered by namespace or team slug.
@@ -376,14 +376,14 @@ func (m *ServerManager) ListServers(namespace, team, output string) error {
 		if asJSON {
 			rows := make([]serverRow, 0, len(items))
 			for _, s := range items {
-				rows = append(rows, serverRow{Name: s.Name, Namespace: s.Namespace, Ready: s.Ready, Status: s.Status, Age: s.Age})
+				rows = append(rows, serverRow{Name: s.Name, Namespace: s.Namespace, Ready: s.Ready, Status: s.Status, CreatedAt: s.CreatedAt})
 			}
 			return core.WriteJSON(os.Stdout, rows)
 		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 		_, _ = fmt.Fprintln(tw, "NAME\tNAMESPACE\tREADY\tSTATUS\tAGE")
 		for _, s := range items {
-			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", s.Name, s.Namespace, s.Ready, s.Status, humanAge(s.Age))
+			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", s.Name, s.Namespace, s.Ready, s.Status, humanAge(s.CreatedAt))
 		}
 		_ = tw.Flush()
 		if len(items) == 0 {
@@ -1733,7 +1733,7 @@ func (m *ServerManager) ServerStatus(namespace, name string) error {
 			tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 			_, _ = fmt.Fprintln(tw, "NAME\tNAMESPACE\tREADY\tSTATUS\tAGE")
 			for _, s := range items {
-				_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", s.Name, s.Namespace, s.Ready, s.Status, humanAge(s.Age))
+				_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", s.Name, s.Namespace, s.Ready, s.Status, humanAge(s.CreatedAt))
 			}
 			_ = tw.Flush()
 		}

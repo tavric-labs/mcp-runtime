@@ -112,7 +112,7 @@ export type ServerSummary = {
   description?: string;
   ready: string;
   status: string;
-  age?: string;
+  createdAt?: string;
   endpoint?: string;
   authMode?: string;
   gatewayEnabled?: boolean;
@@ -135,7 +135,7 @@ export type ServerSummary = {
   runtimeStatus?: ServerRuntimeStatus;
   // The full MCP client config for this server ({"mcpServers": {...}}), only
   // present when the runtime resolved a public connect endpoint for it.
-  access_json?: Record<string, unknown>;
+  accessJson?: Record<string, unknown>;
   observability?: ObservabilityLinks;
 };
 
@@ -162,7 +162,7 @@ export type ToolRow = {
   side_effect?: string;
   risk_level?: string;
   labels?: Record<string, string>;
-  // Identical to the owning server's access_json - repeated per tool so a
+  // Identical to the owning server's accessJson - repeated per tool so a
   // tool-level copy action doesn't need the server record in scope.
   connect_config?: Record<string, unknown>;
 };
@@ -249,11 +249,11 @@ export function serverAuthInfo(server?: Pick<ServerSummary, "authMode" | "authHe
 }
 
 export function clientConnectSnippet(
-  server: Pick<ServerSummary, "name" | "endpoint" | "access_json">,
+  server: Pick<ServerSummary, "name" | "endpoint" | "accessJson">,
   wrapper: "mcpServers" | "servers",
 ): Record<string, unknown> {
   const name = server.name || "mcp-server";
-  const published = server.access_json?.["mcpServers"];
+  const published = server.accessJson?.["mcpServers"];
   const entries = published && typeof published === "object" ? (published as Record<string, unknown>) : undefined;
   const fromAccess = entries?.[name];
   const entry =
@@ -347,7 +347,7 @@ export type GrantSummary = {
   allowedSideEffects?: string[];
   expiresAt?: string;
   disabled: boolean;
-  age?: string;
+  createdAt?: string;
 };
 
 export type SessionSummary = {
@@ -363,7 +363,7 @@ export type SessionSummary = {
   revokedAt?: string;
   revocationCause?: string;
   policyVersion?: string;
-  age?: string;
+  createdAt?: string;
 };
 
 export type TeamRecord = {

@@ -13,6 +13,8 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ### Changed
 
+- **Breaking wire format** (no external clients yet; deploy API, CLI and console together): server, access-grant and access-session summaries now report their creation time as `createdAt` (RFC 3339) instead of the misnamed `age`, and a server's connect snippet is `accessJson` instead of `access_json`. `server list -o json` and `server get` print the new names. The console and CLI are updated in the same change; a CLI built from this release reading an older platform API will show no creation time or connect config until the platform is updated.
+
 - Text tables for `server list` and `server status` show a short relative age (`5m`, `3h`, `45d`) instead of the raw creation timestamp; JSON output is unchanged. `server status <name>` prints `Connection:` and `Last session:` lines instead of tab-separated text.
 - `credential source|binding list|get|delete` now fail with the standard "required flag(s) "namespace" not set" error when `--namespace` is missing, instead of "valid credential namespace, kind and name required".
 
