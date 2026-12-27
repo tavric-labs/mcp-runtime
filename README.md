@@ -169,34 +169,51 @@ governed with MCP Runtime.
 
 ### MCP gateways and platforms
 
-Several projects run MCP servers on Kubernetes or define Kubernetes APIs for MCP
-traffic. MCP Runtime's focus is expressing server workloads **and** access
-policy (trust ceilings, allowed side effects, per-tool rules, user consent,
-expiry, revocation) as validated Kubernetes resources that the operator
-reconciles and the gateway enforces.
+We divide MCP governance into three layers, and MCP Runtime covers all three in
+one system:
 
-| Project | Focus | Compared with MCP Runtime |
-|---|---|---|
-| [Archestra](https://github.com/archestra-ai/archestra) | MCP platform with Kubernetes server orchestration, gateway, registry, and agent/chat features | Overlaps on Kubernetes-hosted servers; broader agent platform. MCP Runtime centers access on grant and session resources. |
-| [Obot](https://github.com/obot-platform/obot) | MCP hosting, registry, gateway, and an organization-facing AI experience | Also hosts MCP servers. MCP Runtime keeps workload and access policy as Kubernetes state. |
-| [Microsoft MCP Gateway](https://github.com/microsoft/mcp-gateway) | Kubernetes-oriented MCP gateway and management APIs, adapter/tool lifecycle, identity integrations | Overlaps on Kubernetes. MCP Runtime models deployment, grants, and consented sessions as resources. |
-| [Agent Router](https://github.com/theagentrouter/agent-router) | Kubernetes Gateway API routing for MCP and AI traffic | Overlaps on Kubernetes APIs, focused on routing. MCP Runtime also manages server workloads and session consent. |
-| [agentgateway](https://github.com/agentgateway/agentgateway) | High-performance data-plane gateway for MCP, agents, and AI traffic | Focused on routing and policy in the data plane. MCP Runtime owns workload lifecycle and access state. |
-| [IBM ContextForge](https://github.com/IBM/mcp-context-forge) | Federation and gateway for MCP, A2A, REST, and gRPC | Broader protocol federation. MCP Runtime focuses on Kubernetes workload and access governance. |
-| [MCPJungle](https://github.com/mcpjungle/MCPJungle) | Self-hosted team gateway, unified endpoint, discovery, tool grouping | Centers aggregation. MCP Runtime ties access decisions to reconciled cluster resources. |
-| [Unla](https://github.com/AmoyLab/Unla) | MCP/API gateway with API-to-MCP conversion | Focused on API conversion. MCP Runtime focuses on deployed workloads and governed sessions. |
-| [OpenZiti MCP Gateway](https://github.com/openziti/mcp-gateway) | Zero-trust networking and remote access for MCP tools | Focused on networking. MCP Runtime governs workloads and agent access inside Kubernetes. |
-| [Docker MCP Gateway](https://github.com/docker/mcp-gateway) | Local Docker-based MCP server lifecycle, catalog, and configuration | Focused on local developer workflow. MCP Runtime targets platform-managed Kubernetes. |
-| [LiteLLM](https://github.com/BerriAI/litellm) | Model gateway with MCP access, provider routing, keys, and spend controls | Focused on model routing and spend. MCP Runtime focuses on MCP server lifecycle and consented access. |
-| [Kong](https://github.com/Kong/kong) | General API gateway with MCP proxy and AI gateway features | General-purpose gateway. MCP Runtime is an MCP-specific control plane for workloads, grants, and sessions. |
-| [Portkey](https://github.com/Portkey-AI/gateway) | AI gateway and managed MCP gateway | Focused on AI traffic and hosted gateways. MCP Runtime is self-managed and reconciled from Kubernetes resources. |
-| [Composio](https://github.com/ComposioHQ/composio) | SaaS integrations, toolkits, and per-user OAuth for agents | Focused on integration breadth. MCP Runtime focuses on operating MCP workloads and access policy. |
-| [Preloop](https://github.com/preloop/preloop) | Agent control plane with MCP firewall, model gateway, approvals, and budgets | Focused on model controls and approvals. MCP Runtime combines Kubernetes grants with platform-stored sessions. |
+1. **Run and catalog the servers.** Build, publish and deploy MCP servers into
+   your own Kubernetes cluster, and list them in a private catalog that shows
+   which team owns each one.
+2. **Identify agents and control tools.** Give each agent a named identity,
+   then limit which tools it may call: per-tool rules, a trust ceiling and
+   allowed side effects, bound to a session that expires and can be revoked.
+   The gateway checks every call and records the decision.
+3. **Share across teams.** The team that owns a server grants another team
+   scoped access with a required expiry. The server stays with its owner, and
+   the grant and every call made under it are audited.
+
+Many projects work on one or two of these layers. The table places each by the
+layers its own documentation emphasises; it is not a feature audit. Project
+status was last checked against each repository on 2026-12-27.
+
+| Project | Focus | Closest layers | Compared with MCP Runtime |
+|---|---|---|---|
+| [Archestra](https://github.com/archestra-ai/archestra) | Enterprise AI platform: MCP gateway, private registry, Kubernetes orchestrator for servers, SSO and RBAC, plus agent and chat features | 1, 2 | Overlaps on hosting and access control inside a broader agent platform. MCP Runtime centers access on grant and session resources. |
+| [Obot](https://github.com/obot-platform/obot) | AI governance platform: MCP hosting, catalogs, gateways, access to servers and tools by user or identity-provider group, audit logs | 1, 2 | The closest overlap on hosting and governing servers. MCP Runtime adds per-tool trust and side-effect limits and owner-granted, expiring access for another team. |
+| [ToolHive](https://github.com/stacklok/toolhive) | Runs MCP servers in isolated containers, locally or on Kubernetes, with a registry and per-request identity and access policy | 1, 2 | Also overlaps on hosting and policy. MCP Runtime models grants and consented sessions as the unit of access, including across teams. |
+| [Microsoft MCP Gateway](https://github.com/microsoft/mcp-gateway) | Reverse proxy and management layer for MCP servers on Kubernetes: routing, lifecycle management, authorization with Entra ID | 1, 2 | Overlaps on Kubernetes lifecycle and routing. MCP Runtime models deployment, grants and consented sessions as resources. |
+| [IBM ContextForge](https://github.com/IBM/mcp-context-forge) | Registry and proxy that federates MCP, A2A, REST and gRPC behind one endpoint | 1 (catalog), 2 | Broader protocol federation of servers that run elsewhere. MCP Runtime also deploys the server workloads. |
+| [MCPJungle](https://github.com/mcpjungle/MCPJungle) | Self-hosted gateway for developers and teams: one endpoint, discovery, access control | 1 (catalog), 2 | Centers aggregation. MCP Runtime ties access decisions to reconciled cluster resources. |
+| [agentgateway](https://github.com/agentgateway/agentgateway) | Data-plane proxy for MCP, agent and model traffic, with RBAC policies and a Kubernetes Gateway API controller | 2 | Focused on routing and policy in the data plane. MCP Runtime owns workload lifecycle and access state. |
+| [Agent Router](https://github.com/theagentrouter/agent-router) | Control plane for AI and agent traffic on Envoy; formerly Envoy AI Gateway, now an Agentic AI Foundation project | 2 | Focused on routing, credentials and quotas for model and MCP traffic. MCP Runtime also manages server workloads and session consent. |
+| [Kong](https://github.com/Kong/kong) | General API gateway with LLM and MCP gateway features | 2 | General-purpose gateway. MCP Runtime is an MCP-specific control plane for workloads, grants and sessions. |
+| [Portkey](https://github.com/Portkey-AI/gateway) | AI gateway, with an MCP gateway that controls which teams and users reach which servers and tools | 2 | Focused on AI traffic. MCP Runtime is self-managed and reconciled from Kubernetes resources. |
+| [LiteLLM](https://github.com/BerriAI/litellm) | Model gateway with MCP access, provider routing, keys and spend controls | 2 | Focused on model routing and spend. MCP Runtime focuses on MCP server lifecycle and consented access. |
+| [Preloop](https://github.com/preloop/preloop) | Agent control plane: per-tool rules, approvals, model gateway and budgets | 2 | Focused on approvals and model controls for agents on a machine. MCP Runtime combines Kubernetes grants with platform-stored sessions. |
+| [OpenZiti MCP Gateway](https://github.com/openziti/mcp-gateway) | Zero-trust network access to MCP tools without public endpoints | 2 (network path) | Focused on networking. MCP Runtime governs workloads and agent access inside Kubernetes. |
+| [Unla](https://github.com/AmoyLab/Unla) | Gateway that converts existing APIs and MCP servers into MCP endpoints from configuration | 1 (conversion) | Focused on API conversion. MCP Runtime focuses on deployed workloads and governed sessions. |
+| [Composio](https://github.com/ComposioHQ/composio) | Integration layer for agents: toolkits for SaaS products with managed authentication | Tools, not governance | Focused on integration breadth. MCP Runtime focuses on operating MCP workloads and access policy. |
+| [Docker MCP Gateway](https://github.com/docker/mcp-gateway) | Local Docker-based MCP server lifecycle, catalog and configuration. The repository was archived on 2026-12-17 | 1 (local) | Focused on local developer workflow. MCP Runtime targets platform-managed Kubernetes. |
+
+The third layer is where MCP Runtime is most specific: access for another team
+is granted by the owning team, limited to named tools, and ends on its own.
 
 ### When to choose MCP Runtime
 
 Choose MCP Runtime when you want one system to deploy MCP servers into your
-cluster and enforce who may call which tool, with what trust and consent.
+cluster, enforce who may call which tool with what trust and consent, and let
+the owning team share a server with another team without handing it over.
 
 Another project may fit better if your main need is broad SaaS integrations,
 model routing and spend controls, API-to-MCP conversion, remote zero-trust
