@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -109,9 +110,13 @@ type moduleFixture struct {
 
 func newModuleFixture(t *testing.T) *moduleFixture {
 	t.Helper()
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("go toolchain not available")
+	// Resolve the toolchain that is running this test instead of relying on
+	// PATH, and put it first on PATH so the production `go list` call agrees.
+	goBin := filepath.Join(runtime.GOROOT(), "bin", "go")
+	if _, err := os.Stat(goBin); err != nil {
+		t.Fatalf("go toolchain missing at %s: %v", goBin, err)
 	}
+	t.Setenv("PATH", filepath.Dir(goBin)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv(baseEpochEnv, "x")
 	proxy := t.TempDir()
 	for _, m := range []string{"a", "b", "c"} {
@@ -140,7 +145,7 @@ func (f *moduleFixture) setGoMod(t *testing.T, goLine, a, b, c, extra string) {
 	body := fmt.Sprintf("module example\n\n%s\n\nrequire (\n\texample.com/a %s\n\texample.com/b %s\n\texample.com/c %s\n)\n%s", goLine, a, b, c, extra)
 	mustWrite(t, filepath.Join(f.root, "go.mod"), body)
 	mustWrite(t, filepath.Join(f.root, "go.sum"), "")
-	cmd := exec.Command("go", "mod", "download", "all")
+	cmd := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), "mod", "download", "all")
 	cmd.Dir = f.root
 	cmd.Env = append(os.Environ(), "GOFLAGS=-mod=mod -modcacherw")
 	if out, err := cmd.CombinedOutput(); err != nil {

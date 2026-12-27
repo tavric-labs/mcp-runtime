@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -218,7 +219,7 @@ func TestContextHashEscapingSymlinkIsRejected(t *testing.T) {
 	outside := t.TempDir()
 	mustWrite(t, filepath.Join(outside, "x"), "x")
 	if err := os.Symlink(filepath.Join(outside, "x"), filepath.Join(dir, "escape")); err != nil {
-		t.Skip("symlinks unsupported")
+		requireSymlinks(t, err)
 	}
 	if _, err := ContextHash(dir, df, nil, "linux/amd64"); !errors.Is(err, ErrContextUncacheable) {
 		t.Fatalf("want ErrContextUncacheable, got %v", err)
@@ -228,7 +229,7 @@ func TestContextHashEscapingSymlinkIsRejected(t *testing.T) {
 func TestContextHashInContextSymlinkUsesLinkText(t *testing.T) {
 	dir, df := newContext(t)
 	if err := os.Symlink("app", filepath.Join(dir, "link")); err != nil {
-		t.Skip("symlinks unsupported")
+		requireSymlinks(t, err)
 	}
 	h1 := hashOf(t, dir, df, nil, "linux/amd64")
 	if err := os.Remove(filepath.Join(dir, "link")); err != nil {
@@ -354,7 +355,7 @@ func TestEnsureContextImageEscapingSymlinkBuildsUncached(t *testing.T) {
 	outside := t.TempDir()
 	mustWrite(t, filepath.Join(outside, "x"), "x")
 	if err := os.Symlink(filepath.Join(outside, "x"), filepath.Join(dir, "escape")); err != nil {
-		t.Skip("symlinks unsupported")
+		requireSymlinks(t, err)
 	}
 	reg := newCtxRegistry()
 	builds := 0
@@ -407,4 +408,14 @@ func TestSpecsDockerfilesExistAndDoctorSmokeMapped(t *testing.T) {
 	if _, ok := Specs["doctor-smoke"]; !ok {
 		t.Fatal("doctor-smoke spec missing")
 	}
+}
+
+// requireSymlinks fails on darwin/linux, where symlinks must work, and skips
+// only on other platforms (windows needs developer mode or elevation).
+func requireSymlinks(t *testing.T, err error) {
+	t.Helper()
+	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
+		t.Fatalf("os.Symlink must work on %s: %v", runtime.GOOS, err)
+	}
+	t.Skipf("symlinks unsupported on %s: %v", runtime.GOOS, err)
 }
