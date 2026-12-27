@@ -241,6 +241,7 @@ func TestB3LogRuntimeDenial(t *testing.T) {
 		{name: "empty level is silent", status: 403, message: "denied", meta: meta},
 		{name: "5xx is not a denial", level: "info", status: 500, message: "bad gateway", meta: meta},
 		{name: "2xx is not a denial", level: "info", status: 200, message: "ok", meta: meta},
+		{name: "399 is not a denial", level: "info", status: 399, message: "redirect"},
 		{name: "400 is the first denial", level: "info", status: 400, message: "bad", want: "adapter: 400 bad\n"},
 		{name: "no method or tool omits those fields", level: "info", status: 401, message: "unauthorized", want: "adapter: 401 unauthorized\n"},
 		{name: "newlines cannot split the line", level: "info", status: 403, message: "denied\nforged: 200 ok\r\nmore",
