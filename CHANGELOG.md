@@ -14,6 +14,11 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 ### Added
 
 - `auth remove <profile>` deletes one saved platform profile; it refuses to remove the current profile while others exist, and removing the last one deletes the credentials file. `auth use <profile> --check` verifies the profile's API key with the platform before switching and leaves the current profile unchanged if it is rejected. `auth use` without `--check` is unchanged and stays offline.
+- `MCP_HELPER_POD_TERMINATION_GRACE` (a duration such as `1s`) sets
+  `terminationGracePeriodSeconds` on the in-cluster registry push helper used
+  by `setup` and in-cluster pushes. It is unset by default, which leaves the
+  helper pod and the Kubernetes default of 30 seconds unchanged; values round
+  up to whole seconds and never produce a force delete.
 
 ### Changed
 
@@ -21,6 +26,14 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
   now explains how a grant is bound to an agent in the console, what each
   **Subject type** covers, that the default (**Human**) leaves the agent out,
   and that the adapter creates the matching session.
+- Staging E2E no longer idles about 31 seconds after each platform image is
+  published. Setup deletes a `registry-pusher` helper pod per image, and that
+  pod ignored SIGTERM for the full 30-second default grace period even when
+  every image was a content-hash cache hit (about 4.5 minutes per
+  cell, 18 minutes per four-cell release gate). The runner now sets the new
+  opt-in `MCP_HELPER_POD_TERMINATION_GRACE=1s`; the same images are published
+  the same way. The staging log also reports per-step and per-image setup
+  timings (`setup-timing.tsv`) and per-command diagnostics timings.
 
 ### Fixed
 
