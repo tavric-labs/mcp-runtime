@@ -151,15 +151,21 @@ _poll_probe() {
   fi
   "$@" &
   pid=$!
+  # The watchdog owns its sleep and traps TERM so the normal path (probe
+  # finished first) needs no pkill: a TERM to the subshell kills the sleep and
+  # exits at once. Without the trap a subshell defers TERM until its foreground
+  # sleep ends, and pkill -P can take seconds on a loaded macOS host.
   (
-    sleep "$(_poll_fmt_s "${tmo_ms}")"
+    sleep "$(_poll_fmt_s "${tmo_ms}")" &
+    sp=$!
+    trap 'kill "${sp}" 2>/dev/null; exit 0' TERM
+    wait "${sp}" 2>/dev/null || exit 0
     pkill -TERM -P "${pid}" 2>/dev/null || true
     kill -TERM "${pid}" 2>/dev/null || true
   ) >/dev/null 2>&1 &
   wd=$!
   wait "${pid}" 2>/dev/null || rc=$?
-  pkill -TERM -P "${wd}" 2>/dev/null || true
-  kill "${wd}" 2>/dev/null || true
+  kill -TERM "${wd}" 2>/dev/null || true
   wait "${wd}" 2>/dev/null || true
   [ "${rc}" -lt 128 ] || rc=124
   return "${rc}"
