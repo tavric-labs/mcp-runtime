@@ -10,6 +10,7 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 ### Added
 
 - `auth check [profile...]` contacts each saved profile's platform and reports `ok`, `rejected` or `unreachable`, so stale profiles are easy to find; it fails when a key is rejected.
+- `auth remove <profile>` deletes one saved platform profile; it refuses to remove the current profile while others exist, and removing the last one deletes the credentials file. `auth use <profile> --check` verifies the profile's API key with the platform before switching and leaves the current profile unchanged if it is rejected. `auth use` without `--check` is unchanged and stays offline.
 
 ### Changed
 
@@ -17,10 +18,6 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 - Text tables for `server list` and `server status` show a short relative age (`5m`, `3h`, `45d`) instead of the raw creation timestamp; JSON output is unchanged. `server status <name>` prints `Connection:` and `Last session:` lines instead of tab-separated text.
 - `credential source|binding list|get|delete` now fail with the standard "required flag(s) "namespace" not set" error when `--namespace` is missing, instead of "valid credential namespace, kind and name required".
-
-### Added
-
-- `auth remove <profile>` deletes one saved platform profile; it refuses to remove the current profile while others exist, and removing the last one deletes the credentials file. `auth use <profile> --check` verifies the profile's API key with the platform before switching and leaves the current profile unchanged if it is rejected. `auth use` without `--check` is unchanged and stays offline.
 
 ### Fixed
 
