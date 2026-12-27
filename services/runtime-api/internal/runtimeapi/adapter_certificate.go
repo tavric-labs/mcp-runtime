@@ -51,16 +51,16 @@ type adapterCertificateResponse struct {
 func (s *AccessService) HandleAdapterCertificate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
-		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
+		writeAccessError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	if s.k8sClients == nil || s.k8sClients.Dynamic == nil || s.accessMgr == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "kubernetes not available")
+		writeAccessError(w, http.StatusServiceUnavailable, "kubernetes not available")
 		return
 	}
 	issuer := strings.TrimSpace(os.Getenv("MCP_MTLS_CLUSTER_ISSUER"))
 	if issuer == "" {
-		writeAPIError(w, http.StatusServiceUnavailable, "workload certificate issuer is not configured")
+		writeAccessError(w, http.StatusServiceUnavailable, "workload certificate issuer is not configured")
 		return
 	}
 
@@ -73,18 +73,18 @@ func (s *AccessService) HandleAdapterCertificate(w http.ResponseWriter, r *http.
 	req.Namespace = strings.TrimSpace(req.Namespace)
 	req.Session = strings.TrimSpace(req.Session)
 	if req.Namespace == "" || req.Session == "" || strings.TrimSpace(req.CSR) == "" {
-		writeAPIError(w, http.StatusBadRequest, "namespace, session, and csr are required")
+		writeAccessError(w, http.StatusBadRequest, "namespace, session, and csr are required")
 		return
 	}
 
 	principal, ok := principalFromContext(r.Context())
 	if !ok {
-		writeAPIError(w, http.StatusUnauthorized, "no principal on request")
+		writeAccessError(w, http.StatusUnauthorized, "no principal on request")
 		return
 	}
 	session, err := s.accessMgr.GetSession(r.Context(), req.Session, req.Namespace)
 	if err != nil || session == nil {
-		writeAPIError(w, http.StatusNotFound, "adapter session not found")
+		writeAccessError(w, http.StatusNotFound, "adapter session not found")
 		return
 	}
 	humanID := strings.TrimSpace(principal.Subject)
@@ -92,15 +92,15 @@ func (s *AccessService) HandleAdapterCertificate(w http.ResponseWriter, r *http.
 		humanID = strings.TrimSpace(principal.Email)
 	}
 	if humanID == "" || humanID != string(session.Spec.Subject.HumanID) {
-		writeAPIError(w, http.StatusForbidden, "adapter session is not owned by the authenticated principal")
+		writeAccessError(w, http.StatusForbidden, "adapter session is not owned by the authenticated principal")
 		return
 	}
 	if session.Spec.ExpiresAt == nil || !session.Spec.ExpiresAt.After(time.Now()) {
-		writeAPIError(w, http.StatusForbidden, "adapter session is expired")
+		writeAccessError(w, http.StatusForbidden, "adapter session is expired")
 		return
 	}
 	if session.Spec.Revoked {
-		writeAPIError(w, http.StatusForbidden, "adapter session is revoked")
+		writeAccessError(w, http.StatusForbidden, "adapter session is revoked")
 		return
 	}
 	if err := requireActiveAgent(r.Context(), s.identity, string(session.Spec.Subject.AgentID), string(session.Spec.Subject.TeamID)); err != nil {
@@ -116,36 +116,36 @@ func (s *AccessService) HandleAdapterCertificate(w http.ResponseWriter, r *http.
 		r.Context(), serverName, metav1.GetOptions{},
 	)
 	if err != nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "read target MCPServer", err)
+		writeAccessError(w, http.StatusServiceUnavailable, "read target MCPServer", err)
 		return
 	}
 	if boundUID := session.Annotations[sessionServerUIDAnnotation]; boundUID != "" && boundUID != string(targetServer.GetUID()) {
-		writeAPIError(w, http.StatusForbidden, "adapter session belongs to a retired server deployment")
+		writeAccessError(w, http.StatusForbidden, "adapter session belongs to a retired server deployment")
 		return
 	}
 	if targetServer.GetAnnotations()[mcpaccess.ServerRetiringAnnotation] == "true" {
-		writeAPIError(w, http.StatusForbidden, "target server is retiring")
+		writeAccessError(w, http.StatusForbidden, "target server is retiring")
 		return
 	}
 	readiness := s.adapterCertificateReadiness(r.Context(), serverNamespace, serverName)
 	if !readiness.Ready {
-		writeAPIError(w, http.StatusServiceUnavailable, readiness.Reason)
+		writeAccessError(w, http.StatusServiceUnavailable, readiness.Reason)
 		return
 	}
 	trustDomain := strings.TrimSpace(os.Getenv("MCP_TRUST_DOMAIN"))
 	if trustDomain == "" {
-		writeAPIError(w, http.StatusServiceUnavailable, "platform SPIFFE trust domain is not configured")
+		writeAccessError(w, http.StatusServiceUnavailable, "platform SPIFFE trust domain is not configured")
 		return
 	}
 
 	expectedSPIFFEID, err := identity.SessionSPIFFEID(trustDomain, req.Namespace, req.Session)
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, "session cannot be bound to a SPIFFE identity")
+		writeAccessError(w, http.StatusBadRequest, "session cannot be bound to a SPIFFE identity")
 		return
 	}
 	csrDER, err := identity.ValidateCSRPEM(req.CSR, expectedSPIFFEID)
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		writeAccessError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -155,12 +155,12 @@ func (s *AccessService) HandleAdapterCertificate(w http.ResponseWriter, r *http.
 		duration = adapterSessionMaxTTL
 	}
 	if duration < time.Minute {
-		writeAPIError(w, http.StatusForbidden, "adapter session is too close to expiry")
+		writeAccessError(w, http.StatusForbidden, "adapter session is too close to expiry")
 		return
 	}
 	certificate, caBundle, err := s.issueSessionCertificateDER(r.Context(), req.Namespace, req.Session, csrDER, expectedSPIFFEID, duration)
 	if err != nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "issue adapter certificate", err)
+		writeAccessError(w, http.StatusServiceUnavailable, "issue adapter certificate", err)
 		return
 	}
 	if err := requireActiveAgent(r.Context(), s.identity, string(session.Spec.Subject.AgentID), string(session.Spec.Subject.TeamID)); err != nil {
@@ -169,12 +169,12 @@ func (s *AccessService) HandleAdapterCertificate(w http.ResponseWriter, r *http.
 	}
 	latest, err := s.accessMgr.GetSession(r.Context(), req.Session, req.Namespace)
 	if err != nil || latest == nil || latest.Spec.Revoked || latest.UID != session.UID || latest.Annotations[sessionServerUIDAnnotation] != session.Annotations[sessionServerUIDAnnotation] {
-		writeAPIError(w, http.StatusForbidden, "adapter session was revoked during certificate enrollment")
+		writeAccessError(w, http.StatusForbidden, "adapter session was revoked during certificate enrollment")
 		return
 	}
 	if latest.Annotations[adapterEnrollmentPendingAnnotation] == "true" {
 		if err := s.accessMgr.CompleteSessionEnrollment(r.Context(), latest.Name, latest.Namespace, string(latest.UID)); err != nil {
-			writeAPIError(w, http.StatusServiceUnavailable, "complete adapter enrollment", err)
+			writeAccessError(w, http.StatusServiceUnavailable, "complete adapter enrollment", err)
 			return
 		}
 	}

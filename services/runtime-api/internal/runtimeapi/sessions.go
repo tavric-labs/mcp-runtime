@@ -30,7 +30,7 @@ func (s *AccessService) HandleRuntimeSessions(w http.ResponseWriter, r *http.Req
 		s.handleRuntimeSessionApply(w, r)
 	default:
 		w.Header().Set("allow", "GET, POST")
-		writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		writeAccessError(w, http.StatusMethodNotAllowed, "method_not_allowed")
 	}
 }
 
@@ -40,7 +40,7 @@ func (s *AccessService) HandleSessionItemPath(w http.ResponseWriter, r *http.Req
 	case http.MethodGet:
 		ns, name, err := runtimeaccess.ExtractNamespacedPath(r.URL.Path, "/api/runtime/sessions/", 2)
 		if err != nil {
-			writeAPIError(w, http.StatusBadRequest, err.Error())
+			writeAccessError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		s.handleSessionGet(w, r, ns, name)
@@ -48,7 +48,7 @@ func (s *AccessService) HandleSessionItemPath(w http.ResponseWriter, r *http.Req
 	case http.MethodDelete:
 		ns, name, err := runtimeaccess.ExtractNamespacedResourceDelete(r, "/api/runtime/sessions/")
 		if err != nil {
-			writeAPIError(w, http.StatusBadRequest, err.Error())
+			writeAccessError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		s.handleSessionDelete(w, r, ns, name)
@@ -56,7 +56,7 @@ func (s *AccessService) HandleSessionItemPath(w http.ResponseWriter, r *http.Req
 	case http.MethodPatch:
 		ns, name, err := runtimeaccess.ExtractNamespacedPath(r.URL.Path, "/api/runtime/sessions/", 2)
 		if err != nil {
-			writeAPIError(w, http.StatusBadRequest, err.Error())
+			writeAccessError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		s.handleSessionPatch(w, r, ns, name)
@@ -66,18 +66,18 @@ func (s *AccessService) HandleSessionItemPath(w http.ResponseWriter, r *http.Req
 		return
 	default:
 		w.Header().Set("allow", "GET, POST, PATCH, DELETE")
-		writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		writeAccessError(w, http.StatusMethodNotAllowed, "method_not_allowed")
 	}
 }
 
 func (s *AccessService) handleSessionGet(w http.ResponseWriter, r *http.Request, namespace, name string) {
 	if s.accessMgr == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "kubernetes not available")
+		writeAccessError(w, http.StatusServiceUnavailable, "kubernetes not available")
 		return
 	}
 	namespace, err := s.scopedNamespaceForPrincipal(r.Context(), namespace)
 	if err != nil {
-		writeAPIError(w, http.StatusForbidden, err.Error())
+		writeAccessError(w, http.StatusForbidden, err.Error())
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -85,11 +85,11 @@ func (s *AccessService) handleSessionGet(w http.ResponseWriter, r *http.Request,
 	session, err := s.accessMgr.GetSession(ctx, name, namespace)
 	if err != nil {
 		code, msg := k8sclient.HTTPStatusFromK8sError(err)
-		writeAPIError(w, code, msg)
+		writeAccessError(w, code, msg)
 		return
 	}
 	if !s.sessionVisibleToPrincipal(ctx, *session) {
-		writeAPIError(w, http.StatusForbidden, "forbidden server")
+		writeAccessError(w, http.StatusForbidden, "forbidden server")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"session": k8sstore.ToSessionSummary(*session)})
@@ -97,12 +97,12 @@ func (s *AccessService) handleSessionGet(w http.ResponseWriter, r *http.Request,
 
 func (s *AccessService) handleSessionDelete(w http.ResponseWriter, r *http.Request, namespace, name string) {
 	if s.accessMgr == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "kubernetes not available")
+		writeAccessError(w, http.StatusServiceUnavailable, "kubernetes not available")
 		return
 	}
 	namespace, err := s.scopedAccessWriteNamespaceForPrincipal(r.Context(), namespace)
 	if err != nil {
-		writeAPIError(w, http.StatusForbidden, err.Error())
+		writeAccessError(w, http.StatusForbidden, err.Error())
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -111,23 +111,23 @@ func (s *AccessService) handleSessionDelete(w http.ResponseWriter, r *http.Reque
 	if err != nil {
 		code, msg := k8sclient.HTTPStatusFromK8sError(err)
 		log.Printf("delete session %s/%s failed before authz (status=%d): %v", namespace, name, code, err)
-		writeAPIError(w, code, fmt.Sprintf("failed to delete session: %s", msg))
+		writeAccessError(w, code, fmt.Sprintf("failed to delete session: %s", msg))
 		return
 	}
 	allowed, err := s.canAdministerAccessServerRef(ctx, namespace, session.Spec.ServerRef)
 	if err != nil {
 		log.Printf("delete session %s/%s authz lookup failed: %v", namespace, name, err)
-		writeAPIError(w, http.StatusInternalServerError, "failed to verify server reference")
+		writeAccessError(w, http.StatusInternalServerError, "failed to verify server reference")
 		return
 	}
 	if !allowed {
-		writeAPIError(w, http.StatusForbidden, "forbidden server")
+		writeAccessError(w, http.StatusForbidden, "forbidden server")
 		return
 	}
 	if err := s.accessMgr.DeleteSession(ctx, name, namespace); err != nil {
 		code, msg := k8sclient.HTTPStatusFromK8sError(err)
 		log.Printf("delete session %s/%s failed (status=%d): %v", namespace, name, code, err)
-		writeAPIError(w, code, fmt.Sprintf("failed to delete session: %s", msg))
+		writeAccessError(w, code, fmt.Sprintf("failed to delete session: %s", msg))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{
@@ -139,13 +139,13 @@ func (s *AccessService) handleSessionDelete(w http.ResponseWriter, r *http.Reque
 
 func (s *AccessService) handleSessionPatch(w http.ResponseWriter, r *http.Request, namespace, name string) {
 	if s.accessMgr == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "kubernetes not available")
+		writeAccessError(w, http.StatusServiceUnavailable, "kubernetes not available")
 		return
 	}
 
 	namespace, nsErr := s.scopedAccessWriteNamespaceForPrincipal(r.Context(), namespace)
 	if nsErr != nil {
-		writeAPIError(w, http.StatusForbidden, nsErr.Error())
+		writeAccessError(w, http.StatusForbidden, nsErr.Error())
 		return
 	}
 
@@ -154,17 +154,17 @@ func (s *AccessService) handleSessionPatch(w http.ResponseWriter, r *http.Reques
 	session, err := s.accessMgr.GetSession(ctx, name, namespace)
 	if err != nil {
 		code, msg := k8sclient.HTTPStatusFromK8sError(err)
-		writeAPIError(w, code, msg)
+		writeAccessError(w, code, msg)
 		return
 	}
 	allowed, err := s.canAdministerAccessServerRef(ctx, namespace, session.Spec.ServerRef)
 	if err != nil {
 		log.Printf("patch session %s/%s authz lookup failed: %v", namespace, name, err)
-		writeAPIError(w, http.StatusInternalServerError, "failed to verify server reference")
+		writeAccessError(w, http.StatusInternalServerError, "failed to verify server reference")
 		return
 	}
 	if !allowed {
-		writeAPIError(w, http.StatusForbidden, "forbidden server")
+		writeAccessError(w, http.StatusForbidden, "forbidden server")
 		return
 	}
 
@@ -175,7 +175,7 @@ func (s *AccessService) handleSessionPatch(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if req.Revoked == nil {
-		writeAPIError(w, http.StatusBadRequest, "revoked is required")
+		writeAccessError(w, http.StatusBadRequest, "revoked is required")
 		return
 	}
 	s.handleSessionStateChange(w, ctx, namespace, name, *req.Revoked)
@@ -186,9 +186,9 @@ func (s *AccessService) handleSessionPostTogglePath(w http.ResponseWriter, r *ht
 	params, err := runtimeaccess.ExtractSessionActionParams(r, "/api/runtime/sessions/")
 	if err != nil {
 		if errors.Is(err, runtimeaccess.ErrMethodNotAllowed) {
-			writeAPIError(w, http.StatusMethodNotAllowed, err.Error())
+			writeAccessError(w, http.StatusMethodNotAllowed, err.Error())
 		} else {
-			writeAPIError(w, http.StatusBadRequest, err.Error())
+			writeAccessError(w, http.StatusBadRequest, err.Error())
 		}
 		return
 	}
@@ -199,13 +199,13 @@ func (s *AccessService) handleSessionPostTogglePath(w http.ResponseWriter, r *ht
 
 func (s *AccessService) handleSessionToggle(w http.ResponseWriter, r *http.Request, namespace, name string, revoke bool) {
 	if s.accessMgr == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "kubernetes not available")
+		writeAccessError(w, http.StatusServiceUnavailable, "kubernetes not available")
 		return
 	}
 
 	namespace, nsErr := s.scopedAccessWriteNamespaceForPrincipal(r.Context(), namespace)
 	if nsErr != nil {
-		writeAPIError(w, http.StatusForbidden, nsErr.Error())
+		writeAccessError(w, http.StatusForbidden, nsErr.Error())
 		return
 	}
 
@@ -214,17 +214,17 @@ func (s *AccessService) handleSessionToggle(w http.ResponseWriter, r *http.Reque
 	session, err := s.accessMgr.GetSession(ctx, name, namespace)
 	if err != nil {
 		code, msg := k8sclient.HTTPStatusFromK8sError(err)
-		writeAPIError(w, code, msg)
+		writeAccessError(w, code, msg)
 		return
 	}
 	allowed, err := s.canAdministerAccessServerRef(ctx, namespace, session.Spec.ServerRef)
 	if err != nil {
 		log.Printf("toggle session %s/%s authz lookup failed: %v", namespace, name, err)
-		writeAPIError(w, http.StatusInternalServerError, "failed to verify server reference")
+		writeAccessError(w, http.StatusInternalServerError, "failed to verify server reference")
 		return
 	}
 	if !allowed {
-		writeAPIError(w, http.StatusForbidden, "forbidden server")
+		writeAccessError(w, http.StatusForbidden, "forbidden server")
 		return
 	}
 
@@ -239,7 +239,7 @@ func (s *AccessService) handleSessionStateChange(w http.ResponseWriter, ctx cont
 		updateErr = s.accessMgr.UnrevokeSession(ctx, name, namespace)
 	}
 	if updateErr != nil {
-		writeAPIError(w, http.StatusInternalServerError, "failed to update session")
+		writeAccessError(w, http.StatusInternalServerError, "failed to update session")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{

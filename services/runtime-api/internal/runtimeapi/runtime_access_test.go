@@ -41,8 +41,8 @@ func TestRuntimeGrantApplyRejectsUnknownServer(t *testing.T) {
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
-	if !strings.Contains(recorder.Body.String(), "unknown serverRef") {
-		t.Fatalf("body = %q, want unknown serverRef", recorder.Body.String())
+	if !strings.Contains(recorder.Body.String(), "unknown server_ref") {
+		t.Fatalf("body = %q, want unknown server_ref", recorder.Body.String())
 	}
 }
 

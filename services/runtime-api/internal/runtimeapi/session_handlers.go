@@ -22,7 +22,7 @@ func validateSessionRequest(req *accessSessionRequest) error {
 
 func (s *AccessService) handleRuntimeSessionList(w http.ResponseWriter, r *http.Request) {
 	if s == nil || s.accessMgr == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "kubernetes not available")
+		writeAccessError(w, http.StatusServiceUnavailable, "kubernetes not available")
 		return
 	}
 
@@ -31,12 +31,12 @@ func (s *AccessService) handleRuntimeSessionList(w http.ResponseWriter, r *http.
 
 	namespace, err := s.scopedNamespaceForPrincipal(r.Context(), r.URL.Query().Get("namespace"))
 	if err != nil {
-		writeAPIError(w, http.StatusForbidden, err.Error())
+		writeAccessError(w, http.StatusForbidden, err.Error())
 		return
 	}
 	sessions, err := s.accessMgr.ListSessions(ctx, namespace)
 	if err != nil {
-		writeAPIError(w, http.StatusInternalServerError, "failed to list sessions")
+		writeAccessError(w, http.StatusInternalServerError, "failed to list sessions")
 		return
 	}
 
@@ -56,7 +56,7 @@ func (s *AccessService) handleRuntimeSessionList(w http.ResponseWriter, r *http.
 
 func (s *AccessService) handleRuntimeSessionApply(w http.ResponseWriter, r *http.Request) {
 	if s.accessMgr == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "kubernetes not available")
+		writeAccessError(w, http.StatusServiceUnavailable, "kubernetes not available")
 		return
 	}
 	var req accessSessionRequest
@@ -69,17 +69,17 @@ func (s *AccessService) handleRuntimeSessionApply(w http.ResponseWriter, r *http
 		req.Namespace = strings.TrimSpace(p.Namespace)
 	}
 	if err := validateSessionRequest(&req); err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		writeAccessError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	scopedNamespace, err := s.scopedAccessWriteNamespaceForPrincipal(r.Context(), req.Namespace)
 	if err != nil {
-		writeAPIError(w, http.StatusForbidden, err.Error())
+		writeAccessError(w, http.StatusForbidden, err.Error())
 		return
 	}
 	req.Namespace = scopedNamespace
 	if err := runtimeaccess.BindAccessServerRefNamespace(req.Namespace, &req.ServerRef); err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		writeAccessError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -89,32 +89,32 @@ func (s *AccessService) handleRuntimeSessionApply(w http.ResponseWriter, r *http
 	targetServer, err := s.accessMgr.GetActiveMCPServerRef(ctx, req.ServerRef)
 	if err != nil {
 		if apierrors.IsConflict(err) {
-			writeAPIError(w, http.StatusConflict, err.Error())
+			writeAccessError(w, http.StatusConflict, err.Error())
 		} else if mcpaccess.IsMCPServerNotFoundForRef(err) {
-			writeAPIError(w, http.StatusBadRequest, err.Error())
+			writeAccessError(w, http.StatusBadRequest, err.Error())
 		} else {
 			log.Printf("runtime session: assert MCPServer ref failed: %v", err)
-			writeAPIError(w, http.StatusInternalServerError, "failed to verify server reference")
+			writeAccessError(w, http.StatusInternalServerError, "failed to verify server reference")
 		}
 		return
 	}
 	if !s.principalCanAdministerAccessServer(r.Context(), *targetServer) {
-		writeAPIError(w, http.StatusForbidden, "forbidden server")
+		writeAccessError(w, http.StatusForbidden, "forbidden server")
 		return
 	}
 	if err := s.bindAccessSubjectTeamID(ctx, req.Namespace, targetServer.Spec.TeamID, &req.Subject); err != nil {
-		writeAPIError(w, http.StatusForbidden, err.Error())
+		writeAccessError(w, http.StatusForbidden, err.Error())
 		return
 	}
 	grantAnnotations, grant, err := s.sessionGrantLink(ctx, req)
 	if err != nil {
-		writeAPIError(w, http.StatusUnprocessableEntity, err.Error())
+		writeAccessError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
 	if grant != nil {
 		if strings.TrimSpace(string(req.Subject.TeamID)) != strings.TrimSpace(string(targetServer.Spec.TeamID)) {
 			if err := s.validateCrossTeamSubject(ctx, req.Subject); err != nil {
-				writeAPIError(w, crossTeamSubjectStatus(err), err.Error())
+				writeAccessError(w, crossTeamSubjectStatus(err), err.Error())
 				return
 			}
 		}
@@ -131,7 +131,7 @@ func (s *AccessService) handleRuntimeSessionApply(w http.ResponseWriter, r *http
 	revoked, err := s.sessionRevokedForApply(ctx, req)
 	if err != nil {
 		log.Printf("read session state %s/%s failed: %v", req.Namespace, req.Name, err)
-		writeAPIError(w, http.StatusInternalServerError, "failed to read session state")
+		writeAccessError(w, http.StatusInternalServerError, "failed to read session state")
 		return
 	}
 

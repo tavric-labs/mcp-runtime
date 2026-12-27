@@ -78,11 +78,11 @@ type adapterSessionResponse struct {
 func (s *AccessService) HandleAdapterSession(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
-		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
+		writeAccessError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	if s.accessMgr == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "kubernetes not available")
+		writeAccessError(w, http.StatusServiceUnavailable, "kubernetes not available")
 		return
 	}
 
@@ -98,16 +98,16 @@ func (s *AccessService) HandleAdapterSession(w http.ResponseWriter, r *http.Requ
 
 	principal, ok := principalFromContext(r.Context())
 	if !ok {
-		writeAPIError(w, http.StatusUnauthorized, "no principal on request")
+		writeAccessError(w, http.StatusUnauthorized, "no principal on request")
 		return
 	}
 
 	if req.ServerName == "" {
-		writeAPIError(w, http.StatusBadRequest, "server_name is required")
+		writeAccessError(w, http.StatusBadRequest, "server_name is required")
 		return
 	}
 	if req.AgentID == "" {
-		writeAPIError(w, http.StatusBadRequest, "agent_id is required")
+		writeAccessError(w, http.StatusBadRequest, "agent_id is required")
 		return
 	}
 	if req.Namespace == "" {
@@ -116,7 +116,7 @@ func (s *AccessService) HandleAdapterSession(w http.ResponseWriter, r *http.Requ
 		req.Namespace = strings.TrimSpace(principal.Namespace)
 	}
 	if req.Namespace == "" {
-		writeAPIError(w, http.StatusBadRequest, "namespace is required")
+		writeAccessError(w, http.StatusBadRequest, "namespace is required")
 		return
 	}
 
@@ -125,7 +125,7 @@ func (s *AccessService) HandleAdapterSession(w http.ResponseWriter, r *http.Requ
 		humanID = strings.TrimSpace(principal.Email)
 	}
 	if humanID == "" {
-		writeAPIError(w, http.StatusUnauthorized, "principal has no subject or email")
+		writeAccessError(w, http.StatusUnauthorized, "principal has no subject or email")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -134,38 +134,38 @@ func (s *AccessService) HandleAdapterSession(w http.ResponseWriter, r *http.Requ
 	teamIDs := adapterPrincipalTeamIDs(principal)
 	defaultTeamID := defaultAdapterSessionTeamID(principal, req.Namespace, teamIDs)
 	if s.identity == nil || !s.identity.Configured() {
-		writeAPIError(w, http.StatusServiceUnavailable, "platform identity is unavailable for adapter validation")
+		writeAccessError(w, http.StatusServiceUnavailable, "platform identity is unavailable for adapter validation")
 		return
 	}
 	agent, found, err := s.identity.GetAgent(ctx, req.AgentID)
 	if err != nil {
 		log.Printf("adapter session: resolve agent %q failed: %v", req.AgentID, err)
-		writeAPIError(w, http.StatusServiceUnavailable, "failed to validate adapter agent")
+		writeAccessError(w, http.StatusServiceUnavailable, "failed to validate adapter agent")
 		return
 	}
 	if !found || strings.TrimSpace(agent.ID) != req.AgentID || strings.TrimSpace(agent.Status) != "active" {
-		writeAPIError(w, http.StatusForbidden, "adapter agent is unknown or inactive")
+		writeAccessError(w, http.StatusForbidden, "adapter agent is unknown or inactive")
 		return
 	}
 	if !containsString(teamIDs, strings.TrimSpace(agent.TeamID)) {
-		writeAPIError(w, http.StatusForbidden, "adapter agent does not belong to a caller team")
+		writeAccessError(w, http.StatusForbidden, "adapter agent does not belong to a caller team")
 		return
 	}
 
 	requestedTrust, err := parseAdapterTrust(req.RequestedTrust)
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		writeAccessError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	requestedTTL, err := parseAdapterTTL(req.RequestedTTL)
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
+		writeAccessError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
 	grant, teamID, err := s.selectAdapterGrant(ctx, req.Namespace, req.ServerName, humanID, req.AgentID, teamIDs, defaultTeamID, false)
 	if err != nil {
-		writeAPIError(w, http.StatusForbidden, err.Error())
+		writeAccessError(w, http.StatusForbidden, err.Error())
 		return
 	}
 	if err := requireActiveAgent(ctx, s.identity, req.AgentID, teamID); err != nil {
@@ -174,7 +174,7 @@ func (s *AccessService) HandleAdapterSession(w http.ResponseWriter, r *http.Requ
 	}
 	readiness := s.adapterCertificateReadiness(ctx, req.Namespace, req.ServerName)
 	if !readiness.Ready {
-		writeAPIError(w, http.StatusServiceUnavailable, readiness.Reason)
+		writeAccessError(w, http.StatusServiceUnavailable, readiness.Reason)
 		return
 	}
 
@@ -190,12 +190,12 @@ func (s *AccessService) HandleAdapterSession(w http.ResponseWriter, r *http.Requ
 	// still match and it has enough remaining lifetime to be useful.
 	target, err := s.accessMgr.GetMCPServerRef(ctx, mcpaccess.ServerReference{Name: mcpaccess.ServerName(req.ServerName), Namespace: mcpaccess.Namespace(req.Namespace)})
 	if err != nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "target server is unavailable for session issuance")
+		writeAccessError(w, http.StatusServiceUnavailable, "target server is unavailable for session issuance")
 		return
 	}
 	available, err := s.accessMgr.ListSessions(ctx, req.Namespace)
 	if err != nil {
-		writeAPIError(w, http.StatusServiceUnavailable, "platform sessions are unavailable")
+		writeAccessError(w, http.StatusServiceUnavailable, "platform sessions are unavailable")
 		return
 	}
 	var existing *k8sstore.MCPAgentSession
@@ -241,7 +241,7 @@ func (s *AccessService) HandleAdapterSession(w http.ResponseWriter, r *http.Requ
 	{
 		var suffix [8]byte
 		if _, err := rand.Read(suffix[:]); err != nil {
-			writeAPIError(w, http.StatusInternalServerError, "failed to allocate a session identity")
+			writeAccessError(w, http.StatusInternalServerError, "failed to allocate a session identity")
 			return
 		}
 		sessionName = sessionName + "-" + hex.EncodeToString(suffix[:])
