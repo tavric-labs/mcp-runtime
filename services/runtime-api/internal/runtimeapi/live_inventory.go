@@ -31,8 +31,8 @@ const (
 )
 
 type liveInventory struct {
-	FetchedAt       time.Time               `json:"fetchedAt"`
-	ProtocolVersion string                  `json:"protocolVersion,omitempty"`
+	FetchedAt       time.Time               `json:"fetched_at"`
+	ProtocolVersion string                  `json:"protocol_version,omitempty"`
 	Tools           []liveInventoryTool     `json:"tools"`
 	Prompts         []liveInventoryPrompt   `json:"prompts"`
 	Resources       []liveInventoryResource `json:"resources"`

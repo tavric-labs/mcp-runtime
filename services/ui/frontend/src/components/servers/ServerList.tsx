@@ -169,7 +169,7 @@ export function ServerList({
                         {auth.label}
                       </StatusBadge>
                     ) : null}
-                    {server.gatewayEnabled === true ? (
+                    {server.gateway_enabled === true ? (
                       <StatusBadge tone="info" label="Runtime gateway enabled" testId="server-gateway-badge">
                         Gateway
                       </StatusBadge>

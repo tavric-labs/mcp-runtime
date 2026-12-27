@@ -120,7 +120,7 @@ func (s *InventoryService) toolRowsFromServers(ctx context.Context, servers []co
 	for _, server := range servers {
 		info := serverInfoWithAccessJSON(server, r)
 		connectEndpoint := publicMCPConnectEndpoint(server.Endpoint, r)
-		declared := map[string]mcpv1alpha1.ToolConfig{}
+		declared := map[string]controlplane.ServerTool{}
 		for _, tool := range server.Tools {
 			name := strings.TrimSpace(tool.Name)
 			if name == "" {

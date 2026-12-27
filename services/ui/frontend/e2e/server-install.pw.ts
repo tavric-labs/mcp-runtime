@@ -5,13 +5,13 @@ import { expect, test, type Page } from "@playwright/test";
 const endpoint = "https://mcp.example.com/team-a/example/mcp";
 const server = {
   name: "example", namespace: "team-a", ready: "1/1", status: "Ready",
-  authMode: "oauth", endpoint: "http://internal-service:8080/mcp",
+  auth_mode: "oauth", endpoint: "http://internal-service:8080/mcp",
   access_json: { mcpServers: { example: { type: "http", url: endpoint } } },
 };
 
 async function catalog(page: Page, options: { signedOut?: boolean; noConfig?: boolean; headers?: boolean } = {}) {
   const entry = options.headers ? { ...server.access_json.mcpServers.example, headers: { "Private-Token": "" } } : server.access_json.mcpServers.example;
-  const item = { ...server, ...(options.headers ? { authMode: "header", authHeaders: ["Private-Token"] } : {}), access_json: options.noConfig ? undefined : { mcpServers: { example: entry } } };
+  const item = { ...server, ...(options.headers ? { auth_mode: "header", auth_headers: ["Private-Token"] } : {}), access_json: options.noConfig ? undefined : { mcpServers: { example: entry } } };
   await page.route("**/config.js", route => route.fulfill({ contentType: "application/javascript", body: "" }));
   await page.route("**/auth/status", route => route.fulfill({ json: options.signedOut ? { authenticated: false } : { authenticated: true, principal: { role: "user", subject: "member-a", namespace: "team-a" } } }));
   await page.route(/\/api\/(?:ui\/)?v1\//, route => {

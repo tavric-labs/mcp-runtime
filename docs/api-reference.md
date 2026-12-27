@@ -27,7 +27,7 @@ Each API service also serves unauthenticated `GET /health` and `GET /ready` outs
 ### Conventions
 
 - **Request IDs.** Every response from every service carries `X-Request-Id`. A caller's well-formed id (letters, digits, `.`, `_`, `-`, up to 128 characters) is kept so a trace can span services; anything else is replaced. Audit rows store the same id in `request_id`, and the service access log records it as `request_id`. Quote it when reporting a problem.
-- **JSON field names.** Access grants and platform sessions use camelCase (`serverRef`, `maxTrust`, `policyVersion`). Session payloads retain their management API shape even though sessions are stored in Postgres, not as CRDs. Everything else (users, teams, agents, API keys, audit) uses snake_case (`created_at`, `api_key`). A field never changes style between endpoints of the same resource.
+- **JSON field names.** API responses use snake_case (`created_at`, `image_tag`, `runtime_status`). Two things keep other styles on purpose. Kubernetes-style manifests that you apply, and the grant and session payloads that mirror them, use camelCase (`serverRef`, `maxTrust`, `policyVersion`); session payloads retain that shape even though sessions are stored in Postgres, not as CRDs. Embedded third-party formats are passed through unchanged: MCP protocol objects inside `live_inventory` (`inputSchema`, `mimeType`) and the client config snippet in `access_json` (`mcpServers`). A field never changes style between endpoints of the same resource.
 - **Errors.** Every API returns `{"error": "<code>", "message": "<text>"}`. Branch on `error`, not on `message`.
 - **Specs.** Each service serves its OpenAPI document at `/api/v1/openapi.yaml`. platform-api's tests fail when a public route is added without a spec entry; the routes still missing are listed in `route_spec_coverage_test.go`.
 
@@ -525,11 +525,11 @@ exists in the target namespace, the API returns `409` unless the request body
 sets `update: true`.
 
 Each server entry in the list has this summary shape: `name`, `namespace`, `uid`, `image`,
-`imageTag`, `description`, `ready`, `status`, `message`, `created_at` (RFC 3339 UTC creation
+`image_tag`, `description`, `ready`, `status`, `message`, `created_at` (RFC 3339 UTC creation
 time; the CLI and console render it as a relative age), `conditions`,
-`labels`, `endpoint`, `authMode`, `authHeaders` (names only), `gatewayEnabled`,
-`servicePort`, `generation`, declared `tools`, `prompts`, `resources` and
-`tasks`, `runtimeStatus`, `liveInventory`, and `access_json` (a ready-to-paste
+`labels`, `endpoint`, `auth_mode`, `auth_headers` (names only), `credential_presence`, `gateway_enabled`,
+`service_port`, `generation`, declared `tools`, `prompts`, `resources` and
+`tasks`, `runtime_status`, `live_inventory`, and `access_json` (a ready-to-paste
 client connect snippet). Authenticated callers see the namespaces they own or belong to
 plus the shared catalog namespaces for the active mode, and admins see all
 namespaces. The response also carries `publish_policy`.
@@ -541,11 +541,11 @@ disable). A quota or cooldown denial returns `429` with an error; cooldown
 responses include `next_allowed_at` and `Retry-After`. `GET /api/v1/runtime/servers`
 includes `publish_policy` so UI clients can show the active limit and count.
 Server list/get responses keep CRD `tools`, `prompts`, `mcpResources`, and
-`tasks` as governance metadata and add `liveInventory` from the running MCP
+`tasks` as governance metadata (tool entries use `required_trust`, `side_effect` and `risk_level`) and add `live_inventory` from the running MCP
 server when runtime-api's short-TTL gateway probe has completed. On a cold
-cache miss or probe failure, `liveInventory` is `null` and
-`liveInventoryError` contains a short reason. When the server advertises protocol
-extensions in `capabilities.extensions`, `liveInventory.extensions` maps each
+cache miss or probe failure, `live_inventory` is `null` and
+`live_inventory_error` contains a short reason. When the server advertises protocol
+extensions in `capabilities.extensions`, `live_inventory.extensions` maps each
 identifier (for example `io.modelcontextprotocol/skills`) to its settings
 unchanged; the field is omitted when none are advertised. The Servers workspace combines
 declared and probed prompts and

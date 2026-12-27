@@ -115,7 +115,7 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
   const prompts = serverPromptDetails(server);
   const resources = serverResourceDetails(server);
   const tasks = serverTaskDetails(server);
-  const extensionIds = Object.keys(server.liveInventory?.extensions ?? {}).sort();
+  const extensionIds = Object.keys(server.live_inventory?.extensions ?? {}).sort();
   const installLinks = useMemo(() => serverInstallLinks(server), [server]);
 
   // The runtime hands back a complete MCP client config for this server. It is
@@ -148,9 +148,9 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
       key: `${server.namespace}/${server.name}/${tool.name || ""}`,
       name: tool.name || "—",
       description: tool.description,
-      trust: tool.requiredTrust,
-      sideEffect: tool.sideEffect,
-      risk: tool.riskLevel,
+      trust: tool.required_trust,
+      sideEffect: tool.side_effect,
+      risk: tool.risk_level,
       selectable: false,
     }));
   }, [tools, server]);
@@ -168,7 +168,7 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
     queryFn: () => getRuntimeServer(server.namespace, server.name),
     staleTime: 30_000,
   });
-  const runtimeStatus = runtimeStatusQuery.data?.runtimeStatus ?? server.runtimeStatus;
+  const runtime_status = runtimeStatusQuery.data?.runtime_status ?? server.runtime_status;
 
   // Observability is included by the API only for principals authorized to
   // inspect this gateway-backed server. The logs endpoint repeats that check.
@@ -208,7 +208,7 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
           {ready ? "Ready" : server.status || "Not ready"}
         </StatusBadge>
         {auth.label ? <StatusBadge tone={auth.tone}>{auth.label}</StatusBadge> : null}
-        {server.gatewayEnabled === true ? (
+        {server.gateway_enabled === true ? (
           <StatusBadge tone="info" label="Runtime gateway enabled" testId="server-gateway-badge">Gateway</StatusBadge>
         ) : null}
       </div>
@@ -289,7 +289,7 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
         )}
       </div>
 
-      {connectConfig && server.gatewayEnabled ? (
+      {connectConfig && server.gateway_enabled ? (
         <p className="section-note" data-testid="server-detail-session-note">
           <strong>Before you connect:</strong> This server is behind the runtime gateway. The config below is
           denied unless your client connects through an agent session:{" "}
@@ -405,14 +405,14 @@ export function ServerDetail({ server, tools, onClose, onShowTools, onSelectTool
         </div>
         {runtimeStatusQuery.error ? <LoadFailure message="Could not load some runtime details." onRetry={() => void runtimeStatusQuery.refetch()} /> : null}
         <dl className="detail-rows">
-          <div><dt>Transport</dt><dd>{runtimeStatus?.transport || "Not reported"}</dd></div>
-          <div><dt>Connection</dt><dd>{runtimeStatus?.connectionState || server.status || "Not reported"}</dd></div>
-          <div><dt>Authentication source</dt><dd>{runtimeStatus?.authSource || auth.label || "Not reported"}</dd></div>
-          {runtimeStatus?.lastProbeTime ? <div><dt>Last inventory probe</dt><dd>{new Date(runtimeStatus.lastProbeTime).toLocaleString()}</dd></div> : null}
-          {runtimeStatus?.lastError ? <div><dt>Last error</dt><dd title={runtimeStatus.lastError.reason}>{runtimeStatus.lastError.message} · {new Date(runtimeStatus.lastError.observedAt).toLocaleString()}</dd></div> : null}
-          {runtimeStatus?.lastSession ? <div><dt>Last session</dt><dd title={runtimeStatus.lastSession.namespace || undefined}>{runtimeStatus.lastSession.id}{runtimeStatus.lastSession.toolName ? ` · ${runtimeStatus.lastSession.toolName}` : ""} · {new Date(runtimeStatus.lastSession.usedAt).toLocaleString()}</dd></div> : null}
-          {!runtimeStatus?.lastSession && runtimeStatus?.lastSessionState === "none" ? <div><dt>Last session</dt><dd>No session-backed call was recorded.</dd></div> : null}
-          {!runtimeStatus?.lastSession && runtimeStatus?.lastSessionState === "unavailable" ? <div><dt>Last session</dt><dd>Could not read session activity, or you do not have access to it.</dd></div> : null}
+          <div><dt>Transport</dt><dd>{runtime_status?.transport || "Not reported"}</dd></div>
+          <div><dt>Connection</dt><dd>{runtime_status?.connection_state || server.status || "Not reported"}</dd></div>
+          <div><dt>Authentication source</dt><dd>{runtime_status?.auth_source || auth.label || "Not reported"}</dd></div>
+          {runtime_status?.last_probe_time ? <div><dt>Last inventory probe</dt><dd>{new Date(runtime_status.last_probe_time).toLocaleString()}</dd></div> : null}
+          {runtime_status?.last_error ? <div><dt>Last error</dt><dd title={runtime_status.last_error.reason}>{runtime_status.last_error.message} · {new Date(runtime_status.last_error.observed_at).toLocaleString()}</dd></div> : null}
+          {runtime_status?.last_session ? <div><dt>Last session</dt><dd title={runtime_status.last_session.namespace || undefined}>{runtime_status.last_session.id}{runtime_status.last_session.tool_name ? ` · ${runtime_status.last_session.tool_name}` : ""} · {new Date(runtime_status.last_session.used_at).toLocaleString()}</dd></div> : null}
+          {!runtime_status?.last_session && runtime_status?.last_session_state === "none" ? <div><dt>Last session</dt><dd>No session-backed call was recorded.</dd></div> : null}
+          {!runtime_status?.last_session && runtime_status?.last_session_state === "unavailable" ? <div><dt>Last session</dt><dd>Could not read session activity, or you do not have access to it.</dd></div> : null}
         </dl>
       </section>
 

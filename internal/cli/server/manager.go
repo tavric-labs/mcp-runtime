@@ -951,7 +951,7 @@ func serverDeployStatusDetails(server platformapi.ServerListItem) string {
 	if message != "" {
 		parts = append(parts, fmt.Sprintf("message=%q", message))
 	}
-	var latest *metav1.Condition
+	var latest *platformapi.ServerCondition
 	for i := range server.Conditions {
 		condition := &server.Conditions[i]
 		if condition.Status != metav1.ConditionFalse {

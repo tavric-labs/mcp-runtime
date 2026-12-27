@@ -98,7 +98,7 @@ func TestNamedAPIServerStatusUsesGetRuntimeServer(t *testing.T) {
 			t.Fatalf("unexpected path %s", r.URL.Path)
 		}
 		w.Header().Set("content-type", "application/json")
-		_, _ = w.Write([]byte(`{"server":{"name":"demo","namespace":"mcp-servers-org","ready":"True","status":"Ready","created_at":"1m","runtimeStatus":{"connectionState":"ready","lastSessionState":"none"}}}`))
+		_, _ = w.Write([]byte(`{"server":{"name":"demo","namespace":"mcp-servers-org","ready":"True","status":"Ready","created_at":"1m","runtime_status":{"connection_state":"ready","last_session_state":"none"}}}`))
 	}))
 	defer api.Close()
 	t.Setenv(authfile.EnvAPIToken, "token-1")

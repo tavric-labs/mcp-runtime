@@ -595,7 +595,7 @@ describe("ServersWorkspace connect config, protocol inventory, and observability
         prompts: [{ name: "summarize", description: "Summarize workspace notes", labels: { category: "writing" } }],
         resources: [{ name: "workspace-doc", description: "Workspace documentation" }],
         tasks: [{ name: "nightly-sync", description: "Prepare the nightly sync" }],
-        liveInventory: {
+        live_inventory: {
           prompts: [
             { name: "summarize", description: "Summarize current workspace", arguments: [{ name: "topic", description: "Topic to summarize", required: true }] },
             { name: "translate", description: "Translate text" },
@@ -603,14 +603,14 @@ describe("ServersWorkspace connect config, protocol inventory, and observability
           resources: [{ name: "workspace-doc", uri: "file:///workspace/doc.md", mimeType: "text/markdown" }],
           extensions: { "io.modelcontextprotocol/ui": {}, "io.modelcontextprotocol/skills": { directoryRead: true } },
         },
-        runtimeStatus: {
+        runtime_status: {
           transport: "streamable-http",
-          connectionState: "ready",
-          authSource: "oauth",
-          lastProbeTime: "2026-10-16T12:00:00Z",
-          lastError: { reason: "DeploymentNotReady", message: "The previous rollout failed.", observedAt: "2026-10-16T11:00:00Z" },
-          lastSession: { id: "session-7", namespace: "mcp-servers-org", usedAt: "2026-10-16T11:30:00Z", toolName: "search" },
-          lastSessionState: "observed",
+          connection_state: "ready",
+          auth_source: "oauth",
+          last_probe_time: "2026-10-16T12:00:00Z",
+          last_error: { reason: "DeploymentNotReady", message: "The previous rollout failed.", observed_at: "2026-10-16T11:00:00Z" },
+          last_session: { id: "session-7", namespace: "mcp-servers-org", used_at: "2026-10-16T11:30:00Z", tool_name: "search" },
+          last_session_state: "observed",
         },
         observability: {
           namespace: "mcp-servers-org",
@@ -693,7 +693,7 @@ describe("ServersWorkspace connect config, protocol inventory, and observability
   it("states the gateway prerequisite and the Claude Desktop config location", async () => {
     const user = userEvent.setup();
     stubCatalog({
-      servers: { servers: [{ ...SERVERS.servers[0], gatewayEnabled: true, access_json: { mcpServers: { a: { url: "http://x/mcp" } } } }] },
+      servers: { servers: [{ ...SERVERS.servers[0], gateway_enabled: true, access_json: { mcpServers: { a: { url: "http://x/mcp" } } } }] },
     });
     renderWorkspace({ authenticated: true });
     await screen.findByTestId("server-list");
@@ -853,9 +853,9 @@ describe("ServersWorkspace connect config, protocol inventory, and observability
     const [richCard] = screen.getAllByTestId("server-card");
     await user.click(within(richCard).getByTestId("server-card-details"));
 
-    const runtimeStatus = await screen.findByTestId("server-detail-runtime-status");
-    expect(runtimeStatus).toHaveTextContent("The previous rollout failed.");
-    expect(runtimeStatus).toHaveTextContent("session-7");
+    const runtime_status = await screen.findByTestId("server-detail-runtime-status");
+    expect(runtime_status).toHaveTextContent("The previous rollout failed.");
+    expect(runtime_status).toHaveTextContent("session-7");
 
     const observability = await screen.findByTestId("server-detail-observability");
     expect(within(observability).getByText("Scoped to mcp-servers-org/workspace-assistant")).toBeInTheDocument();
@@ -999,7 +999,7 @@ describe("ServersWorkspace usability cues", () => {
   it("shows the matching CLI command for the selected client tab", async () => {
     const user = userEvent.setup();
     stubCatalog({
-      servers: { servers: [{ ...SERVERS.servers[0], gatewayEnabled: true, access_json: { mcpServers: {} } }] },
+      servers: { servers: [{ ...SERVERS.servers[0], gateway_enabled: true, access_json: { mcpServers: {} } }] },
     });
     renderWorkspace({ authenticated: true });
     await screen.findByTestId("server-list");
