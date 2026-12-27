@@ -16,7 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"testing"
 	"time"
 )
@@ -392,9 +392,19 @@ func TestPrepareDeploymentImagesParallelBuildsStartsBothBuilds(t *testing.T) {
 	}
 }
 
-func TestPrepareDeploymentImagesParallelBuildsPreparesInternalRegistryOnce(t *testing.T) {
-	var ensureCalls int32
-	var resolveCalls int32
+func TestPrepareDeploymentImagesParallelBuildsPushesBothImagesToReadyInternalRegistry(t *testing.T) {
+	var mu sync.Mutex
+	registryNamespaceReady := false
+	var pushed []string
+	pushToInternal := func(_ *zap.Logger, _, target, _ string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if !registryNamespaceReady {
+			return errors.New("pushed " + target + " before the registry namespace existed")
+		}
+		pushed = append(pushed, target)
+		return nil
+	}
 
 	deps := SetupDeps{
 		OperatorImageFor: func(_ *config.ExternalRegistryConfig) string {
@@ -405,18 +415,15 @@ func TestPrepareDeploymentImagesParallelBuildsPreparesInternalRegistryOnce(t *te
 		},
 		BuildOperatorImage:     func(string) error { return nil },
 		BuildGatewayProxyImage: func(string) error { return nil },
-		EnsureNamespace: func(string) error {
-			atomic.AddInt32(&ensureCalls, 1)
+		EnsureNamespace: func(namespace string) error {
+			mu.Lock()
+			defer mu.Unlock()
+			registryNamespaceReady = registryNamespaceReady || namespace == "registry"
 			return nil
 		},
-		ResolvePlatformRegistryURL: func(*zap.Logger) string {
-			atomic.AddInt32(&resolveCalls, 1)
-			return "registry.local:5000"
-		},
-		PushOperatorImageToInternal: func(*zap.Logger, string, string, string) error { return nil },
-		PushGatewayProxyImageToInternal: func(*zap.Logger, string, string, string) error {
-			return nil
-		},
+		ResolvePlatformRegistryURL:      func(*zap.Logger) string { return "registry.local:5000" },
+		PushOperatorImageToInternal:     pushToInternal,
+		PushGatewayProxyImageToInternal: pushToInternal,
 	}
 
 	operatorImage, gatewayProxyImage, err := prepareDeploymentImages(zap.NewNop(), &config.ExternalRegistryConfig{URL: "registry.example.com"}, false, true, true, deps)
@@ -429,11 +436,10 @@ func TestPrepareDeploymentImagesParallelBuildsPreparesInternalRegistryOnce(t *te
 	if gatewayProxyImage != "registry.local:5000/mcp-gateway:latest" {
 		t.Fatalf("gateway proxy image = %q, want internal registry image", gatewayProxyImage)
 	}
-	if got := atomic.LoadInt32(&ensureCalls); got != 1 {
-		t.Fatalf("expected one registry namespace ensure, got %d", got)
-	}
-	if got := atomic.LoadInt32(&resolveCalls); got != 1 {
-		t.Fatalf("expected one registry URL resolve, got %d", got)
+	slices.Sort(pushed)
+	want := []string{"registry.local:5000/mcp-gateway:latest", "registry.local:5000/mcp-runtime-operator:latest"}
+	if !slices.Equal(pushed, want) {
+		t.Fatalf("pushed images = %v, want %v", pushed, want)
 	}
 }
 

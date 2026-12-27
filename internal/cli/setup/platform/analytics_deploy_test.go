@@ -14,7 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"testing"
 	"time"
 )
@@ -25,17 +25,15 @@ func TestPrepareAnalyticsImagesUsesTestModeImageSet(t *testing.T) {
 	// here so the expected ":latest" image refs line up.
 	t.Setenv("MCP_RUNTIME_TEST_MODE", "1")
 
-	var buildCalls int32
-	var pushCalls int32
-	var buildContexts []string
+	var builtImages, pushedImages, buildContexts []string
 	deps := SetupDeps{
-		BuildAnalyticsImage: func(_, _, buildContext string) error {
-			atomic.AddInt32(&buildCalls, 1)
+		BuildAnalyticsImage: func(image, _, buildContext string) error {
+			builtImages = append(builtImages, image)
 			buildContexts = append(buildContexts, buildContext)
 			return nil
 		},
-		PushAnalyticsImage: func(string) error {
-			atomic.AddInt32(&pushCalls, 1)
+		PushAnalyticsImage: func(image string) error {
+			pushedImages = append(pushedImages, image)
 			return nil
 		},
 	}
@@ -57,16 +55,27 @@ func TestPrepareAnalyticsImagesUsesTestModeImageSet(t *testing.T) {
 	if got != want {
 		t.Fatalf("prepareAnalyticsImages() = %+v, want %+v", got, want)
 	}
-	if atomic.LoadInt32(&buildCalls) != int32(len(analyticsComponentsForSetup(true))) {
-		t.Fatalf("expected %d builds in test mode, got %d", len(analyticsComponentsForSetup(true)), buildCalls)
+	wantImages := []string{
+		"registry.example.com/mcp-analytics-api:latest",
+		"registry.example.com/mcp-ingest:latest",
+		"registry.example.com/mcp-platform-api:latest",
+		"registry.example.com/mcp-processor:latest",
+		"registry.example.com/mcp-runtime-api:latest",
+		"registry.example.com/mcp-runtime-doctor-smoke:latest",
+		"registry.example.com/mcp-ui:latest",
+	}
+	slices.Sort(builtImages)
+	slices.Sort(pushedImages)
+	if !slices.Equal(builtImages, wantImages) {
+		t.Errorf("built images = %v, want %v", builtImages, wantImages)
+	}
+	if !slices.Equal(pushedImages, wantImages) {
+		t.Errorf("pushed images = %v, want %v", pushedImages, wantImages)
 	}
 	// Platform service Dockerfiles need the repo root context for shared packages and service modules.
 	wantBuildContexts := []string{".", ".", ".", ".", ".", ".", "."}
 	if !slices.Equal(buildContexts, wantBuildContexts) {
-		t.Fatalf("build contexts = %v, want %v", buildContexts, wantBuildContexts)
-	}
-	if atomic.LoadInt32(&pushCalls) != int32(len(analyticsComponentsForSetup(true))) {
-		t.Fatalf("expected %d pushes in test mode, got %d", len(analyticsComponentsForSetup(true)), pushCalls)
+		t.Errorf("build contexts = %v, want %v", buildContexts, wantBuildContexts)
 	}
 }
 
@@ -106,22 +115,30 @@ func TestPrepareAnalyticsImagesParallelBuildsStartsAllBuilds(t *testing.T) {
 	}
 }
 
-func TestPrepareAnalyticsImagesParallelBuildsPreparesInternalRegistryOnce(t *testing.T) {
+func TestPrepareAnalyticsImagesParallelBuildsPushesEveryImageToReadyInternalRegistry(t *testing.T) {
 	t.Setenv("MCP_RUNTIME_TEST_MODE", "1")
 
-	var ensureCalls int32
-	var resolveCalls int32
+	var mu sync.Mutex
+	registryNamespaceReady := false
+	var pushed []string
 	deps := SetupDeps{
 		BuildAnalyticsImage: func(string, string, string) error { return nil },
-		EnsureNamespace: func(string) error {
-			atomic.AddInt32(&ensureCalls, 1)
+		EnsureNamespace: func(namespace string) error {
+			mu.Lock()
+			defer mu.Unlock()
+			registryNamespaceReady = registryNamespaceReady || namespace == "registry"
 			return nil
 		},
-		ResolvePlatformRegistryURL: func(*zap.Logger) string {
-			atomic.AddInt32(&resolveCalls, 1)
-			return "registry.local:5000"
+		ResolvePlatformRegistryURL: func(*zap.Logger) string { return "registry.local:5000" },
+		PushAnalyticsImageToInternal: func(_ *zap.Logger, _, target, _ string) error {
+			mu.Lock()
+			defer mu.Unlock()
+			if !registryNamespaceReady {
+				return errors.New("pushed " + target + " before the registry namespace existed")
+			}
+			pushed = append(pushed, target)
+			return nil
 		},
-		PushAnalyticsImageToInternal: func(*zap.Logger, string, string, string) error { return nil },
 	}
 
 	got, err := prepareAnalyticsImages(zap.NewNop(), &config.ExternalRegistryConfig{URL: "registry.example.com"}, false, true, true, deps)
@@ -141,11 +158,18 @@ func TestPrepareAnalyticsImagesParallelBuildsPreparesInternalRegistryOnce(t *tes
 	if got != want {
 		t.Fatalf("prepareAnalyticsImages() = %+v, want %+v", got, want)
 	}
-	if got := atomic.LoadInt32(&ensureCalls); got != 1 {
-		t.Fatalf("expected one registry namespace ensure, got %d", got)
+	wantPushed := []string{
+		"registry.local:5000/mcp-analytics-api:latest",
+		"registry.local:5000/mcp-ingest:latest",
+		"registry.local:5000/mcp-platform-api:latest",
+		"registry.local:5000/mcp-processor:latest",
+		"registry.local:5000/mcp-runtime-api:latest",
+		"registry.local:5000/mcp-runtime-doctor-smoke:latest",
+		"registry.local:5000/mcp-ui:latest",
 	}
-	if got := atomic.LoadInt32(&resolveCalls); got != 1 {
-		t.Fatalf("expected one registry URL resolve, got %d", got)
+	slices.Sort(pushed)
+	if !slices.Equal(pushed, wantPushed) {
+		t.Fatalf("pushed images = %v, want %v", pushed, wantPushed)
 	}
 }
 
