@@ -1,9 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log"
+	"os"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/segmentio/kafka-go"
 	"go.opentelemetry.io/otel/attribute"
@@ -262,6 +267,53 @@ func TestMessageInputForBatchBoundaries(t *testing.T) {
 				}
 			} else if got != nil {
 				t.Fatalf("got non-nil channel, want nil (paused)")
+			}
+		})
+	}
+}
+
+func TestNormalizeBatchConfig(t *testing.T) {
+	tests := []struct {
+		name         string
+		batchSize    int
+		flush        time.Duration
+		wantSize     int
+		wantFlush    time.Duration
+		wantLogParts []string
+	}{
+		{name: "valid values are kept", batchSize: 10, flush: 5 * time.Second, wantSize: 10, wantFlush: 5 * time.Second},
+		{name: "smallest valid values are kept", batchSize: 1, flush: time.Nanosecond, wantSize: 1, wantFlush: time.Nanosecond},
+		{name: "zero batch size defaults to 500", batchSize: 0, flush: time.Second, wantSize: 500, wantFlush: time.Second,
+			wantLogParts: []string{"invalid BATCH_SIZE=0; using default 500"}},
+		{name: "negative batch size defaults to 500", batchSize: -3, flush: time.Second, wantSize: 500, wantFlush: time.Second,
+			wantLogParts: []string{"invalid BATCH_SIZE=-3; using default 500"}},
+		{name: "zero flush interval defaults to 2s", batchSize: 7, flush: 0, wantSize: 7, wantFlush: 2 * time.Second,
+			wantLogParts: []string{"invalid FLUSH_INTERVAL=0s; using default 2s"}},
+		{name: "negative flush interval defaults to 2s", batchSize: 7, flush: -time.Second, wantSize: 7, wantFlush: 2 * time.Second,
+			wantLogParts: []string{"invalid FLUSH_INTERVAL=-1s; using default 2s"}},
+		{name: "both invalid default together", batchSize: 0, flush: 0, wantSize: 500, wantFlush: 2 * time.Second,
+			wantLogParts: []string{"invalid BATCH_SIZE=0; using default 500", "invalid FLUSH_INTERVAL=0s; using default 2s"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			log.SetOutput(&buf)
+			t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+			gotSize, gotFlush := normalizeBatchConfig(tc.batchSize, tc.flush)
+			if gotSize != tc.wantSize {
+				t.Errorf("batch size = %d, want %d", gotSize, tc.wantSize)
+			}
+			if gotFlush != tc.wantFlush {
+				t.Errorf("flush interval = %s, want %s", gotFlush, tc.wantFlush)
+			}
+			for _, part := range tc.wantLogParts {
+				if !strings.Contains(buf.String(), part) {
+					t.Errorf("log %q missing %q", buf.String(), part)
+				}
+			}
+			if len(tc.wantLogParts) == 0 && buf.Len() != 0 {
+				t.Errorf("unexpected log output %q", buf.String())
 			}
 		})
 	}

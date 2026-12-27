@@ -61,14 +61,7 @@ func main() {
 
 	batchSize := envcfg.EnvInt("BATCH_SIZE", 500)
 	flushInterval := envcfg.EnvDuration("FLUSH_INTERVAL", 2*time.Second)
-	if batchSize <= 0 {
-		log.Printf("invalid BATCH_SIZE=%d; using default 500", batchSize)
-		batchSize = 500
-	}
-	if flushInterval <= 0 {
-		log.Printf("invalid FLUSH_INTERVAL=%s; using default 2s", flushInterval)
-		flushInterval = 2 * time.Second
-	}
+	batchSize, flushInterval = normalizeBatchConfig(batchSize, flushInterval)
 
 	clickhouseClient, err := clickhousepkg.NewClient(clickhousepkg.Config{
 		Addr:        clickhouseAddr,
@@ -234,6 +227,19 @@ func main() {
 			}
 		}
 	}
+}
+
+// normalizeBatchConfig replaces non-positive batch settings with their defaults.
+func normalizeBatchConfig(batchSize int, flushInterval time.Duration) (int, time.Duration) {
+	if batchSize <= 0 {
+		log.Printf("invalid BATCH_SIZE=%d; using default 500", batchSize)
+		batchSize = 500
+	}
+	if flushInterval <= 0 {
+		log.Printf("invalid FLUSH_INTERVAL=%s; using default 2s", flushInterval)
+		flushInterval = 2 * time.Second
+	}
+	return batchSize, flushInterval
 }
 
 func clickhouseFlushTraceContext(parent context.Context, spanContexts []trace.SpanContext, attrs []attribute.KeyValue) (context.Context, []trace.SpanStartOption) {
