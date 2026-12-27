@@ -16,11 +16,11 @@ import (
 // POST /api/v1/runtime/adapter/sessions. RequestedTTL/Trust are optional; empty
 // values fall back to platform-side defaults.
 type AdapterSessionRequest struct {
-	ServerName     string `json:"serverName"`
+	ServerName     string `json:"server_name"`
 	Namespace      string `json:"namespace,omitempty"`
-	AgentID        string `json:"agentID"`
-	RequestedTrust string `json:"requestedTrust,omitempty"`
-	RequestedTTL   string `json:"requestedTTL,omitempty"`
+	AgentID        string `json:"agent_id"`
+	RequestedTrust string `json:"requested_trust,omitempty"`
+	RequestedTTL   string `json:"requested_ttl,omitempty"`
 }
 
 // AdapterSession captures the identity the adapter must inject into runtime
@@ -29,15 +29,15 @@ type AdapterSessionRequest struct {
 type AdapterSession struct {
 	Name           string    `json:"name"`
 	Namespace      string    `json:"namespace"`
-	HumanID        string    `json:"humanID"`
-	AgentID        string    `json:"agentID"`
-	TeamID         string    `json:"teamID,omitempty"`
-	ServerName     string    `json:"serverName"`
-	ConsentedTrust string    `json:"consentedTrust"`
-	PolicyVersion  string    `json:"policyVersion"`
-	ExpiresAt      time.Time `json:"expiresAt"`
+	HumanID        string    `json:"human_id"`
+	AgentID        string    `json:"agent_id"`
+	TeamID         string    `json:"team_id,omitempty"`
+	ServerName     string    `json:"server_name"`
+	ConsentedTrust string    `json:"consented_trust"`
+	PolicyVersion  string    `json:"policy_version"`
+	ExpiresAt      time.Time `json:"expires_at"`
 	Reused         bool      `json:"reused"`
-	TrustDomain    string    `json:"trustDomain,omitempty"`
+	TrustDomain    string    `json:"trust_domain,omitempty"`
 }
 
 type AdapterCertificateRequest struct {
@@ -48,27 +48,27 @@ type AdapterCertificateRequest struct {
 
 type AdapterCertificate struct {
 	Certificate string    `json:"certificate"`
-	CABundle    string    `json:"caBundle"`
-	SPIFFEID    string    `json:"spiffeID"`
-	ExpiresAt   time.Time `json:"expiresAt"`
+	CABundle    string    `json:"ca_bundle"`
+	SPIFFEID    string    `json:"spiffe_id"`
+	ExpiresAt   time.Time `json:"expires_at"`
 }
 
 // AdapterPreflightRequest asks whether the selected server is ready for
 // session-bound client-certificate enrollment. It has no side effects.
 type AdapterPreflightRequest struct {
-	ServerName string `json:"serverName"`
+	ServerName string `json:"server_name"`
 	Namespace  string `json:"namespace,omitempty"`
-	AgentID    string `json:"agentID"`
+	AgentID    string `json:"agent_id"`
 }
 
 type AdapterPreflight struct {
 	Ready               bool   `json:"ready"`
-	AdapterCertificates bool   `json:"adapterCertificatesEnabled"`
+	AdapterCertificates bool   `json:"adapter_certificates_enabled"`
 	Issuer              string `json:"issuer,omitempty"`
-	IssuerReady         bool   `json:"issuerReady"`
-	TrustDomain         string `json:"trustDomain,omitempty"`
-	RouteEligible       bool   `json:"routeEligible"`
-	RouteReady          bool   `json:"routeReady"`
+	IssuerReady         bool   `json:"issuer_ready"`
+	TrustDomain         string `json:"trust_domain,omitempty"`
+	RouteEligible       bool   `json:"route_eligible"`
+	RouteReady          bool   `json:"route_ready"`
 	Reason              string `json:"reason,omitempty"`
 }
 

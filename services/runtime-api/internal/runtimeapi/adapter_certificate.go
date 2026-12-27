@@ -41,9 +41,9 @@ type adapterCertificateRequest struct {
 
 type adapterCertificateResponse struct {
 	Certificate string    `json:"certificate"`
-	CABundle    string    `json:"caBundle"`
-	SPIFFEID    string    `json:"spiffeID"`
-	ExpiresAt   time.Time `json:"expiresAt"`
+	CABundle    string    `json:"ca_bundle"`
+	SPIFFEID    string    `json:"spiffe_id"`
+	ExpiresAt   time.Time `json:"expires_at"`
 }
 
 // HandleAdapterCertificate signs a client-generated CSR after verifying that

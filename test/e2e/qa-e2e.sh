@@ -1533,16 +1533,16 @@ ensure_trust_adapter_session() {
   ensure_adapter_agent_identity
   ensure_gateway_port_forward
   local session_body session_resp
-  session_body="$(printf '{"serverName":"%s","namespace":"mcp-servers-org","agentID":"%s"}' "${SERVER_NAME}" "${ADAPTER_AGENT_ID}")"
+  session_body="$(printf '{"server_name":"%s","namespace":"mcp-servers-org","agent_id":"%s"}' "${SERVER_NAME}" "${ADAPTER_AGENT_ID}")"
   session_resp="$(curl -fsS -X POST \
     -H "Authorization: Bearer ${ADAPTER_CALLER_TOKEN}" \
     -H "content-type: application/json" \
     --data "${session_body}" \
     "http://127.0.0.1:${PLATFORM_PORT}/api/v1/runtime/adapter/sessions")"
   ADAPTER_SESSION_NAME="$(printf '%s' "${session_resp}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["name"])')"
-  ADAPTER_HUMAN_ID="$(printf '%s' "${session_resp}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["humanID"])')"
+  ADAPTER_HUMAN_ID="$(printf '%s' "${session_resp}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["human_id"])')"
   if [[ -z "${ADAPTER_TEAM_ID:-}" ]]; then
-    ADAPTER_TEAM_ID="$(printf '%s' "${session_resp}" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("teamID") or "")')"
+    ADAPTER_TEAM_ID="$(printf '%s' "${session_resp}" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("team_id") or "")')"
   fi
   TRUST_SESSION_NAME="${ADAPTER_SESSION_NAME}"
   qa_platform_cli access session get "${ADAPTER_SESSION_NAME}" --namespace mcp-servers-org >/dev/null
@@ -4412,7 +4412,7 @@ EOF
     log_line policy "logging in team member for adapter-session test"
 
     log_line policy "adapter-session endpoint should issue a session for the team agent grant"
-    ADAPTER_SESSION_BODY="$(printf '{"serverName":"%s","namespace":"mcp-servers-org","agentID":"%s"}' "${SERVER_NAME}" "${ADAPTER_AGENT_ID}")"
+    ADAPTER_SESSION_BODY="$(printf '{"server_name":"%s","namespace":"mcp-servers-org","agent_id":"%s"}' "${SERVER_NAME}" "${ADAPTER_AGENT_ID}")"
     ADAPTER_SESSION_RESP="$(curl -fsS -X POST \
       -H "Authorization: Bearer ${ADAPTER_CALLER_TOKEN}" \
       -H "content-type: application/json" \
@@ -4422,12 +4422,12 @@ EOF
 import json, os, sys
 resp = json.load(sys.stdin)
 assert resp['namespace'] == 'mcp-servers-org', resp
-assert resp['serverName'] == '${SERVER_NAME}', resp
-assert resp['agentID'] == os.environ['ADAPTER_AGENT_ID'], resp
+assert resp['server_name'] == '${SERVER_NAME}', resp
+assert resp['agent_id'] == os.environ['ADAPTER_AGENT_ID'], resp
 assert resp['name'].startswith('adapter-'), resp
-assert resp['humanID'], 'humanID derived from principal must be non-empty: %r' % resp
-assert resp['consentedTrust'] in ('none','low','mid','high','full'), resp
-assert resp['expiresAt'], resp
+assert resp['human_id'], 'human_id derived from principal must be non-empty: %r' % resp
+assert resp['consented_trust'] in ('none','low','mid','high','full'), resp
+assert resp['expires_at'], resp
 print('adapter-session issued:', resp['name'], 'reused=', resp['reused'])
 "
     ADAPTER_SESSION_NAME="$(echo "${ADAPTER_SESSION_RESP}" | python3 -c 'import json,sys;print(json.load(sys.stdin)["name"])')"
@@ -4458,7 +4458,7 @@ print('adapter-session reused:', resp['name'])
     ADAPTER_SESSION_REJECT_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
       -H "Authorization: Bearer ${ADAPTER_CALLER_TOKEN}" \
       -H "content-type: application/json" \
-      --data "{\"serverName\":\"definitely-missing\",\"namespace\":\"mcp-servers-org\",\"agentID\":\"${ADAPTER_AGENT_ID}\"}" \
+      --data "{\"server_name\":\"definitely-missing\",\"namespace\":\"mcp-servers-org\",\"agent_id\":\"${ADAPTER_AGENT_ID}\"}" \
       "http://127.0.0.1:${PLATFORM_PORT}/api/v1/runtime/adapter/sessions")"
     if [[ "${ADAPTER_SESSION_REJECT_STATUS}" != "403" ]]; then
       echo "expected 403 when no grant matches, got ${ADAPTER_SESSION_REJECT_STATUS}" >&2
@@ -5579,7 +5579,7 @@ EOF
   log_line policy "logging in team member for adapter-session test"
 
   log_line policy "adapter-session endpoint should issue a session for the team agent grant"
-  ADAPTER_SESSION_BODY="$(printf '{"serverName":"%s","namespace":"mcp-servers-org","agentID":"%s"}' "${SERVER_NAME}" "${ADAPTER_AGENT_ID}")"
+  ADAPTER_SESSION_BODY="$(printf '{"server_name":"%s","namespace":"mcp-servers-org","agent_id":"%s"}' "${SERVER_NAME}" "${ADAPTER_AGENT_ID}")"
   ADAPTER_SESSION_RESP="$(curl -fsS -X POST \
     -H "Authorization: Bearer ${ADAPTER_CALLER_TOKEN}" \
     -H "content-type: application/json" \
@@ -5589,12 +5589,12 @@ EOF
 import json, os, sys
 resp = json.load(sys.stdin)
 assert resp['namespace'] == 'mcp-servers-org', resp
-assert resp['serverName'] == '${SERVER_NAME}', resp
-assert resp['agentID'] == os.environ['ADAPTER_AGENT_ID'], resp
+assert resp['server_name'] == '${SERVER_NAME}', resp
+assert resp['agent_id'] == os.environ['ADAPTER_AGENT_ID'], resp
 assert resp['name'].startswith('adapter-'), resp
-assert resp['humanID'], 'humanID derived from principal must be non-empty: %r' % resp
-assert resp['consentedTrust'] in ('none','low','mid','high','full'), resp
-assert resp['expiresAt'], resp
+assert resp['human_id'], 'human_id derived from principal must be non-empty: %r' % resp
+assert resp['consented_trust'] in ('none','low','mid','high','full'), resp
+assert resp['expires_at'], resp
 print('adapter-session issued:', resp['name'], 'reused=', resp['reused'])
 "
   ADAPTER_SESSION_NAME="$(echo "${ADAPTER_SESSION_RESP}" | python3 -c 'import json,sys;print(json.load(sys.stdin)["name"])')"
@@ -5625,7 +5625,7 @@ print('adapter-session reused:', resp['name'])
   ADAPTER_SESSION_REJECT_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
     -H "Authorization: Bearer ${ADAPTER_CALLER_TOKEN}" \
     -H "content-type: application/json" \
-    --data "{\"serverName\":\"definitely-missing\",\"namespace\":\"mcp-servers-org\",\"agentID\":\"${ADAPTER_AGENT_ID}\"}" \
+    --data "{\"server_name\":\"definitely-missing\",\"namespace\":\"mcp-servers-org\",\"agent_id\":\"${ADAPTER_AGENT_ID}\"}" \
     "http://127.0.0.1:${PLATFORM_PORT}/api/v1/runtime/adapter/sessions")"
   if [[ "${ADAPTER_SESSION_REJECT_STATUS}" != "403" ]]; then
     echo "expected 403 when no grant matches, got ${ADAPTER_SESSION_REJECT_STATUS}" >&2

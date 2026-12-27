@@ -42,26 +42,26 @@ const (
 
 // adapterSessionRequest is the input contract for POST /api/runtime/adapter/sessions.
 type adapterSessionRequest struct {
-	ServerName     string `json:"serverName"`
+	ServerName     string `json:"server_name"`
 	Namespace      string `json:"namespace"`
-	AgentID        string `json:"agentID"`
-	RequestedTrust string `json:"requestedTrust,omitempty"`
-	RequestedTTL   string `json:"requestedTTL,omitempty"`
+	AgentID        string `json:"agent_id"`
+	RequestedTrust string `json:"requested_trust,omitempty"`
+	RequestedTTL   string `json:"requested_ttl,omitempty"`
 }
 
 // adapterSessionResponse is the body returned on success.
 type adapterSessionResponse struct {
 	Name           string    `json:"name"`
 	Namespace      string    `json:"namespace"`
-	HumanID        string    `json:"humanID"`
-	AgentID        string    `json:"agentID"`
-	TeamID         string    `json:"teamID,omitempty"`
-	ServerName     string    `json:"serverName"`
-	ConsentedTrust string    `json:"consentedTrust"`
-	PolicyVersion  string    `json:"policyVersion"`
-	ExpiresAt      time.Time `json:"expiresAt"`
+	HumanID        string    `json:"human_id"`
+	AgentID        string    `json:"agent_id"`
+	TeamID         string    `json:"team_id,omitempty"`
+	ServerName     string    `json:"server_name"`
+	ConsentedTrust string    `json:"consented_trust"`
+	PolicyVersion  string    `json:"policy_version"`
+	ExpiresAt      time.Time `json:"expires_at"`
 	Reused         bool      `json:"reused"`
-	TrustDomain    string    `json:"trustDomain,omitempty"`
+	TrustDomain    string    `json:"trust_domain,omitempty"`
 }
 
 // HandleAdapterSession issues (or reuses) an MCPAgentSession for an adapter
@@ -103,11 +103,11 @@ func (s *AccessService) HandleAdapterSession(w http.ResponseWriter, r *http.Requ
 	}
 
 	if req.ServerName == "" {
-		writeAPIError(w, http.StatusBadRequest, "serverName is required")
+		writeAPIError(w, http.StatusBadRequest, "server_name is required")
 		return
 	}
 	if req.AgentID == "" {
-		writeAPIError(w, http.StatusBadRequest, "agentID is required")
+		writeAPIError(w, http.StatusBadRequest, "agent_id is required")
 		return
 	}
 	if req.Namespace == "" {
@@ -488,7 +488,7 @@ func parseAdapterTrust(raw string) (mcpaccess.TrustLevel, error) {
 	case string(mcpaccess.TrustLow), string(mcpaccess.TrustMedium), string(mcpaccess.TrustHigh):
 		return mcpaccess.TrustLevel(raw), nil
 	default:
-		return "", fmt.Errorf("requestedTrust %q is not a known trust level (use low, medium, or high)", raw)
+		return "", fmt.Errorf("requested_trust %q is not a known trust level (use low, medium, or high)", raw)
 	}
 }
 
@@ -499,10 +499,10 @@ func parseAdapterTTL(raw string) (time.Duration, error) {
 	}
 	d, err := time.ParseDuration(raw)
 	if err != nil {
-		return 0, fmt.Errorf("requestedTTL %q is not a valid duration: %w", raw, err)
+		return 0, fmt.Errorf("requested_ttl %q is not a valid duration: %w", raw, err)
 	}
 	if d <= 0 {
-		return 0, errors.New("requestedTTL must be greater than zero")
+		return 0, errors.New("requested_ttl must be greater than zero")
 	}
 	if d > adapterSessionMaxTTL {
 		return adapterSessionMaxTTL, nil

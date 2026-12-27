@@ -743,7 +743,7 @@ precreate_adapter_session() {
     -H "x-api-key: ${token}" \
     -H "authorization: Bearer ${token}" \
     -H "content-type: application/json" \
-    --data "{\"serverName\":\"${ACME_SERVER}\",\"namespace\":\"${ACME_NS}\",\"agentID\":\"${agent_id}\"}" \
+    --data "{\"server_name\":\"${ACME_SERVER}\",\"namespace\":\"${ACME_NS}\",\"agent_id\":\"${agent_id}\"}" \
     "${PLATFORM_URL}/api/v1/runtime/adapter/sessions")"
   jq -er '.name' <<<"$body" >/dev/null
 }

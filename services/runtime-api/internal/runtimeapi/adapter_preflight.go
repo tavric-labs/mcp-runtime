@@ -27,9 +27,9 @@ import (
 var clusterIssuerGVR = schema.GroupVersionResource{Group: "cert-manager.io", Version: "v1", Resource: "clusterissuers"}
 
 type adapterPreflightRequest struct {
-	ServerName string `json:"serverName"`
+	ServerName string `json:"server_name"`
 	Namespace  string `json:"namespace,omitempty"`
-	AgentID    string `json:"agentID"`
+	AgentID    string `json:"agent_id"`
 }
 
 // HandleAdapterSessionItemPath deletes only a newly-created session whose
@@ -85,12 +85,12 @@ func (s *AccessService) HandleAdapterSessionItemPath(w http.ResponseWriter, r *h
 
 type adapterPreflightResponse struct {
 	Ready               bool   `json:"ready"`
-	AdapterCertificates bool   `json:"adapterCertificatesEnabled"`
+	AdapterCertificates bool   `json:"adapter_certificates_enabled"`
 	Issuer              string `json:"issuer,omitempty"`
-	IssuerReady         bool   `json:"issuerReady"`
-	TrustDomain         string `json:"trustDomain,omitempty"`
-	RouteEligible       bool   `json:"routeEligible"`
-	RouteReady          bool   `json:"routeReady"`
+	IssuerReady         bool   `json:"issuer_ready"`
+	TrustDomain         string `json:"trust_domain,omitempty"`
+	RouteEligible       bool   `json:"route_eligible"`
+	RouteReady          bool   `json:"route_ready"`
 	Reason              string `json:"reason,omitempty"`
 }
 
@@ -117,7 +117,7 @@ func (s *AccessService) HandleAdapterPreflight(w http.ResponseWriter, r *http.Re
 	req.Namespace = strings.TrimSpace(req.Namespace)
 	req.AgentID = strings.TrimSpace(req.AgentID)
 	if req.ServerName == "" || req.AgentID == "" {
-		writeAPIError(w, http.StatusBadRequest, "serverName and agentID are required")
+		writeAPIError(w, http.StatusBadRequest, "server_name and agent_id are required")
 		return
 	}
 	p, ok := principalFromContext(r.Context())

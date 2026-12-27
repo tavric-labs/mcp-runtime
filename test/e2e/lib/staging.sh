@@ -2008,7 +2008,7 @@ staging_check_adapter_enrollment() {
   local code
   code="$(staging_http_code -X POST -H "authorization: Bearer ${human_token}" \
     -H 'content-type: application/json' \
-    --data "{\"serverName\":\"${server}\",\"namespace\":\"${ns}\",\"agentID\":\"${MT_GLOBEX_DENIED_AGENT_ID}\"}" \
+    --data "{\"server_name\":\"${server}\",\"namespace\":\"${ns}\",\"agent_id\":\"${MT_GLOBEX_DENIED_AGENT_ID}\"}" \
     "${PLATFORM_URL}/api/v1/runtime/adapter/sessions")"
   if [[ "${code}" == "403" ]]; then
     staging_log "ungranted agent refused an adapter session: HTTP 403"
@@ -2131,7 +2131,7 @@ staging_check_governance() {
   # re-assert it at the session API, then the deny paths.
   code="$(staging_http_code -X POST -H "authorization: Bearer ${token}" -H "x-api-key: ${token}" \
     -H 'content-type: application/json' \
-    --data "{\"serverName\":\"${MT_ACME_SERVER}\",\"namespace\":\"${MT_ACME_NS}\",\"agentID\":\"${MT_GLOBEX_AGENT_ID}\"}" \
+    --data "{\"server_name\":\"${MT_ACME_SERVER}\",\"namespace\":\"${MT_ACME_NS}\",\"agent_id\":\"${MT_GLOBEX_AGENT_ID}\"}" \
     "${PLATFORM_URL}/api/v1/runtime/adapter/sessions")"
   if [[ "${code}" == "200" || "${code}" == "201" ]]; then
     staging_log "granted agent session: HTTP ${code}"
@@ -2141,7 +2141,7 @@ staging_check_governance() {
   fi
   code="$(staging_http_code -X POST -H "authorization: Bearer ${token}" -H "x-api-key: ${token}" \
     -H 'content-type: application/json' \
-    --data "{\"serverName\":\"${MT_ACME_SERVER}\",\"namespace\":\"${MT_ACME_NS}\",\"agentID\":\"${MT_GLOBEX_DENIED_AGENT_ID}\"}" \
+    --data "{\"server_name\":\"${MT_ACME_SERVER}\",\"namespace\":\"${MT_ACME_NS}\",\"agent_id\":\"${MT_GLOBEX_DENIED_AGENT_ID}\"}" \
     "${PLATFORM_URL}/api/v1/runtime/adapter/sessions")"
   if [[ "${code}" == "403" ]]; then
     staging_log "ungranted agent session denied: HTTP 403"
