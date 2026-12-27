@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
+
 	"mcp-runtime/internal/operator"
 )
 
@@ -244,5 +246,136 @@ func TestNewManagerOptions(t *testing.T) {
 	}
 	if opts.LeaderElectionID != "mcp-runtime-operator.mcpruntime.org" {
 		t.Fatalf("unexpected leader election id: %q", opts.LeaderElectionID)
+	}
+}
+
+func TestClusterNameFromEnv(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		value string
+		want  string
+	}{
+		{name: "unset defaults to local", value: "", want: "local"},
+		{name: "configured name wins", value: "prod-eu", want: "prod-eu"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			getenv := func(key string) string {
+				if key == "MCP_CLUSTER_NAME" {
+					return tc.value
+				}
+				return ""
+			}
+			if got := clusterNameFromEnv(getenv); got != tc.want {
+				t.Fatalf("clusterNameFromEnv() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// Webhooks are opt-in: only the exact values "true" and "1" enable them, so a
+// typo leaves the admission webhooks off rather than half-configured.
+func TestWebhooksEnabledFromEnv(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		value string
+		want  bool
+	}{
+		{name: "unset", value: "", want: false},
+		{name: "true", value: "true", want: true},
+		{name: "one", value: "1", want: true},
+		{name: "false", value: "false", want: false},
+		{name: "zero", value: "0", want: false},
+		{name: "upper case is not accepted", value: "TRUE", want: false},
+		{name: "yes is not accepted", value: "yes", want: false},
+		{name: "padded value is not accepted", value: " true", want: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			getenv := func(key string) string {
+				if key == "MCP_ENABLE_WEBHOOKS" {
+					return tc.value
+				}
+				return ""
+			}
+			if got := webhooksEnabledFromEnv(getenv); got != tc.want {
+				t.Fatalf("webhooksEnabledFromEnv(%q) = %v, want %v", tc.value, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestBoolFromEnvTable(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		value string
+		want  bool
+	}{
+		{name: "empty", value: "", want: false},
+		{name: "true", value: "true", want: true},
+		{name: "upper case TRUE", value: "TRUE", want: true},
+		{name: "one", value: "1", want: true},
+		{name: "padded true", value: "  true\n", want: true},
+		{name: "false", value: "false", want: false},
+		{name: "zero", value: "0", want: false},
+		{name: "unparseable fails closed", value: "enabled", want: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := boolFromEnv(tc.value); got != tc.want {
+				t.Fatalf("boolFromEnv(%q) = %v, want %v", tc.value, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestParseConfigRejectsBadFlags(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{name: "unknown flag", args: []string{"--no-such-flag"}},
+		{name: "non boolean leader-elect value", args: []string{"--leader-elect=maybe"}},
+		{name: "address flag without value", args: []string{"--metrics-bind-address"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fs := flag.NewFlagSet("test", flag.ContinueOnError)
+			fs.SetOutput(io.Discard)
+			cfg, err := parseConfig(fs, tc.args)
+			if err == nil || cfg != nil {
+				t.Fatalf("parseConfig(%v) = %v, %v; want nil config and an error", tc.args, cfg, err)
+			}
+		})
+	}
+}
+
+// Secrets hold signing keys and application credentials, so the manager must
+// read them directly instead of keeping a cluster-wide informer cache.
+func TestNewManagerOptionsBypassesSecretCache(t *testing.T) {
+	opts := newManagerOptions(&operatorConfig{})
+	if opts.Client.Cache == nil {
+		t.Fatal("expected a client cache configuration")
+	}
+	found := false
+	for _, obj := range opts.Client.Cache.DisableFor {
+		if _, ok := obj.(*corev1.Secret); ok {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("Secrets must be excluded from the cache, DisableFor = %v", opts.Client.Cache.DisableFor)
+	}
+}
+
+func TestRegistryConfigFromEnvKeepsOptionalFieldsEmpty(t *testing.T) {
+	getenv := func(key string) string {
+		if key == "PROVISIONED_REGISTRY_URL" {
+			return "registry.example.com"
+		}
+		return ""
+	}
+	got := registryConfigFromEnv(getenv)
+	if got == nil {
+		t.Fatal("expected config when only the URL is set")
+	}
+	if got.URL != "registry.example.com" || got.Username != "" || got.Password != "" || got.SecretName != "" {
+		t.Fatalf("unexpected config: URL=%q user=%q secret=%q", got.URL, got.Username, got.SecretName)
 	}
 }
