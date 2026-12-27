@@ -1250,6 +1250,12 @@ func registryPushHelperOverrides(helperName string, publisherSecret string) (str
 		"automountServiceAccountToken": false,
 		"securityContext":              podSecurity,
 	}
+	// The helper's shell is PID 1 and ignores SIGTERM, so the deferred
+	// `kubectl delete pod` waits out the full termination grace period after
+	// the push has already completed. Callers can opt in to a shorter one.
+	if seconds, ok := core.GetHelperPodTerminationGraceSeconds(); ok {
+		spec["terminationGracePeriodSeconds"] = seconds
+	}
 	if publisherSecret != "" {
 		group := int64(1000)
 		podSecurity.FSGroup = &group

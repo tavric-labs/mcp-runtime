@@ -98,6 +98,11 @@ Important setup contracts:
   manager deployment, and applies the generated webhook service/configuration
   with the matching CA bundle.
 - Platform rollouts use `MCP_DEPLOYMENT_TIMEOUT`.
+- The in-cluster push helper waits up to `MCP_HELPER_POD_TIMEOUT` to become
+  Ready. `MCP_HELPER_POD_TERMINATION_GRACE` (a duration such as `1s`, unset by
+  default) sets the helper pod's `terminationGracePeriodSeconds`; the helper
+  ignores SIGTERM, so without it each helper deletion waits the Kubernetes
+  default of 30 seconds after the push has finished. Staging E2E sets it.
 - Setup verification should fail with diagnostic context instead of reporting
   success after partial deployment.
 
