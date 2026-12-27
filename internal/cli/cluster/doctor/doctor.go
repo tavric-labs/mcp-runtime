@@ -103,6 +103,18 @@ const (
 	doctorDNSLookupTimeout           = 10 * time.Second
 )
 
+const (
+	// doctorEnvProbePodTerminationGrace overrides the termination grace period
+	// of the temporary pods doctor checks create (a duration such as "5s").
+	// "0s" leaves the field unset so the Kubernetes default applies.
+	doctorEnvProbePodTerminationGrace = "MCP_HELPER_POD_TERMINATION_GRACE"
+	// doctorProbePodTerminationGrace is the default for those pods. A probe pod
+	// is done once its check has an answer, and its cleanup is a blocking
+	// `kubectl delete pod`: with the 30-second Kubernetes default, a container
+	// that ignores SIGTERM keeps the next check waiting for no result.
+	doctorProbePodTerminationGrace = time.Second
+)
+
 // doctorNow is the clock used to time checks; tests replace it.
 var doctorNow = time.Now
 

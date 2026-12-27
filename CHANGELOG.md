@@ -20,6 +20,12 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
   names, order, pass/fail results and exit codes are unchanged. Scripts that
   match a whole result line must allow the ` (<seconds>s)` suffix; the check
   name before ` — ` is unchanged.
+- `cluster diagnostics` creates its temporary probe pods (curl probes and the
+  image pull smoke pod) with `terminationGracePeriodSeconds: 1`. Cleanup is
+  still a blocking, graceful `kubectl delete pod`, but it no longer waits up to
+  30 seconds after a check has its answer when the probed image ignores
+  SIGTERM. No check result changes. `MCP_HELPER_POD_TERMINATION_GRACE=<duration>`
+  overrides the value; `0s` restores the Kubernetes default.
 - Documentation: [Teams and Access](docs/teams-and-access.md#bind-a-grant-to-an-agent)
   now explains how a grant is bound to an agent in the console, what each
   **Subject type** covers, that the default (**Human**) leaves the agent out,

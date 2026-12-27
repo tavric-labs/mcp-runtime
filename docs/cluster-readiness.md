@@ -707,6 +707,15 @@ within a bounded startup window. Readiness uses the final validated HTTP status
 from a successful probe; earlier retry diagnostics do not turn a recovered 200
 into a failure. Failed probes and non-200 responses still fail readiness.
 
+The temporary pods these checks create (curl probes and the image pull smoke
+pod) are created with `terminationGracePeriodSeconds: 1`, so the blocking
+cleanup after a check does not wait out the 30-second Kubernetes default when a
+container ignores SIGTERM. Cleanup is still an ordinary graceful
+`kubectl delete pod` that waits for the pod to be gone; it is never a force
+delete. Set `MCP_HELPER_POD_TERMINATION_GRACE` to a duration such as `5s` to
+change the grace period (rounded up to whole seconds), or to `0s` to leave the
+field unset and use the Kubernetes default.
+
 Diagnostics discover cluster-specific values where Kubernetes exposes them.
 Failed kubectl reads include the underlying diagnostic, such as RBAC denial,
 missing resources, or a network error. If the initial node-list request fails,

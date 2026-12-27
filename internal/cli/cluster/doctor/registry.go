@@ -433,6 +433,22 @@ func isImagePullWaitingReason(reason string) bool {
 	}
 }
 
+// doctorProbePodTerminationGraceSeconds returns the termination grace period
+// for doctor probe pods, rounded up to whole seconds so it is never a force
+// delete. The second result is false when the field should be left unset.
+func doctorProbePodTerminationGraceSeconds() (int64, bool) {
+	grace := doctorProbePodTerminationGrace
+	if raw, set := os.LookupEnv(doctorEnvProbePodTerminationGrace); set {
+		if parsed, err := time.ParseDuration(strings.TrimSpace(raw)); err == nil {
+			grace = parsed
+		}
+	}
+	if grace <= 0 {
+		return 0, false
+	}
+	return int64((grace + time.Second - 1) / time.Second), true
+}
+
 func restrictedRunOverrides(containerName, image, command string, args ...string) string {
 	return restrictedRunOverridesWithPullSecrets(containerName, image, command, nil, args...)
 }
@@ -469,6 +485,9 @@ func restrictedRunOverridesWithPullSecrets(containerName, image, command string,
 			},
 			"containers": []map[string]any{container},
 		},
+	}
+	if seconds, ok := doctorProbePodTerminationGraceSeconds(); ok {
+		overrides["spec"].(map[string]any)["terminationGracePeriodSeconds"] = seconds
 	}
 	if len(pullSecrets) > 0 {
 		refs := make([]map[string]string, 0, len(pullSecrets))
