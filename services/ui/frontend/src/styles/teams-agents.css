@@ -1,0 +1,54 @@
+/* Team management and agent identities. */
+
+/* Agent directory ------------------------------------------------------------ */
+
+/* Inactive agents stay readable but recede, so the usable ones stand out in a
+   directory that has collected many retired identities. Status is still stated
+   in words by the row's badge. */
+.data-table tbody tr:has(.agent-row-quiet) { background: var(--surface-sunken); }
+.data-table tbody tr:has(.agent-row-quiet) .copy-value,
+.data-table tbody tr:has(.agent-row-quiet) .cell-detail { color: var(--text-tertiary); }
+.link-button.agent-row-quiet { color: var(--text-secondary); font-weight: 400; }
+
+.agents-summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin: 0 0 var(--space-3); font-size: var(--fs-meta); color: var(--text-secondary); }
+
+.agent-rename-form { align-items: flex-end; flex-wrap: wrap; min-width: min(100%, 260px); }
+.agent-rename-form .field { flex: 1 1 200px; }
+
+/* Agent identity ------------------------------------------------------------- */
+
+.agent-id-purpose { display: block; margin: 8px 0 0; max-width: 70ch; font-size: 12px; line-height: 1.6; color: var(--text-secondary); }
+.agent-team-ids { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px 32px; margin: 20px 0 0; }
+.agent-team-ids > div { min-width: 0; }
+.agent-team-ids dt { font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
+.agent-team-ids dd { margin: 0; min-width: 0; }
+.agent-team-ids .copy-value { user-select: all; }
+
+/* Team overview and membership ----------------------------------------------- */
+
+.team-id-purpose { display: block; margin-top: 4px; font-size: var(--fs-meta); line-height: 1.5; color: var(--text-tertiary); }
+
+.team-add { display: flex; flex-direction: column; gap: var(--space-4); margin-bottom: var(--space-4); }
+.team-add > .field { max-width: 320px; }
+.team-add-title { font-size: var(--fs-body); font-weight: 600; margin: 0 0 var(--space-3); }
+.team-add-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: var(--space-3); }
+.team-add-option { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); min-width: 0; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.team-add-option:has(> .btn[aria-pressed="true"]) { border-color: var(--accent-line); background: var(--accent-soft); }
+.team-add-note { margin: 0; max-width: 52ch; font-size: var(--fs-meta); line-height: 1.6; color: var(--text-secondary); }
+
+.team-password { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.team-password-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 24px; width: fit-content; font-size: var(--fs-meta); color: var(--text-secondary); cursor: pointer; }
+
+.team-membership-ids { display: grid; gap: var(--space-2); margin: 0; }
+.team-membership-ids > div { min-width: 0; }
+.team-membership-ids dt { font-size: var(--fs-meta); color: var(--text-secondary); }
+.team-membership-ids dd { margin: 0; }
+.team-membership-links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin: auto 0 0; font-size: var(--fs-meta); }
+.team-membership-muted { color: var(--text-secondary); }
+
+@media (max-width: 600px) {
+  .team-add-option > .btn { width: 100%; }
+  .team-add > .field { max-width: none; }
+  .agents-summary > .btn { margin-left: calc(var(--space-2) * -1); }
+  .team-password-toggle { min-height: 44px; }
+}

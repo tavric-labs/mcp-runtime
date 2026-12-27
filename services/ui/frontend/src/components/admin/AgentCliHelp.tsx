@@ -7,13 +7,19 @@ export function AgentCliHelp({ teamSlug, agentID }: { teamSlug?: string; agentID
     { label: "Create an agent", value: `mcp-runtime agent create ${team} --name <name>` },
     ...(agentID ? [
       { label: "View this agent", value: `mcp-runtime agent get ${agentID}` },
-      { label: "Deactivate this agent", value: `mcp-runtime agent deactivate ${agentID} --yes` },
+      { label: "Rename this agent", value: `mcp-runtime agent rename ${agentID} --name <name>` },
+      { label: "Deactivate this agent (revokes its sessions)", value: `mcp-runtime agent deactivate ${agentID} --yes` },
+      { label: "Reactivate this agent", value: `mcp-runtime agent reactivate ${agentID}` },
     ] : [
       { label: "View an agent", value: "mcp-runtime agent get <agent-id>" },
-      { label: "Deactivate an agent", value: "mcp-runtime agent deactivate <agent-id> --yes" },
+      { label: "Deactivate an agent (revokes its sessions)", value: "mcp-runtime agent deactivate <agent-id> --yes" },
+      { label: "Reactivate an agent", value: "mcp-runtime agent reactivate <agent-id>" },
     ]),
   ];
-  const placeholderNote = teamSlug ? null : <p>Replace <code translate="no">&lt;team-slug&gt;</code> with a team slug from the Team list.</p>;
+  const placeholderNote = <>
+    {teamSlug ? null : <p>Replace <code translate="no">&lt;team-slug&gt;</code> with a team slug from the Team list.</p>}
+    {agentID ? null : <p>Replace <code translate="no">&lt;agent-id&gt;</code> with an ID from the Agent ID column (it starts with <code translate="no">agt_</code>).</p>}
+  </>;
   return <details className="agent-help" data-testid="agent-cli-help">
     <summary>Same from the CLI</summary>
     {placeholderNote}

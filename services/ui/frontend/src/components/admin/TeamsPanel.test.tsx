@@ -350,3 +350,73 @@ describe("team forms and hints", () => {
     expect(screen.queryByTestId("team-select-input")).not.toBeInTheDocument();
   });
 });
+
+describe("team usability", () => {
+  it("explains the difference between creating an account and adding an existing user before either is chosen", async () => {
+    stubTeams();
+    renderTeams();
+    await screen.findByTestId("team-members-table");
+    const chooser = screen.getByRole("group", { name: "Add someone to Acme" });
+    expect(within(chooser).getByTestId("team-user-toggle")).toHaveAccessibleDescription(/does not have a platform account yet/);
+    expect(within(chooser).getByTestId("team-existing-user-toggle")).toHaveAccessibleDescription(/already signs in to this platform/);
+    expect(chooser).toHaveTextContent("Their password does not change");
+  });
+
+  it("lets the owner reveal the temporary password they must share", async () => {
+    const user = userEvent.setup();
+    stubTeams();
+    renderTeams();
+    await screen.findByTestId("team-members-table");
+    await user.click(screen.getByTestId("team-user-toggle"));
+    expect(screen.getByTestId("team-user-email")).toHaveFocus();
+    const password = screen.getByTestId("team-user-password");
+    await user.type(password, "s3cret-pass");
+    expect(password).toHaveAttribute("type", "password");
+    await user.click(screen.getByRole("checkbox", { name: "Show password" }));
+    expect(password).toHaveAttribute("type", "text");
+    expect(password).toHaveValue("s3cret-pass");
+  });
+
+  it("warns before demoting the team's only owner", async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = stubTeams();
+    renderTeams();
+    await screen.findByText("alice@example.com");
+    await user.click(screen.getByTestId("member-role"));
+    const dialog = await screen.findByTestId("teams-confirm");
+    expect(dialog).toHaveTextContent("This is the team's only owner");
+    expect(dialog).toHaveTextContent("platform administrator");
+    expect(fetchMock.mock.calls.filter((call) => (call[1] as RequestInit)?.method === "PUT")).toHaveLength(0);
+  });
+
+  it("says what the team ID and slug are used for and lets both be copied", async () => {
+    stubTeams();
+    renderTeams();
+    await screen.findByTestId("team-members-table");
+    const overview = screen.getByTestId("team-overview");
+    expect(overview).toHaveTextContent("Used in access grants");
+    expect(overview).toHaveTextContent("Used in CLI commands");
+    expect(within(overview).getByRole("button", { name: "Copy selected team ID" })).toBeInTheDocument();
+    expect(within(overview).getByRole("button", { name: "Copy selected team slug" })).toBeInTheDocument();
+  });
+
+  it("tells the owner what to do after the account is created", async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = stubTeams();
+    const read = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, ...args) => {
+      const init = args[0] as RequestInit | undefined;
+      if (init?.method === "POST") return { ok: true, status: 201, json: async () => ({ user: { id: "u-9" }, membership: {} }) } as Response;
+      return read(input);
+    });
+    renderTeams();
+    await screen.findByTestId("team-members-table");
+    await user.click(screen.getByTestId("team-user-toggle"));
+    await user.type(screen.getByTestId("team-user-email"), "carol@example.com");
+    await user.type(screen.getByTestId("team-user-password"), "s3cret-pass");
+    await user.click(screen.getByTestId("team-user-submit"));
+    const notice = await screen.findByTestId("teams-action-notice");
+    expect(notice).toHaveTextContent("Account created for carol@example.com and added to Acme as member.");
+    expect(notice).toHaveTextContent("Send them the temporary password privately");
+  });
+});

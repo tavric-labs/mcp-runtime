@@ -37,8 +37,10 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
   const [teamForm, setTeamForm] = useState<{ slug: string; name: string } | null>(null);
   const [userForm, setUserForm] = useState<{ email: string; password: string; role: string; existing?: boolean; userID?: string } | null>(null);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  const [showPassword, setShowPassword] = useState(false);
   useEffect(() => {
     setUserForm(null);
+    setShowPassword(false);
     setConfirm(null);
     setFormErrors({});
     setError("");
@@ -137,7 +139,7 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
       ? alreadyMember
         ? `Role set to ${userForm.role} for ${existingID}, who was already a member.`
         : "Existing user added to the team."
-      : `Account created for ${userForm.email.trim()}.`;
+      : `Account created for ${userForm.email.trim()} and added to ${selectedTeam?.name || selectedSlug} as ${userForm.role}. Send them the temporary password privately; they sign in with this email address.`;
     void runAction("create-user", successMessage, async () => {
       if (userForm.existing) {
         await setTeamMemberRole(selectedSlug, userForm.userID?.trim() || "", userForm.role);
@@ -145,6 +147,7 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
         await createTeamUser(selectedSlug, userForm.email.trim(), userForm.password, userForm.role);
       }
       setUserForm(null);
+      setShowPassword(false);
     });
   }
 
@@ -223,7 +226,7 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
           header: "Role",
           sortValue: (member) => member.role,
           cell: (member) => (
-            <StatusBadge tone={member.role === "owner" ? "info" : "neutral"}>{member.role}</StatusBadge>
+            <StatusBadge tone={member.role === "owner" ? "info" : "neutral"}>{member.role === "owner" ? "Owner" : member.role === "member" ? "Member" : member.role}</StatusBadge>
           ),
         },
         {
@@ -262,9 +265,10 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
                       title: `Change ${who} to ${nextRole}?`,
                       body:
                         nextRole === "owner"
-                          ? `${who} will be able to manage this team's membership.`
-                          : `${who} will lose the ability to manage this team's membership.`,
-                      confirmLabel: `Set ${nextRole}`,
+                          ? `${who} will be able to add, remove and promote members of this team, and manage its agents.`
+                          : `${onlyOwner ? "This is the team's only owner. After this change no one on the team can manage its members or agents until a platform administrator assigns a new owner. " : ""}${who} stays on the team but can no longer add, remove or promote members, or manage its agents.`,
+                      confirmLabel: onlyOwner ? "Demote only owner" : `Set ${nextRole}`,
+                      destructive: onlyOwner,
                       onConfirm: () =>
                         runAction(`role:${member.user_id}`, `${who} is now ${nextRole}.`, () =>
                           setTeamMemberRole(selectedSlug, member.user_id, nextRole)
@@ -272,7 +276,7 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
                     })
                   }
                 >
-                  {member.role === "owner" ? "Set member" : "Make owner"}
+                  {member.role === "owner" ? "Make member" : "Make owner"}
                 </Button>
                 <Button
                   variant="danger-outline"
@@ -349,6 +353,7 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
               label="Slug"
               value={teamForm.slug}
               required
+              autoFocus
               error={formErrors.slug}
               announceError
               hint="Short team ID, for example acme. Lowercase letters, digits and hyphens. Used for the team namespace and in CLI commands."
@@ -398,7 +403,7 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
             columns={teamColumns}
             rows={teams}
             rowKey={(team) => team.id || team.slug}
-            caption="Teams with short ID (slug), namespace and team ID."
+            caption="Teams with short ID (slug), namespace and the team ID used in access grants."
             regionLabel="Team directory"
             testId="teams-table"
             selectedKey={selectedTeam ? selectedTeam.id || selectedTeam.slug : undefined}
@@ -410,10 +415,10 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
       {selectedTeam ? <section className="section" aria-label="Selected team overview" data-testid="team-overview">
         <h2 className="section-title">{selectedTeam.name || selectedTeam.slug}</h2>
         <dl className="detail-grid">
-          <div><dt>Namespace</dt><dd>{selectedTeam.namespace || "Not recorded"}</dd></div>
-          <div><dt>Slug</dt><dd>{selectedTeam.slug}</dd></div>
+          <div><dt>Team ID</dt><dd><span className="copy-row"><span className="copy-value" translate="no" title={selectedTeam.id}>{selectedTeam.id}</span><CopyButton value={selectedTeam.id} label="Copy selected team ID" /></span><span className="team-id-purpose">Used in access grants, together with an agent ID.</span></dd></div>
+          <div><dt>Slug</dt><dd><span className="copy-row"><span className="copy-value" translate="no" title={selectedTeam.slug}>{selectedTeam.slug}</span><CopyButton value={selectedTeam.slug} label="Copy selected team slug" /></span><span className="team-id-purpose">Used in CLI commands and console links.</span></dd></div>
+          <div><dt>Namespace</dt><dd>{selectedTeam.namespace || "Not recorded"}<span className="team-id-purpose">Where this team’s servers run.</span></dd></div>
           <div><dt>Created</dt><dd>{selectedTeam.created_at ? formatTimestamp(selectedTeam.created_at) : "Not recorded"}</dd></div>
-          <div><dt>Team ID</dt><dd className="copy-row"><span className="copy-value">{selectedTeam.id}</span><CopyButton value={selectedTeam.id} label="Copy selected team ID" /></dd></div>
         </dl>
         <MetricGrid label="Selected team membership" metrics={[
           { label: "Members", value: membersQuery.isSuccess ? members.length : undefined, hint: "Includes owners" },
@@ -432,7 +437,7 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
         </div>
 
         {selectedTeam ? (
-          <div className="inline-actions" style={{ marginBottom: "var(--space-3)" }}>
+          <div className="team-add">
             {teams.length > 1 ? (
               <SelectField
                 label="Team"
@@ -443,10 +448,15 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
                 onChange={(event) => setSelectedSlug(event.target.value)}
               />
             ) : null}
+            <div className="team-add-choice" role="group" aria-labelledby="team-add-title">
+            <h3 className="team-add-title" id="team-add-title">Add someone to {selectedTeam.name || selectedTeam.slug}</h3>
+            <div className="team-add-options">
+            <div className="team-add-option">
             <Button
               variant="secondary"
               icon="plus"
               data-testid="team-user-toggle"
+              aria-describedby="team-add-new-note"
               aria-pressed={!!userForm && !userForm.existing}
               disabled={busyKey !== ""}
               onClick={() => {
@@ -459,9 +469,14 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
             >
               Create account in this team
             </Button>
+            <p className="team-add-note" id="team-add-new-note">For someone who does not have a platform account yet. You set their email and a temporary password; the account and the membership are created together.</p>
+            </div>
+            <div className="team-add-option">
             <Button
               variant="secondary"
+              icon="users"
               data-testid="team-existing-user-toggle"
+              aria-describedby="team-add-existing-note"
               aria-pressed={!!userForm?.existing}
               disabled={busyKey !== ""}
               onClick={() => {
@@ -474,6 +489,10 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
             >
               Add existing user
             </Button>
+            <p className="team-add-note" id="team-add-existing-note">For someone who already signs in to this platform. You add them by user ID. Their password does not change and they keep their other teams.</p>
+            </div>
+            </div>
+            </div>
           </div>
         ) : null}
 
@@ -514,6 +533,7 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
                   label="User ID"
                   value={userForm.userID || ""}
                   required
+                  autoFocus
                   error={formErrors.userID}
                   announceError
                   hint="The user ID from a member list or Administration > Operations > Users, not an email address."
@@ -527,25 +547,32 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
                     type="email"
                     value={userForm.email}
                     required
+                    autoFocus
                     error={formErrors.email}
                     announceError
                     autoComplete="off"
                     data-testid="team-user-email"
                     onChange={(event) => { clearFormError("email"); setUserForm({ ...userForm, email: event.target.value }); }}
                   />
+                  <div className="team-password">
                   <TextField
                     label="Temporary password"
-                    type="password"
+                    type={showPassword ? "text" : "password"}
                     value={userForm.password}
                     required
                     minLength={8}
                     error={formErrors.password}
                     announceError
                     autoComplete="new-password"
-                    hint="Use at least 8 characters. Share it with the member through a private channel."
+                    hint="Use at least 8 characters. Share it with the member through a private channel. It is not shown again after you save."
                     data-testid="team-user-password"
                     onChange={(event) => { clearFormError("password"); setUserForm({ ...userForm, password: event.target.value }); }}
                   />
+                  <label className="team-password-toggle">
+                    <input type="checkbox" checked={showPassword} onChange={(event) => setShowPassword(event.target.checked)} />
+                    Show password
+                  </label>
+                  </div>
                 </>
               )}
               <SelectField
@@ -555,13 +582,13 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
                   { value: "member", label: "Member" },
                   { value: "owner", label: "Owner" },
                 ]}
-                hint="Owners add, remove and promote members."
+                hint="Owners add, remove and promote members. They also manage the team’s agents; members cannot."
                 data-testid="team-user-role"
                 onChange={(event) => setUserForm({ ...userForm, role: event.target.value })}
               />
             </div>
             <div className="form-footer">
-              <Button variant="ghost" onClick={() => setUserForm(null)} disabled={busyKey !== ""}>
+              <Button variant="ghost" onClick={() => { setUserForm(null); setShowPassword(false); }} disabled={busyKey !== ""}>
                 Cancel
               </Button>
               <Button type="submit" variant="primary" busy={busyKey === "create-user"} data-testid="team-user-submit">

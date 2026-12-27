@@ -76,3 +76,26 @@ it("allows cancelling when the impact read fails and sends no write", async () =
   expect(onClose).toHaveBeenCalledOnce();
   expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
 });
+
+it("says plainly that deactivation revokes sessions and can be undone", async () => {
+  const user = userEvent.setup();
+  setup();
+  const dialog = await screen.findByTestId("agent-confirm");
+  await screen.findByText(/1 visible active session will lose access/);
+  expect(dialog).toHaveTextContent("Deactivating revokes every session for this agent right away");
+  expect(dialog).toHaveTextContent("You can reactivate it later");
+  expect(dialog).toHaveTextContent("revoked sessions stay revoked");
+  await user.click(screen.getByTestId("agent-confirm-yes"));
+  const result = await screen.findByTestId("agent-lifecycle-result");
+  expect(within(result).getByRole("heading", { name: "Agent deactivated" })).toBeInTheDocument();
+});
+
+it("does not title an unverified result as a completed deactivation", async () => {
+  const user = userEvent.setup();
+  setup({ unavailable: true });
+  await screen.findByText(/1 visible active session will lose access/);
+  await user.click(screen.getByTestId("agent-confirm-yes"));
+  const result = await screen.findByTestId("agent-lifecycle-result");
+  expect(within(result).queryByRole("heading", { name: "Agent deactivated" })).not.toBeInTheDocument();
+  expect(within(result).getByRole("heading", { name: "Deactivation could not be confirmed" })).toBeInTheDocument();
+});
