@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2015 # assertions use the "cond && cond || fail" idiom on purpose.
 # Offline tests for lib/poll.sh using a fake clock (POLL_CLOCK_CMD) and a fake
 # sleep (POLL_SLEEP_CMD), so nothing here waits for real seconds except the
 # per-probe timeout case. Runs under bash 3.2 and 5.
