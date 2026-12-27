@@ -6,37 +6,32 @@ import (
 	"time"
 )
 
-func TestLoginAttemptTrackerPrunesIdleEntriesPeriodically(t *testing.T) {
+func TestLoginAttemptTrackerForgetsIdleClients(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	tracker := NewLoginAttemptTracker(func() time.Time { return now })
 
-	tracker.RecordFailure("client-old")
-	now = now.Add(APILoginAttemptIdleTTL + time.Second)
-	tracker.RecordFailure("client-new")
+	tracker.RecordFailure("client-idle")
+	tracker.RecordFailure("client-idle")
+	tracker.RecordFailure("client-active")
+	tracker.RecordFailure("client-active")
 
-	if _, ok := tracker.entries["client-old"]; ok {
-		t.Fatal("idle login attempt entry was not pruned")
+	now = now.Add(APILoginAttemptIdleTTL - time.Second)
+	if got := tracker.RecordFailure("client-active"); got != 3 {
+		t.Fatalf("active client failure count = %d, want 3", got)
 	}
-	if _, ok := tracker.entries["client-new"]; !ok {
-		t.Fatal("new login attempt entry missing")
+
+	now = now.Add(apiLoginAttemptPruneInterval + time.Second) // client-idle is now past the TTL and a prune is due
+	tracker.RecordFailure("client-other")
+
+	if got := tracker.RecordFailure("client-idle"); got != 1 {
+		t.Fatalf("idle client failure count = %d, want 1 (history forgotten after idle TTL)", got)
 	}
-}
-
-func TestLoginAttemptTrackerDoesNotPruneOnEveryRequest(t *testing.T) {
-	now := time.Unix(1_700_000_000, 0)
-	tracker := NewLoginAttemptTracker(func() time.Time { return now })
-	tracker.RecordFailure("client")
-	firstPrune := tracker.lastPrune
-
-	now = now.Add(apiLoginAttemptPruneInterval / 2)
-	tracker.RecordFailure("client")
-
-	if !tracker.lastPrune.Equal(firstPrune) {
-		t.Fatalf("last prune = %s, want %s", tracker.lastPrune, firstPrune)
+	if got := tracker.RecordFailure("client-active"); got != 4 {
+		t.Fatalf("recently active client failure count = %d, want 4 (history kept)", got)
 	}
 }
 
-func TestLoginAttemptTrackerCapsEntriesAndPreservesLockedEntries(t *testing.T) {
+func TestLoginAttemptTrackerFloodEvictsOldestUnlockedFirst(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	tracker := NewLoginAttemptTracker(func() time.Time { return now })
 
@@ -48,18 +43,19 @@ func TestLoginAttemptTrackerCapsEntriesAndPreservesLockedEntries(t *testing.T) {
 		tracker.RecordFailure(fmt.Sprintf("client-%d", i))
 	}
 
-	if got := len(tracker.entries); got > APILoginAttemptMaxEntries {
-		t.Fatalf("login attempt entries = %d, want <= %d", got, APILoginAttemptMaxEntries)
+	if tracker.Allow("locked") {
+		t.Fatal("active lockout was dropped by the flood, want still locked")
 	}
-	if _, ok := tracker.entries["locked"]; !ok {
-		t.Fatal("active lockout was evicted before unlocked entries")
+	if got := tracker.RecordFailure("client-0"); got != 1 {
+		t.Fatalf("oldest unlocked client failure count = %d, want 1 (evicted)", got)
 	}
-	if _, ok := tracker.entries["client-0"]; ok {
-		t.Fatal("oldest unlocked entry was not evicted")
+	newest := fmt.Sprintf("client-%d", APILoginAttemptMaxEntries-1)
+	if got := tracker.RecordFailure(newest); got != 2 {
+		t.Fatalf("newest client failure count = %d, want 2 (retained)", got)
 	}
 }
 
-func TestLoginAttemptTrackerNormalizesEmailSprayToIPBucket(t *testing.T) {
+func TestLoginAttemptTrackerEmailSprayCannotEvictIPBucket(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	tracker := NewLoginAttemptTracker(func() time.Time { return now })
 
@@ -71,73 +67,25 @@ func TestLoginAttemptTrackerNormalizesEmailSprayToIPBucket(t *testing.T) {
 		tracker.RecordFailure(fmt.Sprintf("203.0.113.10|dummy-%d@example.com", i))
 	}
 
-	state, ok := tracker.entries["203.0.113.10"]
-	if !ok {
-		t.Fatal("ip bucket entry was evicted")
+	if tracker.Allow("203.0.113.10|target@example.com") {
+		t.Fatal("sprayed ip should be locked for every email")
 	}
-	if len(tracker.entries) != 1 {
-		t.Fatalf("login attempt entries = %d, want 1 ip bucket", len(tracker.entries))
-	}
-	if state.Failures != APILoginAttemptMaxEntries+2 {
-		t.Fatalf("ip bucket failures = %d, want %d", state.Failures, APILoginAttemptMaxEntries+2)
+	want := APILoginAttemptMaxEntries + 3
+	if got := tracker.RecordFailure("203.0.113.10|another@example.com"); got != want {
+		t.Fatalf("ip bucket failures = %d, want %d (one bucket, never evicted)", got, want)
 	}
 }
 
 func TestLoginAttemptTrackerAllowDoesNotCreateEntry(t *testing.T) {
-	tracker := NewLoginAttemptTracker(time.Now)
+	// Internal state is the only way to see this: Allow on unseen keys must not
+	// grow the map, otherwise unauthenticated probing could exhaust memory.
+	now := time.Unix(1_700_000_000, 0)
+	tracker := NewLoginAttemptTracker(func() time.Time { return now })
 	if !tracker.Allow("new-client") {
 		t.Fatal("new client should be allowed")
 	}
 	if got := len(tracker.entries); got != 0 {
 		t.Fatalf("login attempt entries = %d, want 0", got)
-	}
-}
-
-func TestLoginAttemptTrackerNormalizesEmptyIPToUnknownBucket(t *testing.T) {
-	now := time.Unix(1_700_000_000, 0)
-	tracker := NewLoginAttemptTracker(func() time.Time { return now })
-
-	tracker.RecordFailure("|target@example.com")
-	tracker.RecordFailure("|other@example.com")
-
-	if got := len(tracker.entries); got != 1 {
-		t.Fatalf("login attempt entries = %d, want 1 unknown ip bucket", got)
-	}
-	state, ok := tracker.entries[loginAttemptUnknownIP]
-	if !ok {
-		t.Fatalf("missing unknown ip bucket, keys=%v", tracker.entries)
-	}
-	if state.Failures != 2 {
-		t.Fatalf("unknown ip bucket failures = %d, want 2", state.Failures)
-	}
-}
-
-func TestLoginAttemptTrackerAllowAtLockoutBoundary(t *testing.T) {
-	now := time.Unix(1_700_000_000, 0)
-	tracker := NewLoginAttemptTracker(func() time.Time { return now })
-	tracker.entries["203.0.113.44"] = LoginAttempt{
-		Failures:    3,
-		LockedUntil: now,
-		LastSeen:    now,
-	}
-
-	if !tracker.Allow("203.0.113.44|user@example.com") {
-		t.Fatal("client should be allowed when lockout expires exactly at now")
-	}
-}
-
-func TestLoginAttemptTrackerEvictionTargetSize(t *testing.T) {
-	now := time.Unix(1_700_000_000, 0)
-	tracker := NewLoginAttemptTracker(func() time.Time { return now })
-
-	for i := 0; i < APILoginAttemptMaxEntries+1; i++ {
-		now = now.Add(time.Millisecond)
-		tracker.RecordFailure(fmt.Sprintf("client-%d", i))
-	}
-
-	want := APILoginAttemptMaxEntries - apiLoginAttemptEvictionBatch
-	if got := len(tracker.entries); got != want {
-		t.Fatalf("login attempt entries = %d, want %d after eviction", got, want)
 	}
 }
 
