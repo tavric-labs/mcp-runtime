@@ -136,7 +136,7 @@ func TestWireFormatSummaries(t *testing.T) {
 	if err := json.Unmarshal([]byte(grantInput), &grant); err != nil {
 		t.Fatal(err)
 	}
-	const wantGrantSummary = `{"mode":"enforce","name":"g1","namespace":"mcp-servers-org","serverRef":{"name":"srv","namespace":"mcp-servers-org"},"subject":{"humanID":"h1","teamID":"t1"},"maxTrust":"medium","allowedSideEffects":["read"],"expiresAt":"2026-10-27T04:30:00Z","disabled":false,"created_at":"2026-10-27T04:30:00Z"}`
+	const wantGrantSummary = `{"mode":"enforce","name":"g1","namespace":"mcp-servers-org","serverRef":{"name":"srv","namespace":"mcp-servers-org"},"subject":{"humanID":"h1","teamID":"t1"},"maxTrust":"medium","allowedSideEffects":["read"],"expiresAt":"2026-10-27T04:30:00Z","disabled":false,"created_at":"2026-10-27T04:30:00Z","policyVersion":"v1","toolRules":[{"name":"echo","decision":"deny"}]}`
 	if got := jsonOf(t, ToGrantSummary(grant)); got != wantGrantSummary {
 		t.Fatalf("grant summary changed:\n got  %s\n want %s", got, wantGrantSummary)
 	}

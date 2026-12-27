@@ -53,3 +53,13 @@ func TestPrintNamedAPIServerStatusIsAlignedAndHasNoTabs(t *testing.T) {
 		}
 	}
 }
+
+func TestFormatMetricWithUnitOmitsUnitWhenUnavailable(t *testing.T) {
+	v := 1.25
+	if got := formatMetricWithUnit(&v, "seconds"); got != "1.25 seconds" {
+		t.Errorf("got %q, want 1.25 seconds", got)
+	}
+	if got := formatMetricWithUnit(nil, "seconds"); got != "unavailable" {
+		t.Errorf("got %q, want bare unavailable with no unit", got)
+	}
+}

@@ -391,9 +391,9 @@ func printObservabilityMetrics(metrics platformapi.RuntimeMetricsSummary, links 
 		window = "unavailable"
 	}
 	_, _ = fmt.Fprintf(os.Stdout, "window\t%s\n", window)
-	_, _ = fmt.Fprintf(os.Stdout, "tools/call rate\t%s per second\n", formatMetricValue(metrics.ToolCallRate))
-	_, _ = fmt.Fprintf(os.Stdout, "tools/call p95\t%s seconds\n", formatMetricValue(metrics.ToolCallP95))
-	_, _ = fmt.Fprintf(os.Stdout, "upstream 5xx rate\t%s per second\n", formatMetricValue(metrics.Upstream5xxRate))
+	_, _ = fmt.Fprintf(os.Stdout, "tools/call rate\t%s\n", formatMetricWithUnit(metrics.ToolCallRate, "per second"))
+	_, _ = fmt.Fprintf(os.Stdout, "tools/call p95\t%s\n", formatMetricWithUnit(metrics.ToolCallP95, "seconds"))
+	_, _ = fmt.Fprintf(os.Stdout, "upstream 5xx rate\t%s\n", formatMetricWithUnit(metrics.Upstream5xxRate, "per second"))
 	_, _ = fmt.Fprintf(os.Stdout, "policy deny count\t%s\n", formatMetricValue(metrics.PolicyDenyCount))
 	slowest := strings.TrimSpace(metrics.SlowestTool)
 	if slowest == "" {
@@ -411,6 +411,15 @@ func formatMetricValue(value *float64) string {
 		return "unavailable"
 	}
 	return strconv.FormatFloat(*value, 'f', -1, 64)
+}
+
+// formatMetricWithUnit appends the unit only when there is a value, so a
+// missing series reads "unavailable" rather than "unavailable seconds".
+func formatMetricWithUnit(value *float64, unit string) string {
+	if value == nil {
+		return "unavailable"
+	}
+	return formatMetricValue(value) + " " + unit
 }
 
 func printGrafanaLink(link platformapi.RuntimeGrafanaLink) {
