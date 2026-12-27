@@ -3244,3 +3244,68 @@ func TestCheckRegistryIngressHostsVerdicts(t *testing.T) {
 		})
 	}
 }
+
+func TestDoctorPodWaitsClassifyPullFailuresAndTimeouts(t *testing.T) {
+	status := func(imageID, reason, phase string) []kubectlReply {
+		return []kubectlReply{
+			{match: "containerStatuses[0].imageID", out: imageID},
+			{match: "waiting.reason", out: reason},
+			{match: "{.status.phase}", out: phase},
+		}
+	}
+	pulled := func(k core.KubectlRunner, d time.Duration) error { return waitForDoctorPodImagePulled(k, "p", "ns", d) }
+	succeeded := func(k core.KubectlRunner, d time.Duration) error { return waitForDoctorPodSucceeded(k, "p", "ns", d) }
+	cases := []struct {
+		name     string
+		wait     func(core.KubectlRunner, time.Duration) error
+		replies  []kubectlReply
+		failFast bool // terminal on the first poll, long before the deadline
+		wantErr  error
+		wantText string
+	}{
+		{"pulled when imageID is set", pulled, status("sha256:abc", "", "Running"), true, nil, ""},
+		{"ErrImagePull fails fast", pulled, status("", "ErrImagePull", "Pending"), true, core.ErrDoctorImagePullStatusFailed, "ErrImagePull"},
+		{"ImagePullBackOff fails fast", pulled, status("", "ImagePullBackOff", "Pending"), true, core.ErrDoctorImagePullStatusFailed, "ImagePullBackOff"},
+		{"InvalidImageName fails fast", pulled, status("", "InvalidImageName", "Pending"), true, core.ErrDoctorImagePullStatusFailed, "InvalidImageName"},
+		{"other waiting reason is reported at the deadline", pulled, status("", "ContainerCreating", "Pending"), false, core.ErrDoctorImagePullStatusFailed, "ContainerCreating"},
+		{"phase is reported when no reason is available", pulled, status("", "", "Pending"), false, core.ErrDoctorImagePullStatusFailed, "Pending"},
+		{"unreadable pod reports a timeout", pulled, []kubectlReply{{match: "get pod", err: errors.New("NotFound")}}, false, core.ErrDoctorImagePullStatusFailed, "NotFound"},
+		{"succeeded pod", succeeded, status("", "", "Succeeded"), true, nil, ""},
+		{"failed pod phase fails fast", succeeded, status("", "", "Failed"), true, core.ErrDoctorPodPhaseFailed, "pod phase Failed"},
+		{"ErrImagePull while waiting to succeed fails fast", succeeded, status("", "ErrImagePull", "Pending"), true, core.ErrDoctorImagePullStatusFailed, "ErrImagePull"},
+		{"ImagePullBackOff while waiting to succeed fails fast", succeeded, status("", "ImagePullBackOff", "Pending"), true, core.ErrDoctorImagePullStatusFailed, "ImagePullBackOff"},
+		{"InvalidImageName while waiting to succeed fails fast", succeeded, status("", "InvalidImageName", "Pending"), true, core.ErrDoctorImagePullStatusFailed, "InvalidImageName"},
+		{"still running at the deadline", succeeded, status("", "", "Running"), false, core.ErrDoctorImagePullStatusFailed, "Running"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Fast-fail cases get a one-minute deadline and must still return
+			// within the hard limit below; the others end at a short deadline.
+			deadline := 20 * time.Millisecond
+			if tc.failFast {
+				deadline = time.Minute
+			}
+			result := make(chan error, 1)
+			kubectl := scriptedKubectl(tc.replies...)
+			go func() { result <- tc.wait(kubectl, deadline) }()
+			var err error
+			select {
+			case err = <-result:
+			case <-time.After(10 * time.Second):
+				t.Fatal("wait did not return within 10s: a terminal pod state must not wait for the deadline")
+			}
+			if tc.wantErr == nil {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("error = %v, want errors.Is %v", err, tc.wantErr)
+			}
+			if !strings.Contains(err.Error(), tc.wantText) {
+				t.Fatalf("error = %q, want it to contain %q", err.Error(), tc.wantText)
+			}
+		})
+	}
+}
