@@ -5481,6 +5481,7 @@ EOF
       "${ADAPTER_WRONG_OAUTH_TOKEN}"; then
       echo "[debug] wrong-server adapter certificate route did not converge to the expected denial" >&2
       kubectl get certificates,secrets,ingressroutes,serverstransports -n mcp-servers-org -o wide >&2 || true
+      kubectl get ingressroutes,serverstransports,networkpolicies -n mcp-platform -o wide >&2 || true
       kubectl logs -n traefik -l app=traefik --tail=100 >&2 || true
       kubectl logs -n mcp-servers-org -l "app=${WRONG_SERVER_NAME}" -c mcp-gateway --tail=100 >&2 || true
       exit 1

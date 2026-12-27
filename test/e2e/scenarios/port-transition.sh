@@ -112,6 +112,8 @@ port_transition_capture_route() {
   kubectl get networkpolicy "${SERVER_NAME}-mtls-gateway" -n mcp-servers-org -o json >"${directory}/networkpolicy.json" || true
   kubectl get networkpolicy -n traefik -l "mcpruntime.org/component=traefik-egress,mcpruntime.org/server=${SERVER_NAME},mcpruntime.org/server-namespace=mcp-servers-org" -o json \
     >"${directory}/traefik-egress-networkpolicy.json" || true
+  kubectl get ingressroute -n mcp-platform -l "mcpruntime.org/server-name=${SERVER_NAME},mcpruntime.org/server-namespace=mcp-servers-org" -o json \
+    >"${directory}/central-route.json" || true
   e2e_diag_capture "gateway-logs" "${directory}/gateway.log" \
     logs -n mcp-servers-org -l "app=${SERVER_NAME}" -c mcp-gateway --prefix --since=10m --tail=100
   e2e_diag_capture "operator-logs" "${directory}/operator.log" \

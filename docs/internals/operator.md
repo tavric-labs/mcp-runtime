@@ -90,6 +90,9 @@ When no pod matching the Traefik labels exists in the configured namespace,
 the condition is `False` with reason `TraefikPodsNotFound`, the operator emits
 a Warning event, and `mcp-runtime cluster doctor` fails the
 `MCPServer Traefik egress` check.
+Servers routed through the central gateway report reason
+`RoutedThroughCentralGateway`; their route is covered by the
+`MCPServer central routes` check.
 
 ## Central Gateway
 
