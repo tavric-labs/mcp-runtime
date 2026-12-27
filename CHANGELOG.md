@@ -7,6 +7,13 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ## [Unreleased]
 
+### Fixed
+
+- A failed `mcp-runtime update` now restores the previous ConfigMap keys
+  before it rolls workloads back, so the restarted pods read the previous
+  configuration instead of the values the failed update wrote
+  ([#1019](https://github.com/tavric-labs/mcp-runtime/issues/1019)).
+
 ## [0.25.0] - 2026-12-27
 
 This release is breaking: API request and response bodies are now snake_case,

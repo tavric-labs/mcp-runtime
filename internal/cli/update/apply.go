@@ -196,6 +196,11 @@ func Apply(ctx context.Context, cs kubernetes.Interface, plan *Plan, opts ApplyO
 		progress(fmt.Sprintf("Rolled out %s/%s", w.Namespace, w.Deployment))
 	}
 
+	// Restore ConfigMaps first: a rolled-back pod reads them when it starts, so
+	// the previous keys must be in place before any workload is restarted.
+	if res.Failed && opts.RollbackOnFailure && len(configSnapshots) > 0 {
+		restoreConfigMaps(ctx, cs, configSnapshots, progress)
+	}
 	if res.Failed && opts.RollbackOnFailure {
 		for i := len(touched) - 1; i >= 0; i-- {
 			w := touched[i]
@@ -212,9 +217,6 @@ func Apply(ctx context.Context, cs kubernetes.Interface, plan *Plan, opts ApplyO
 			}
 			w.Status = StatusRolledBack
 		}
-	}
-	if res.Failed && opts.RollbackOnFailure && len(configSnapshots) > 0 {
-		restoreConfigMaps(ctx, cs, configSnapshots, progress)
 	}
 	for _, w := range workloads {
 		res.Workloads = append(res.Workloads, *w)

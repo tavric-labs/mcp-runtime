@@ -218,6 +218,43 @@ func TestRollbackRestoresConfigMapAndWorkloadWiring(t *testing.T) {
 	}
 }
 
+// A rolled-back pod reads its ConfigMap at start, so the previous keys must be
+// back in place before any workload is patched to its previous wiring.
+func TestRollbackRestoresConfigMapsBeforeWorkloadRollback(t *testing.T) {
+	cs := fake.NewSimpleClientset(append(installed("v0.7.2"), thirdParty()...)...)
+	plan := planAndRefine(t, cs, releaseWithConfig(t))
+	failedAt, rolled := -1, 0
+	waiter := func(_ context.Context, _, _ string, _ time.Duration) error {
+		rolled++
+		if rolled == 2 && failedAt < 0 {
+			failedAt = len(cs.Actions())
+			return errors.New("second workload never became ready")
+		}
+		return nil
+	}
+	res := Apply(context.Background(), cs, plan, ApplyOptions{Timeout: time.Second, RollbackOnFailure: true, Waiter: waiter})
+	if !res.Failed || failedAt < 0 {
+		t.Fatalf("expected the second rollout to fail the update: %+v", res)
+	}
+	firstRollbackPatch, lastConfigRestore := -1, -1
+	for i, a := range cs.Actions()[failedAt:] {
+		switch {
+		case a.GetVerb() == "patch" && a.GetResource().Resource == "deployments":
+			if firstRollbackPatch < 0 {
+				firstRollbackPatch = i
+			}
+		case a.GetResource().Resource == "configmaps" && (a.GetVerb() == "update" || a.GetVerb() == "delete"):
+			lastConfigRestore = i
+		}
+	}
+	if firstRollbackPatch < 0 || lastConfigRestore < 0 {
+		t.Fatalf("rollback must patch workloads and restore ConfigMaps (patch=%d restore=%d)", firstRollbackPatch, lastConfigRestore)
+	}
+	if lastConfigRestore > firstRollbackPatch {
+		t.Fatalf("ConfigMaps must be restored before the first rollback patch (restore action %d, patch action %d)", lastConfigRestore, firstRollbackPatch)
+	}
+}
+
 func TestOnlyScopeSkipsConfigMaps(t *testing.T) {
 	cs := fake.NewSimpleClientset(append(installed("v0.7.2"), thirdParty()...)...)
 	plan, err := BuildPlan(context.Background(), cs, releaseWithConfig(t), Selection{Only: []string{"ui"}})
