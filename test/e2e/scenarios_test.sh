@@ -258,7 +258,7 @@ selector_expect "broker-api-root" "smoke-auth,credential-broker,api-platform" "s
 selector_expect "broker-store" "smoke-auth,credential-broker,api-platform,cli-platform,multitenancy" "services/platform-api/internal/platformstore/credentials.go"
 selector_expect "broker-gateway" "smoke-auth,credential-broker,governance,trust,oauth,adapter-certificates" "services/mcp-gateway/credential_broker.go"
 selector_expect "broker-scenario" "smoke-auth,credential-broker" "test/e2e/scenarios/credential-broker.sh"
-selector_expect "staging-e2e-only" "smoke-auth" "test/e2e/staging-vm.sh" "test/e2e/lib/staging.sh" ".github/workflows/staging-e2e.yaml"
+selector_expect "staging-e2e-only" "smoke-auth" "test/e2e/staging-vm.sh" "test/e2e/lib/staging.sh" ".github/workflows/staging-e2e.yaml" ".github/workflows/release-staging.yaml"
 
 python3 - "${PROJECT_ROOT}/.github/workflows/staging-e2e.yaml" "${PROJECT_ROOT}/test/e2e/qa-e2e.sh" "${PROJECT_ROOT}/docs/contributor/staging-e2e.md" "${PROJECT_ROOT}/.github/workflows/ci.yaml" <<'PY'
 import pathlib
@@ -280,13 +280,35 @@ assert "FRESH_CERTIFICATE: ${{ inputs.fresh-certificate }}" in workflow
 assert "WITH_MCP_AUTH: ${{ inputs.with-mcp-auth }}" in workflow
 assert "E2E_WITH_MCP_AUTH_OVERRIDE=" in workflow
 prerelease = pathlib.Path(sys.argv[1]).with_name("pre-release-regression.yaml").read_text(encoding="utf-8")
-assert "uses: ./.github/workflows/staging-e2e.yaml" in prerelease, "Pre-release Regression must run Staging E2E"
 assert "uses: ./.github/workflows/full-qa-e2e.yaml" in prerelease, "pre-release must run full Kind coverage"
 assert "mode: [org, public]" in prerelease and "replicas: [single, multi]" in prerelease
-assert "auth: [disabled, enabled]" in prerelease and "max-parallel: 1" in prerelease
 assert "E2E_PLATFORM_MODE_OVERRIDE=" in workflow
 assert "run-cache-replay" not in prerelease and "cache-scenarios" not in prerelease, "removed Kind inputs must not remain"
-assert "run-multitenancy: true" in prerelease, "staging must retain tenant isolation coverage"
+# The four release staging cells run in their own top-level run, so a failed
+# regression job can be re-run without waiting for the VM. Exactly one workflow
+# may hold the release staging matrix, and only a manual dispatch starts it.
+assert "staging-e2e.yaml" not in prerelease and "E2E_VM_" not in prerelease, (
+    "release staging cells belong to release-staging.yaml only"
+)
+release_staging = pathlib.Path(sys.argv[1]).with_name("release-staging.yaml").read_text(encoding="utf-8")
+staging_on = release_staging[release_staging.index("\non:\n"):release_staging.index("\njobs:\n")]
+assert re.findall(r"^  ([a-z_]+):", staging_on, re.M) == ["workflow_dispatch"], (
+    "Release Staging must be started by manual dispatch only"
+)
+assert "inputs:" not in staging_on, "Release Staging takes no inputs: nothing can narrow or skip a cell"
+cells = release_staging[release_staging.index("\n  staging-e2e:\n"):release_staging.index("\n  release-gate:\n")]
+assert "uses: ./.github/workflows/staging-e2e.yaml" in cells, "Release Staging must run Staging E2E"
+assert "mode: [org, public]" in cells and "auth: [disabled, enabled]" in cells
+assert "max-parallel: 1" in cells, "one disposable VM: never enqueue competing cells on its lock"
+assert "fail-fast: false" in cells and "secrets: inherit" in cells
+assert "platform-mode: ${{ matrix.mode }}" in cells and "mcp-auth-mode: ${{ matrix.auth }}" in cells
+assert "run-multitenancy: true" in cells, "staging must retain tenant isolation coverage"
+assert "needs: [regression-prerequisites]" in cells, (
+    "staging must still wait for the regression run's checks and published Kind images"
+)
+assert "\n    if:" not in cells and "continue-on-error" not in release_staging, "no staging cell may be optional"
+assert "hack/release/await_gate_jobs.py" in release_staging and '--commit "$GITHUB_SHA"' in release_staging
+assert "concurrency:\n  group: ${{ github.workflow }}-${{ github.ref }}\n  cancel-in-progress: false" in release_staging
 assert "  packages: read" in workflow, "staging must be allowed to pull private GHCR cache images"
 assert workflow.index("Verify disposable target") < workflow.index("E2E_GHCR_AUTH_STDIN=1"), (
     "the VM must pass the disposable-target guard before receiving a GHCR token"
