@@ -1,0 +1,83 @@
+/* Servers workspace: card, inspector and signed-out refinements. */
+
+/* Identity ------------------------------------------------------------------ */
+
+/* A long endpoint keeps to two lines so cards in a row stay comparable. The
+   full value is in the title and on the copy button. */
+.server-card .server-card-endpoint .copy-value {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Metrics ------------------------------------------------------------------- */
+
+/* Loading, unavailable and no-traffic are one quiet phrase beside the label
+   instead of a full-width sentence that pushes the links around. */
+.server-card-metrics.is-note {
+  flex: 0 1 auto;
+  min-height: 1.5em;
+  align-items: center;
+}
+
+.server-card-metrics-note {
+  color: var(--text-tertiary);
+}
+
+.server-card-metrics-note .link-button {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.server-card-metrics > span {
+  white-space: nowrap;
+}
+
+.server-card-metrics > span:last-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Inspector ----------------------------------------------------------------- */
+
+.server-last-error-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: baseline;
+}
+
+/* An unresolved error is marked by its badge and label, with a rule for
+   emphasis; a recovered one reads as ordinary history. */
+.server-last-error.is-current dd {
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--danger-line);
+}
+
+.server-last-error.is-past .server-last-error-head > span:last-child {
+  color: var(--text-secondary);
+}
+
+/* Signed out ---------------------------------------------------------------- */
+
+.landing-signin-help {
+  max-width: 62ch;
+  margin-top: var(--space-4);
+  font-size: var(--fs-meta);
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+/* Narrow screens ------------------------------------------------------------ */
+
+@media (max-width: 560px) {
+  /* Badges wrap under the name on a phone; keep them on the reading edge. */
+  .server-card-badges {
+    justify-content: flex-start;
+  }
+}
