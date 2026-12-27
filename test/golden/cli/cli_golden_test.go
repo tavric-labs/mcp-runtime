@@ -69,6 +69,7 @@ func TestCLIHelpGoldens(t *testing.T) {
 		{name: "auth_help", args: []string{"auth", "--help"}, golden: "mcp-runtime_auth_help.golden"},
 		{name: "auth_login_help", args: []string{"auth", "login", "--help"}, golden: "mcp-runtime_auth_login_help.golden"},
 		{name: "auth_logout_help", args: []string{"auth", "logout", "--help"}, golden: "mcp-runtime_auth_logout_help.golden"},
+		{name: "auth_check_help", args: []string{"auth", "check", "--help"}, golden: "mcp-runtime_auth_check_help.golden"},
 		{name: "auth_use_help", args: []string{"auth", "use", "--help"}, golden: "mcp-runtime_auth_use_help.golden"},
 		{name: "auth_remove_help", args: []string{"auth", "remove", "--help"}, golden: "mcp-runtime_auth_remove_help.golden"},
 		{name: "auth_status_help", args: []string{"auth", "status", "--help"}, golden: "mcp-runtime_auth_status_help.golden"},

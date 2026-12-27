@@ -89,6 +89,7 @@ Optional environment:
 		Example: `  mcp-runtime auth login --api-url <platform-url>
   mcp-runtime auth status
   mcp-runtime auth use <profile>
+  mcp-runtime auth check
   mcp-runtime auth remove <profile>`,
 	}
 
@@ -96,6 +97,7 @@ Optional environment:
 	cmd.AddCommand(m.NewLogoutCmd())
 	cmd.AddCommand(m.NewUseCmd())
 	cmd.AddCommand(m.NewRemoveCmd())
+	cmd.AddCommand(m.NewCheckCmd())
 	cmd.AddCommand(m.NewStatusCmd())
 	cmd.AddCommand(newProviderCheckCmd())
 	return cmd
@@ -410,6 +412,71 @@ This does not revoke the API key on the platform.`,
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Removed platform profile: %s (the API key was not revoked on the platform)\n", profile)
+			return nil
+		},
+	}
+}
+
+func (m *manager) NewCheckCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "check [profile...]",
+		Short: "Check saved profiles' API keys with their platforms",
+		Long: `Contact each saved profile's platform and report whether its API key is accepted:
+ok, rejected (the platform refused the key; log in again or run auth remove), or
+unreachable (the platform could not be contacted). The current profile is marked *.
+With no arguments every saved profile is checked. The command fails if any key is
+rejected; unreachable platforms are reported but do not fail it.`,
+		Example: `  mcp-runtime auth check
+  mcp-runtime auth check admin acme`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			path, err := authfile.FilePath()
+			if err != nil {
+				return err
+			}
+			c, err := authfile.Load(path)
+			if err != nil {
+				if errors.Is(err, authfile.ErrNotFound) {
+					return errors.New("not logged in; run `mcp-runtime auth login --api-url <platform-url>`")
+				}
+				return err
+			}
+			names := c.ProfileNames()
+			if len(args) > 0 {
+				names = names[:0]
+				for _, a := range args {
+					n := authfile.NormalizeProfileName(a)
+					if _, ok := c.Accounts[n]; !ok {
+						return fmt.Errorf("profile %q not found; saved profiles: %s", n, strings.Join(c.ProfileNames(), ", "))
+					}
+					names = append(names, n)
+				}
+			}
+			ctx := cmd.Context()
+			if ctx == nil {
+				ctx = context.Background()
+			}
+			out := cmd.OutOrStdout()
+			rejected := 0
+			fmt.Fprintf(out, "  %-30s %-40s %s\n", "PROFILE", "PLATFORM", "STATUS")
+			for _, n := range names {
+				acct := c.Accounts[n]
+				status := "ok"
+				if err := verifyPlatformAPIToken(ctx, acct.APIBaseURL, acct.Token); err != nil {
+					if errors.Is(err, core.ErrAuthServerRejectedToken) {
+						status, rejected = "rejected", rejected+1
+					} else {
+						status = "unreachable"
+					}
+				}
+				mark := " "
+				if n == authfile.NormalizeProfileName(c.Current) {
+					mark = "*"
+				}
+				fmt.Fprintf(out, "%s %-30s %-40s %s\n", mark, n, acct.APIBaseURL, status)
+			}
+			if rejected > 0 {
+				return fmt.Errorf("%d profile(s) have a rejected API key; log in again or run `mcp-runtime auth remove <profile>`", rejected)
+			}
 			return nil
 		},
 	}

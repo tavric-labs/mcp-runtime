@@ -13,6 +13,7 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ### Added
 
+- `auth check [profile...]` contacts each saved profile's platform and reports `ok`, `rejected` or `unreachable`, so stale profiles are easy to find; it fails when a key is rejected.
 - `auth remove <profile>` deletes one saved platform profile; it refuses to remove the current profile while others exist, and removing the last one deletes the credentials file. `auth use <profile> --check` verifies the profile's API key with the platform before switching and leaves the current profile unchanged if it is rejected. `auth use` without `--check` is unchanged and stays offline.
 - `MCP_HELPER_POD_TERMINATION_GRACE` (a duration such as `1s`) sets
   `terminationGracePeriodSeconds` on the in-cluster registry push helper used
@@ -77,6 +78,11 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
   (about six minutes per run). The job stays pull-only: `E2E_GHCR_PUSH=0` with
   the ref guard, no `packages: write`, and a miss or failed pull still builds
   locally. The workflow policy test now requires that shape.
+
+### Changed
+
+- Text tables for `server list` and `server status` show a short relative age (`5m`, `3h`, `45d`) instead of the raw creation timestamp; JSON output is unchanged. `server status <name>` prints `Connection:` and `Last session:` lines instead of tab-separated text.
+- `credential source|binding list|get|delete` now fail with the standard "required flag(s) "namespace" not set" error when `--namespace` is missing, instead of "valid credential namespace, kind and name required".
 
 ## [0.24.1] - 2026-12-27
 

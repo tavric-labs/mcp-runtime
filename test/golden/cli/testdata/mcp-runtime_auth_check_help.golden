@@ -1,0 +1,18 @@
+Contact each saved profile's platform and report whether its API key is accepted:
+ok, rejected (the platform refused the key; log in again or run auth remove), or
+unreachable (the platform could not be contacted). The current profile is marked *.
+With no arguments every saved profile is checked. The command fails if any key is
+rejected; unreachable platforms are reported but do not fail it.
+
+Usage:
+  mcp-runtime auth check [profile...] [flags]
+
+Examples:
+  mcp-runtime auth check
+  mcp-runtime auth check admin acme
+
+Flags:
+  -h, --help   help for check
+
+Global Flags:
+      --debug   Enable debug mode with structured error logging

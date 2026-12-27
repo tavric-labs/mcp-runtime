@@ -383,7 +383,7 @@ func (m *ServerManager) ListServers(namespace, team, output string) error {
 		tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 		_, _ = fmt.Fprintln(tw, "NAME\tNAMESPACE\tREADY\tSTATUS\tAGE")
 		for _, s := range items {
-			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", s.Name, s.Namespace, s.Ready, s.Status, s.Age)
+			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", s.Name, s.Namespace, s.Ready, s.Status, humanAge(s.Age))
 		}
 		_ = tw.Flush()
 		if len(items) == 0 {
@@ -1713,7 +1713,7 @@ func (m *ServerManager) ServerStatus(namespace, name string) error {
 			if err != nil {
 				return namespaceHintErr(err, validatedNamespace)
 			}
-			if err := printNamedAPIServerStatus(item); err != nil {
+			if err := printNamedAPIServerStatus(os.Stdout, item); err != nil {
 				return err
 			}
 			nsArg := ""
@@ -1733,7 +1733,7 @@ func (m *ServerManager) ServerStatus(namespace, name string) error {
 			tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 			_, _ = fmt.Fprintln(tw, "NAME\tNAMESPACE\tREADY\tSTATUS\tAGE")
 			for _, s := range items {
-				_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", s.Name, s.Namespace, s.Ready, s.Status, s.Age)
+				_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", s.Name, s.Namespace, s.Ready, s.Status, humanAge(s.Age))
 			}
 			_ = tw.Flush()
 		}

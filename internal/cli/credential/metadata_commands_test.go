@@ -208,3 +208,18 @@ func TestMetadataCommandsSurfaceAPIAndAuthErrorsWithoutPrintingResults(t *testin
 		}
 	})
 }
+
+func TestCredentialReadAndDeleteRequireNamespaceFlag(t *testing.T) {
+	for _, args := range [][]string{
+		{"source", "list"}, {"binding", "list"}, {"source", "get", "x"}, {"binding", "delete", "x", "--yes", "--revision", "1"},
+	} {
+		cmd := New()
+		cmd.SetArgs(args)
+		cmd.SetOut(io.Discard)
+		cmd.SetErr(io.Discard)
+		err := cmd.Execute()
+		if err == nil || !strings.Contains(err.Error(), `"namespace"`) || !strings.Contains(err.Error(), "not set") {
+			t.Errorf("%v: err = %v, want cobra's required --namespace error", args, err)
+		}
+	}
+}
