@@ -258,15 +258,16 @@ selector_expect "broker-api-root" "smoke-auth,credential-broker,api-platform" "s
 selector_expect "broker-store" "smoke-auth,credential-broker,api-platform,cli-platform,multitenancy" "services/platform-api/internal/platformstore/credentials.go"
 selector_expect "broker-gateway" "smoke-auth,credential-broker,governance,trust,oauth,adapter-certificates" "services/mcp-gateway/credential_broker.go"
 selector_expect "broker-scenario" "smoke-auth,credential-broker" "test/e2e/scenarios/credential-broker.sh"
-selector_expect "staging-e2e-only" "smoke-auth" "test/e2e/staging-vm.sh" "test/e2e/lib/staging.sh" ".github/workflows/staging-e2e.yaml"
+selector_expect "staging-e2e-only" "smoke-auth" "test/e2e/staging-vm.sh" "test/e2e/lib/staging.sh" ".github/workflows/staging-e2e.yaml" ".github/workflows/release-staging.yaml"
 
 python3 - "${PROJECT_ROOT}/.github/workflows/staging-e2e.yaml" "${PROJECT_ROOT}/test/e2e/qa-e2e.sh" "${PROJECT_ROOT}/docs/contributor/staging-e2e.md" "${PROJECT_ROOT}/.github/workflows/ci.yaml" <<'PY'
 import pathlib
+import re
 import sys
 
 workflow = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 # Staging E2E is a pre-release gate on the one disposable VM: no merge
-# trigger, called by Pre-release Regression, and one run at a time.
+# trigger, called by Release Staging, and one run at a time.
 on_block = workflow[workflow.index("\non:\n"):workflow.index("\njobs:\n")]
 assert "\n  push:" not in on_block, "staging E2E must not run on every merge to main"
 assert "\n  workflow_call:" in on_block and "\n  workflow_dispatch:" in on_block
@@ -279,13 +280,35 @@ assert "FRESH_CERTIFICATE: ${{ inputs.fresh-certificate }}" in workflow
 assert "WITH_MCP_AUTH: ${{ inputs.with-mcp-auth }}" in workflow
 assert "E2E_WITH_MCP_AUTH_OVERRIDE=" in workflow
 prerelease = pathlib.Path(sys.argv[1]).with_name("pre-release-regression.yaml").read_text(encoding="utf-8")
-assert "uses: ./.github/workflows/staging-e2e.yaml" in prerelease, "Pre-release Regression must run Staging E2E"
 assert "uses: ./.github/workflows/full-qa-e2e.yaml" in prerelease, "pre-release must run full Kind coverage"
 assert "mode: [org, public]" in prerelease and "replicas: [single, multi]" in prerelease
-assert "auth: [disabled, enabled]" in prerelease and "max-parallel: 1" in prerelease
 assert "E2E_PLATFORM_MODE_OVERRIDE=" in workflow
 assert "run-cache-replay" not in prerelease and "cache-scenarios" not in prerelease, "removed Kind inputs must not remain"
-assert "run-multitenancy: true" in prerelease, "staging must retain tenant isolation coverage"
+# The four release staging cells run in their own top-level run, so a failed
+# regression job can be re-run without waiting for the VM. Exactly one workflow
+# may hold the release staging matrix, and only a manual dispatch starts it.
+assert "staging-e2e.yaml" not in prerelease and "E2E_VM_" not in prerelease, (
+    "release staging cells belong to release-staging.yaml only"
+)
+release_staging = pathlib.Path(sys.argv[1]).with_name("release-staging.yaml").read_text(encoding="utf-8")
+staging_on = release_staging[release_staging.index("\non:\n"):release_staging.index("\nconcurrency:\n")]
+assert re.findall(r"^  ([a-z_]+):", staging_on, re.M) == ["workflow_dispatch"], (
+    "Release Staging must be started by manual dispatch only"
+)
+assert "inputs:" not in staging_on, "Release Staging takes no inputs: nothing can narrow or skip a cell"
+cells = release_staging[release_staging.index("\n  staging-e2e:\n"):release_staging.index("\n  release-gate:\n")]
+assert "uses: ./.github/workflows/staging-e2e.yaml" in cells, "Release Staging must run Staging E2E"
+assert "mode: [org, public]" in cells and "auth: [disabled, enabled]" in cells
+assert "max-parallel: 1" in cells, "one disposable VM: never enqueue competing cells on its lock"
+assert "fail-fast: false" in cells and "secrets: inherit" in cells
+assert "platform-mode: ${{ matrix.mode }}" in cells and "mcp-auth-mode: ${{ matrix.auth }}" in cells
+assert "run-multitenancy: true" in cells, "staging must retain tenant isolation coverage"
+assert "needs: [regression-prerequisites]" in cells, (
+    "staging must still wait for the regression run's checks and published Kind images"
+)
+assert "\n    if:" not in cells and "continue-on-error" not in release_staging, "no staging cell may be optional"
+assert "hack/release/await_gate_jobs.py" in release_staging and '--commit "$GITHUB_SHA"' in release_staging
+assert "concurrency:\n  group: ${{ github.workflow }}-${{ github.ref }}\n  cancel-in-progress: false" in release_staging
 assert "  packages: read" in workflow, "staging must be allowed to pull private GHCR cache images"
 assert workflow.index("Verify disposable target") < workflow.index("E2E_GHCR_AUTH_STDIN=1"), (
     "the VM must pass the disposable-target guard before receiving a GHCR token"
@@ -325,6 +348,22 @@ assert "pull_cached_image" not in build_image, (
     "images built from the checkout must not be replaced with stale local-mirror tags"
 )
 assert 'bin/e2e-image-cache' in build_image, "QA images must compare the checkout hash before rebuilding"
+# Kind nodes resolve docker.io through the local mirror and fall back to Docker
+# Hub, which rate-limits shared runners (429). Every third-party image that
+# setup deploys from k8s/ must therefore be preloaded by the mirror list.
+mirror_start = kind.index("\nmirror_upstream_images_parallel \\\n")
+mirror_block = kind[mirror_start:kind.index("\nbuild_and_publish_images_parallel", mirror_start)]
+mirrored = set(re.findall(r'"([^"\s]+:[^"\s]+)"', mirror_block))
+# Built from the checkout, or deployed only with the optional MCP Auth bundle.
+not_mirrored = re.compile(r"^(mcp-[a-z-]+|oauth-example-[a-z0-9-]+):latest$|/mcp-auth-server:")
+deployed = set()
+for manifest in sorted((root / "k8s").glob("*.yaml")):
+    if manifest.name.endswith("-hostpath.yaml"):
+        continue
+    deployed.update(re.findall(r'^\s*image:\s*"?([^"\s]+)"?\s*$', manifest.read_text(encoding="utf-8"), re.M))
+unmirrored = sorted(image for image in deployed if not not_mirrored.search(image) and image not in mirrored)
+assert not unmirrored, f"third-party images pulled from Docker Hub at run time, add them to the QA mirror list: {unmirrored}"
+print("[pass] every third-party k8s/ image is preloaded by the QA mirror list")
 qa_job = ci_workflow[ci_workflow.index("\n  qa-e2e:\n"):ci_workflow.index("\n  benchmark:\n")]
 # QA E2E runs on GitHub runners so PRs do not queue behind one VM, and it must
 # not take the disposable VM's lock or touch the machine Staging E2E uses.
@@ -351,6 +390,9 @@ image_refresh = kind.index("prune_kind_platform_images", setup_branch)
 deployment_refresh = kind.index("restart_kind_platform_deployments", setup_call)
 assert image_refresh < setup_call < deployment_refresh, (
     "platform image eviction must precede setup and rollout restart must follow its registry pushes"
+)
+assert 'run_logged_stage "setup test mode" e2e_run_with_image_pull_watchdog' in kind, (
+    "setup must run under the image pull watchdog so a rate-limited or missing image fails in minutes"
 )
 for prefix in (
     "--providers.kubernetesingress.namespaces=",

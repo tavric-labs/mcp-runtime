@@ -31,8 +31,8 @@ golden stores a `<pinned>` placeholder instead of the number.
    Merging does not roll out anything: existing installs keep their image until
    `mcp-runtime update --only mcp-auth` or a manual run of the hosted deploy
    workflow with its optional `mcp_auth_version` input.
-4. The [release gate](release-gate.md) still applies. Run the Pre-release
-   Regression, which exercises the bundled MCP Auth, before tagging a release
+4. The [release gate](release-gate.md) still applies. Run both gate
+   workflows; Release Staging exercises the bundled MCP Auth, before tagging a release
    that carries a new pin.
 
 ## Manual fallback

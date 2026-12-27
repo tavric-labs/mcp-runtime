@@ -263,6 +263,45 @@ HTTP 200. The view shows observed MCP activity, not the agent's full task,
 prompts or intent. Analytics failures are reported separately from directory,
 grant, session and certificate data.
 
+## Bind a grant to an agent
+
+A grant and a session never refer to each other by name. On every call the
+gateway takes the caller's identity from the session and looks for an enabled
+grant on the same server whose subject matches it. A subject has up to three
+fields: member (human), agent and team. A field left empty matches any value; a
+field that is set must be equal. A grant therefore covers an agent only when the
+agent's ID is part of its subject.
+
+An agent belongs to exactly one team, so choosing an agent also determines the
+team. An agent does not belong to one person: its creator is recorded for
+attribution only, and any member of the owning team can run it.
+
+The easiest way to bind a grant is from the agent itself. Open **Agents**,
+select the agent, and on **Access & sessions** use **Choose a server and grant
+access**. That form is fixed to the agent and its team.
+
+When you use **Access control** → **Create grant** instead, set **Subject
+type** first. It defaults to **Human**, which saves a grant for one member and
+no agent, so the grant is not tied to the agent you created.
+
+| Subject type | Who the grant covers |
+|---|---|
+| **Agent** | Any member of the team running that agent |
+| **Human and agent** | That member, only through that agent |
+| **Human** | That member through any agent, or a direct OAuth client with no agent |
+| **Team only** | Every member and agent of the team |
+
+For **Agent** and **Human and agent**, select the agent's own team under
+**Subject team**; the **Agent** list shows only that team's active agents.
+
+You normally do not create a session yourself. `mcp-runtime adapter proxy
+--server <name> --agent <agent-id>` enrolls a certificate and creates a session
+with the matching subject, and refuses when no grant matches. **Create session**
+is an administrator action. If you use it, give the session the same subject
+type, team, member and agent as the grant: a session whose team or agent
+differs from the grant matches nothing, and its calls are denied with
+`no_matching_grant`.
+
 ## Manage grants and sessions in the console
 
 **Access control** separates grants from sessions. Search matches names,

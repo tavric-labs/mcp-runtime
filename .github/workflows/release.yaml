@@ -11,7 +11,7 @@ on:
         required: true
         type: string
       ref:
-        description: Candidate ref already merged to main and tested by Pre-release Regression
+        description: Candidate ref already merged to main and tested by Pre-release Regression and Release Staging
         default: main
         type: string
   release:

@@ -68,6 +68,48 @@ staging_prune_docker_keeping_qa_images() {
 
 staging_lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
+# Whole seconds from a monotonic-enough clock; tests replace it.
+staging_now() { printf '%s' "${SECONDS}"; }
+
+# staging_setup_phase_timer [TSV]: a pass-through filter for `setup` output.
+# Every line is forwarded unchanged. Each time setup announces a new step
+# ("Step 5a: ...") or starts on another image ("Building ... image"), the time
+# the previous one took is logged and appended to TSV as "<phase>\t<seconds>".
+# Setup prints nothing while it waits on a build, a push or helper cleanup, so
+# this is the only place a slow image phase becomes visible. The filter always
+# succeeds: under pipefail the pipeline status stays the CLI's own.
+staging_setup_phase_timer() {
+  local tsv="${1:-}" line label="" next started=0 now
+  local step_re='(Step [0-9]+[a-z]?: [^[:cntrl:]]+)' image_re='(Building [A-Za-z -]+ image)'
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    printf '%s\n' "${line}"
+    next=""
+    if [[ "${line}" =~ ${step_re} ]]; then
+      next="${BASH_REMATCH[1]}"
+    elif [[ "${line}" =~ ${image_re} ]]; then
+      next="${BASH_REMATCH[1]}"
+    fi
+    [[ -n "${next}" ]] || continue
+    now="$(staging_now)"
+    staging_setup_phase_done "${tsv}" "${label}" "$((now - started))"
+    label="${next}"
+    started="${now}"
+  done
+  now="$(staging_now)"
+  staging_setup_phase_done "${tsv}" "${label}" "$((now - started))"
+  return 0
+}
+
+staging_setup_phase_done() {
+  local tsv="$1" label="$2" seconds="$3"
+  [[ -n "${label}" ]] || return 0
+  staging_log "setup timing: ${label} took ${seconds}s"
+  if [[ -n "${tsv}" ]]; then
+    printf '%s\t%s\n' "${label}" "${seconds}" >>"${tsv}" 2>/dev/null || true
+  fi
+  return 0
+}
+
 # ---------------------------------------------------------------------------
 # 1. Disposable-target guard
 # ---------------------------------------------------------------------------
@@ -721,13 +763,21 @@ staging_default_accepted_checks() {
 
 staging_check_diagnostics() {
   local dir="${STAGING_ARTIFACT_DIR}" rc_diag=0 rc_doctor=0 rc_status=0
+  # Each command is captured to a file and printed afterwards, so the console
+  # shows no progress; record how long each took.
+  local t0 t1 t2 t3
+  t0="$(staging_now)"
   "${BIN}" cluster diagnostics >"${dir}/diagnostics-after.log" 2>&1 || rc_diag=$?
+  t1="$(staging_now)"
   cat "${dir}/diagnostics-after.log"
   "${BIN}" cluster doctor >"${dir}/doctor-after.log" 2>&1 || rc_doctor=$?
+  t2="$(staging_now)"
   cat "${dir}/doctor-after.log"
   "${BIN}" cluster status >"${dir}/cluster-status.log" 2>&1 || rc_status=$?
+  t3="$(staging_now)"
   cat "${dir}/cluster-status.log"
   staging_log "exit codes: diagnostics=${rc_diag} doctor=${rc_doctor} status=${rc_status}"
+  staging_log "timing: cluster diagnostics=$((t1 - t0))s cluster doctor=$((t2 - t1))s cluster status=$((t3 - t2))s"
   [[ ${rc_status} -eq 0 ]] || {
     staging_err "cluster status failed"
     return 1

@@ -113,32 +113,67 @@ func releaseJobNames(t *testing.T, root, path, prefix string) []string {
 	return names
 }
 
+// The release gate is two top-level runs on one commit. Each run has its own
+// always-running aggregator, and the publication verifier must require exactly
+// the jobs each workflow produces: no cell may exist in neither required set.
 func TestReleaseGateCoversEveryWorkflowJobAndMatrixCell(t *testing.T) {
 	root := repoRoot(t)
-	workflow := loadReleaseWorkflow(t, root, ".github/workflows/pre-release-regression.yaml")
-	gate := workflow.Jobs["release-gate"]
-	if gate.If != "${{ always() }}" {
-		t.Fatal("release gate must run even when a dependency fails or skips")
-	}
-	for id := range workflow.Jobs {
-		if id != "release-gate" && !slices.Contains(gate.Needs, id) {
-			t.Errorf("release gate omits dependency %s", id)
-		}
-	}
-	command := exec.Command("python3", "-c", `import json,runpy; print(json.dumps(runpy.run_path('hack/release/verify_gate.py')['REQUIRED_JOBS']))`)
+	command := exec.Command("python3", "-c", `import json,runpy; print(json.dumps(runpy.run_path('hack/release/verify_gate.py')['REQUIRED_EVIDENCE']))`)
 	command.Dir = root
 	output, err := command.Output()
 	if err != nil {
 		t.Fatal(err)
 	}
-	var required []string
-	if err := json.Unmarshal(output, &required); err != nil {
+	var evidence map[string][]string
+	if err := json.Unmarshal(output, &evidence); err != nil {
 		t.Fatal(err)
 	}
-	actual := releaseJobNames(t, root, filepath.Join(".github", "workflows", "pre-release-regression.yaml"), "")
-	sort.Strings(actual)
-	sort.Strings(required)
-	if !slices.Equal(actual, required) {
-		t.Fatalf("publication verifier disagrees with workflow cells\nactual: %v\nrequired: %v", actual, required)
+	files := []string{"pre-release-regression.yaml", "release-staging.yaml"}
+	if len(evidence) != len(files) {
+		t.Fatalf("publication verifier must require exactly %v, got %d workflows", files, len(evidence))
+	}
+	seen := map[string]string{}
+	for _, file := range files {
+		required, ok := evidence[file]
+		if !ok {
+			t.Fatalf("publication verifier does not require %s", file)
+		}
+		path := filepath.Join(".github", "workflows", file)
+		workflow := loadReleaseWorkflow(t, root, path)
+		gate, ok := workflow.Jobs["release-gate"]
+		if !ok {
+			t.Fatalf("%s has no release-gate job", file)
+		}
+		if gate.If != "${{ always() }}" {
+			t.Fatalf("%s: release gate must run even when a dependency fails or skips", file)
+		}
+		for id, job := range workflow.Jobs {
+			if id != "release-gate" && !slices.Contains(gate.Needs, id) {
+				t.Errorf("%s: release gate omits dependency %s", file, id)
+			}
+			if id != "release-gate" && job.If != "" {
+				t.Errorf("%s: required job %s must not be conditional", file, id)
+			}
+		}
+		actual := releaseJobNames(t, root, path, "")
+		sort.Strings(actual)
+		sort.Strings(required)
+		if !slices.Equal(actual, required) {
+			t.Fatalf("%s: publication verifier disagrees with workflow cells\nactual: %v\nrequired: %v", file, actual, required)
+		}
+		for _, name := range required {
+			if other, duplicate := seen[name]; duplicate {
+				t.Errorf("job name %q is required from both %s and %s", name, other, file)
+			}
+			seen[name] = file
+		}
+	}
+	for _, mode := range []string{"org", "public"} {
+		for _, auth := range []string{"disabled", "enabled"} {
+			name := fmt.Sprintf("Staging (%s, %s) / staging-e2e", mode, auth)
+			if seen[name] != "release-staging.yaml" {
+				t.Errorf("staging cell %q must be required from release-staging.yaml, got %q", name, seen[name])
+			}
+		}
 	}
 }

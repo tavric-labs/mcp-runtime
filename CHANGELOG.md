@@ -7,10 +7,90 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ## [Unreleased]
 
+### Fixed
+
+- `MCPServer` `CanaryReady` condition now reads `False` / `CanaryNotConfigured` ("No canary rollout is configured for this server") when no canary rollout is configured, instead of repeating the server-wide `Ready` / "All resources reconciled" with a `False` status. Only the condition's reason and message change; its status and `status.canaryReady` are unchanged.
+
 ### Added
 
 - `auth check [profile...]` contacts each saved profile's platform and reports `ok`, `rejected` or `unreachable`, so stale profiles are easy to find; it fails when a key is rejected.
 - `auth remove <profile>` deletes one saved platform profile; it refuses to remove the current profile while others exist, and removing the last one deletes the credentials file. `auth use <profile> --check` verifies the profile's API key with the platform before switching and leaves the current profile unchanged if it is rejected. `auth use` without `--check` is unchanged and stays offline.
+- `MCP_HELPER_POD_TERMINATION_GRACE` (a duration such as `1s`) sets
+  `terminationGracePeriodSeconds` on the in-cluster registry push helper used
+  by `setup` and in-cluster pushes. It is unset by default, which leaves the
+  helper pod and the Kubernetes default of 30 seconds unchanged; values round
+  up to whole seconds and never produce a force delete.
+
+### Changed
+
+- `cluster diagnostics`, `cluster doctor` and the post-setup smoke in `setup`
+  now show how long each check took: every result line ends with the elapsed
+  time, for example `registry Service — … (0.3s)`, and a closing line
+  `N checks took <total>; slowest: …` names the five slowest checks. Check
+  names, order, pass/fail results and exit codes are unchanged. Scripts that
+  match a whole result line must allow the ` (<seconds>s)` suffix; the check
+  name before ` — ` is unchanged.
+- `cluster diagnostics` creates its temporary probe pods (curl probes and the
+  image pull smoke pod) with `terminationGracePeriodSeconds: 1`. Cleanup is
+  still a blocking, graceful `kubectl delete pod`, but it no longer waits up to
+  30 seconds after a check has its answer when the probed image ignores
+  SIGTERM. No check result changes. `MCP_HELPER_POD_TERMINATION_GRACE=<duration>`
+  overrides the value; `0s` restores the Kubernetes default.
+- Documentation: [Teams and Access](docs/teams-and-access.md#bind-a-grant-to-an-agent)
+  now explains how a grant is bound to an agent in the console, what each
+  **Subject type** covers, that the default (**Human**) leaves the agent out,
+  and that the adapter creates the matching session.
+- Release gate: the four disposable-VM staging cells moved from Pre-release
+  Regression into a separate `release-staging.yaml` (Release Staging) run, so a
+  failed regression job can be re-run when that run completes instead of after
+  about 100 minutes of serialized staging. Operators now start both runs with
+  `python3 hack/release/dispatch_gate.py --repository tavric-labs/mcp-runtime --ref main`
+  (or dispatch `pre-release-regression.yaml` and `release-staging.yaml` by hand)
+  and re-run failures per run with `gh run rerun <run-id> --failed`. Release
+  publication requires both runs: `hack/release/verify_gate.py` checks each is
+  a successful `workflow_dispatch` run on the exact commit in this repository
+  with every required job present once in its latest attempt. The required job
+  set is unchanged apart from two added Release Staging jobs. Pre-release
+  Regression alone no longer authorizes a release. See
+  [Release Gate](docs/contributor/release-gate.md#run-and-publish).
+- Staging E2E no longer idles about 31 seconds after each platform image is
+  published. Setup deletes a `registry-pusher` helper pod per image, and that
+  pod ignored SIGTERM for the full 30-second default grace period even when
+  every image was a content-hash cache hit (about 4.5 minutes per
+  cell, 18 minutes per four-cell release gate). The runner now sets the new
+  opt-in `MCP_HELPER_POD_TERMINATION_GRACE=1s`; the same images are published
+  the same way. The staging log also reports per-step and per-image setup
+  timings (`setup-timing.tsv`) and per-command diagnostics timings.
+
+### Fixed
+
+- `cluster diagnostics`: on a cluster with adapter certificates
+  (`MCP_ADAPTER_CERTIFICATES=true`) the passing `MCPServer reconcile smoke`
+  check waited its whole 150-second Ingress timeout before it looked at the
+  Traefik IngressRoute the operator publishes there instead of an Ingress. It
+  now reads both on every poll and passes as soon as either exists. The result,
+  its detail text, the time allowed for each route kind and the failure message
+  are unchanged.
+- QA E2E and the Cilium scoped-observability fixture preload `postgres:16-alpine`
+  through the local registry mirror like the other third-party images. Kind
+  nodes previously pulled it from Docker Hub at run time, so a rate-limited
+  runner (HTTP 429) failed setup after a 19-minute rollout wait. An offline
+  check now fails when a `k8s/` image is missing from the mirror list.
+- QA E2E stops `setup test mode` within about two minutes when a Kind pod
+  cannot pull its image for a reason that does not recover: a registry rate
+  limit (429), refused access (401/403) or a missing image. The failure names
+  the pod, the image and the registry error instead of running out setup's
+  rollout deadline (19m39s in the gate run that hit Docker Hub's limit). Pulls
+  that recover, network errors and 5xx responses do not trip it;
+  `E2E_IMAGE_PULL_FAIL_FAST=0` turns it off. Harness only: `mcp-runtime setup`
+  is unchanged. See [Image pull fail-fast](docs/internals/testing.md#image-pull-fail-fast).
+- The Cilium scoped-observability job (pull requests and Pre-release
+  Regression) now reuses content-hash images. It already set
+  `E2E_IMAGE_CACHE=1` but had neither `packages: read` nor a GHCR login, so
+  every cache probe was denied and all nine platform images were rebuilt
+  (about six minutes per run). The job stays pull-only: `E2E_GHCR_PUSH=0` with
+  the ref guard, no `packages: write`, and a miss or failed pull still builds
+  locally. The workflow policy test now requires that shape.
 
 ### Changed
 - **Console usability pass.** Servers: calmer card metrics states, a recovered past error no longer reads as a current failure, readable runtime status. Access control: every inactive grant or session says why (disabled, expired, revoked), a status filter, a plain-language summary of what a grant permits, and sessions shown under the grant that issued them. Platform overview and Operations: a one-line verdict, failures first, "Updated" times next to Refresh, and counts that say Loading or Unavailable instead of a bare dash or a false zero. Teams and agents: active agents first with a hide-inactive control, copyable team and agent IDs, clearer create-account versus add-existing-user choice, explicit consequences when deactivating an agent or demoting the only owner. API keys: what a key is for and how to use it, a harder-to-miss one-time reveal, and a revoke confirmation that states the impact. Sign-in and navigation: clearer errors for a rejected admin console key, notices for no-access and unknown pages, and a mobile menu that opens under the top bar. Shared: form-control borders, focus rings and sort icons meet contrast requirements in both themes, status badges differ by shape as well as colour, 44px touch targets on mobile, and reduced-motion support. Behaviour changes: destructive confirmation dialogs open with focus on Cancel; closing a newly created key without copying asks once; percentages show `<1%` and `>99%` instead of rounding to 0% or 100%.

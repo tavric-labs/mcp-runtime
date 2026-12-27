@@ -179,7 +179,13 @@ func (r *MCPServerReconciler) updateStatus(ctx context.Context, mcpServer *mcpv1
 	SetCondition(&latest.Status.Conditions, IngressReady, readiness.Ingress, phase, message, observedGeneration)
 	SetCondition(&latest.Status.Conditions, GatewayReady, readiness.Gateway, phase, message, observedGeneration)
 	SetCondition(&latest.Status.Conditions, PolicyReady, readiness.Policy, phase, message, observedGeneration)
-	SetCondition(&latest.Status.Conditions, CanaryReady, readiness.Canary, phase, message, observedGeneration)
+	canaryReason, canaryMessage := phase, message
+	if !canaryEnabled(mcpServer) {
+		// False here means "no canary is running", not a failure; say so
+		// instead of echoing the server-wide phase and message.
+		canaryReason, canaryMessage = "CanaryNotConfigured", "No canary rollout is configured for this server"
+	}
+	SetCondition(&latest.Status.Conditions, CanaryReady, readiness.Canary, canaryReason, canaryMessage, observedGeneration)
 
 	// Use Status().Update() which only updates the status subresource
 	if err := r.Status().Update(ctx, latest); err != nil {
