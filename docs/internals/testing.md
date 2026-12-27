@@ -487,8 +487,9 @@ E2E harness) stay on `smoke-auth`, which is the setup and placement check.
 The `multitenancy` scenario checks that two team users can read only their own
 team and namespace and that their registry credentials cannot access the other
 team's repositories. Pre-release Regression runs full Kind sweeps across
-org/public modes and single/multiple replicas, plus serialized staging runs
-across org/public and bundled OAuth enabled/disabled. Staging exercises the
+org/public modes and single/multiple replicas; Release Staging, a separate run
+on the same commit, adds serialized staging runs across org/public and bundled
+OAuth enabled/disabled. Staging exercises the
 production setup, TLS, registry, tenant image build, push, deploy, and adapter
 path on the disposable VM. See [Release Gate](../contributor/release-gate.md)
 for required combinations, evidence boundaries and completion criteria.
@@ -513,13 +514,14 @@ The main CI workflow runs:
 Pull-request QA E2E runs Kind test-mode on a fresh GitHub runner. Each run uses
 its own cluster and registry names, so PRs run in parallel, and unchanged
 platform images come from the content-hash GHCR cache. Staging E2E runs on the
-disposable VM from Pre-release Regression, not on merges.
+disposable VM from Release Staging, not on merges.
 
-The manual Pre-release Regression workflow runs the full Kind and staging matrices, benchmarks,
+The manual Pre-release Regression workflow runs the full Kind matrix, benchmarks,
 repository and platform-image SBOMs, gosec, Gitleaks, and Trivy scans alongside
 static, unit, integration, and service checks. It also runs frontend/browser,
 plugin, native registry, macOS preview, Cilium and protocol/transport checks.
-Every required check must succeed on the exact publication commit. Security workflows add pinned gosec,
+The manual Release Staging workflow runs the staging matrix as a second run.
+Every required check in both runs must succeed on the exact publication commit. Security workflows add pinned gosec,
 Trivy repository/image scans with SARIF upload, pinned Gitleaks secret
 scanning, operator-image SBOM artifacts, and pull-request dependency review.
 

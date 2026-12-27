@@ -17,6 +17,19 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
   now explains how a grant is bound to an agent in the console, what each
   **Subject type** covers, that the default (**Human**) leaves the agent out,
   and that the adapter creates the matching session.
+- Release gate: the four disposable-VM staging cells moved from Pre-release
+  Regression into a separate `release-staging.yaml` (Release Staging) run, so a
+  failed regression job can be re-run when that run completes instead of after
+  about 100 minutes of serialized staging. Operators now start both runs with
+  `python3 hack/release/dispatch_gate.py --repository tavric-labs/mcp-runtime --ref main`
+  (or dispatch `pre-release-regression.yaml` and `release-staging.yaml` by hand)
+  and re-run failures per run with `gh run rerun <run-id> --failed`. Release
+  publication requires both runs: `hack/release/verify_gate.py` checks each is
+  a successful `workflow_dispatch` run on the exact commit in this repository
+  with every required job present once in its latest attempt. The required job
+  set is unchanged apart from two added Release Staging jobs. Pre-release
+  Regression alone no longer authorizes a release. See
+  [Release Gate](docs/contributor/release-gate.md#run-and-publish).
 
 ### Fixed
 
