@@ -566,3 +566,114 @@ describe("AccessWorkspace guidance", () => {
   });
 });
 
+
+describe("access control clarity", () => {
+  const EXPIRED_GRANT = { ...GRANTS.grants[0], name: "acme-lapsed", expiresAt: "2020-01-01T00:00:00Z" };
+  const RULED_GRANT = {
+    ...GRANTS.grants[0],
+    name: "acme-ruled",
+    toolRules: [
+      { name: "search_docs", decision: "allow", requiredTrust: "high" },
+      { name: "delete_docs", decision: "deny" },
+    ],
+  };
+  const LINKED_SESSION = { ...SESSIONS.sessions[0], grantName: "acme-readonly", grantNamespace: "mcp-servers-org" };
+
+  it("says why grants and sessions are not active, in the summary and on each row", async () => {
+    stubAccessApi({
+      "/runtime/grants": { body: { grants: [...GRANTS.grants, EXPIRED_GRANT] } },
+      "/runtime/sessions": { body: { sessions: [LINKED_SESSION, { ...LINKED_SESSION, name: "sess-old", expiresAt: "2020-01-01T00:00:00Z" }, { ...LINKED_SESSION, name: "sess-gone", revoked: true, revocationCause: "manual" }] } },
+    });
+    renderAccess(ADMIN);
+    const table = await screen.findByTestId("grants-table");
+    const breakdown = screen.getByTestId("access-stats-breakdown");
+    expect(breakdown).toHaveTextContent("Inactive grants: 1 disabled, 1 expired");
+    expect(breakdown).toHaveTextContent("Revoked or expired sessions: 1 revoked, 1 expired");
+    expect(table).toHaveTextContent("Turned off by an operator");
+    expect(table).toHaveTextContent("Past its expiry time");
+    const sessions = screen.getByTestId("sessions-table");
+    expect(sessions).toHaveTextContent("Past its expiry time");
+    expect(sessions).toHaveTextContent("Manually revoked");
+  });
+
+  it("filters both tables to records that are not active", async () => {
+    const user = userEvent.setup();
+    stubAccessApi({ "/runtime/sessions": { body: { sessions: [LINKED_SESSION, { ...LINKED_SESSION, name: "sess-gone", revoked: true }] } } });
+    renderAccess(ADMIN);
+    await screen.findByTestId("grants-table");
+    await user.selectOptions(screen.getByTestId("access-status-filter"), "inactive");
+    expect(screen.getAllByTestId("grants-table-row")).toHaveLength(1);
+    expect(screen.getByTestId("grants-table")).toHaveTextContent("acme-retired");
+    expect(screen.getAllByTestId("sessions-table-row")).toHaveLength(1);
+    expect(screen.getByTestId("sessions-table")).toHaveTextContent("sess-gone");
+    await user.selectOptions(screen.getByTestId("access-status-filter"), "active");
+    expect(screen.getByTestId("grants-table")).not.toHaveTextContent("acme-retired");
+  });
+
+  it("shows which tools a grant reaches in the list and on its detail page", async () => {
+    const user = userEvent.setup();
+    stubAccessApi({ "/runtime/grants": { body: { grants: [RULED_GRANT, GRANTS.grants[1]] } } });
+    renderAccess(ADMIN);
+    const table = await screen.findByTestId("grants-table");
+    expect(table).toHaveTextContent("Named tools only: 1 allowed, 1 denied");
+    expect(table).toHaveTextContent("All tools within these limits");
+    await user.click(screen.getAllByTestId("grant-drilldown")[0]);
+    const permits = await screen.findByTestId("grant-permits");
+    expect(permits).toHaveTextContent("Only the tools named in the tool rules below");
+    const rules = within(screen.getByTestId("grant-tool-rules")).getAllByRole("listitem");
+    expect(rules[0]).toHaveTextContent("search_docs");
+    expect(rules[0]).toHaveTextContent("Allowed");
+    expect(rules[0]).toHaveTextContent("Needs high trust");
+    expect(rules[1]).toHaveTextContent("delete_docs");
+    expect(rules[1]).toHaveTextContent("Denied");
+  });
+
+  it("explains that a grant without tool rules reaches every tool inside its limits", async () => {
+    const user = userEvent.setup();
+    stubAccessApi();
+    renderAccess(ADMIN);
+    await screen.findByTestId("grants-table");
+    await user.click(screen.getAllByTestId("grant-drilldown")[1]);
+    const permits = await screen.findByTestId("grant-permits");
+    expect(permits).toHaveTextContent("Every tool on workspace-assistant that fits the limits below");
+    expect(permits).toHaveTextContent("Tools may read data or change data.");
+    expect(permits).toHaveTextContent("This grant is disabled, so it permits nothing right now.");
+    expect(screen.queryByTestId("grant-tool-rules")).not.toBeInTheDocument();
+  });
+
+  it("links each session to the grant it was issued under", async () => {
+    stubAccessApi({ "/runtime/sessions": { body: { sessions: [LINKED_SESSION, { ...SESSIONS.sessions[0], name: "sess-unlinked" }] } } });
+    renderAccess(ADMIN);
+    const sessions = await screen.findByTestId("sessions-table");
+    expect(within(sessions).getByRole("link", { name: "mcp-servers-org/acme-readonly" })).toHaveAttribute("href", "#/access?kind=grant&namespace=mcp-servers-org&name=acme-readonly&agent=agent-7");
+    expect(sessions).toHaveTextContent("Grant not recorded");
+  });
+
+  it("offers manual session creation beside the sessions and checks for a grant on the chosen server", async () => {
+    const user = userEvent.setup();
+    stubAccessApi();
+    renderAccess(ADMIN);
+    await screen.findByTestId("grants-table");
+    const panel = screen.getByTestId("sessions-panel");
+    await user.click(within(panel).getByTestId("session-create-toggle"));
+    const form = within(panel).getByTestId("session-create-form");
+    await user.type(within(form).getByRole("textbox", { name: "Server (required)" }), "elsewhere");
+    expect(within(form).getByTestId("session-grant-coverage")).toHaveTextContent("No active grant for elsewhere is listed");
+    await user.clear(within(form).getByRole("textbox", { name: "Server (required)" }));
+    await user.type(within(form).getByRole("textbox", { name: "Server (required)" }), "workspace-assistant");
+    expect(within(form).getByTestId("session-grant-coverage")).toHaveTextContent("acme-readonly");
+    expect(within(form).getByTestId("session-grant-coverage")).not.toHaveTextContent("acme-retired");
+  }, 20000);
+
+  it("states how many listed sessions a grant-wide revoke will end", async () => {
+    const user = userEvent.setup();
+    stubAccessApi({ "/runtime/sessions": { body: { sessions: [LINKED_SESSION, { ...LINKED_SESSION, name: "sess-2" }, { ...LINKED_SESSION, name: "sess-3", revoked: true }] } } });
+    renderAccess(ADMIN);
+    await screen.findByTestId("sessions-table");
+    await user.click(screen.getByLabelText("Actions for grant acme-readonly"));
+    await user.click(screen.getAllByTestId("grant-revoke-sessions")[0]);
+    const dialog = await screen.findByTestId("access-confirm");
+    expect(dialog).toHaveTextContent("2 active sessions listed here");
+    expect(dialog).toHaveTextContent("restored one at a time");
+  });
+});

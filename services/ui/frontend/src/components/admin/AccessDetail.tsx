@@ -12,6 +12,7 @@ import { ForbiddenError } from "../../api/client";
 import { useAccessActivity } from "../../hooks/useAdminData";
 import type { GatewayEvent, GrantSummary, SessionSummary } from "../../api/types";
 import { AuthorizingGrant, revocationLabel } from "../access/accessLinks";
+import { GrantToolRules, grantPermissionLines, toolRulesOf } from "../access/grantPermissions";
 
 type AccessDetailProps = {
   selection: AccessSelection;
@@ -158,7 +159,7 @@ export function AccessDetail({ selection, onBack, sectionLabel }: AccessDetailPr
       />
 
       <dl className="detail-grid" style={{ marginBottom: "var(--space-6)" }}>
-        {isGrant ? <div><dt>Policy mode</dt><dd>{grant?.mode === "monitor" ? "Monitor" : "Enforce"}</dd></div> : null}
+        {isGrant ? <div><dt>Policy mode</dt><dd>{grant?.mode === "monitor" ? "Monitor" : "Enforce"}<span className="cell-detail">{grant?.mode === "monitor" ? "Records calls it would deny; does not block them" : "Blocks calls outside its limits"}</span></dd></div> : null}
         <div>
           <dt>Server</dt>
           <dd>{item.serverRef?.name || "—"}</dd>
@@ -183,9 +184,29 @@ export function AccessDetail({ selection, onBack, sectionLabel }: AccessDetailPr
         </div>
         <div>
           <dt>Status</dt>
-          <dd><StatusBadge tone={status.tone}>{status.label}</StatusBadge></dd>
+          <dd><StatusBadge tone={status.tone}>{status.label}</StatusBadge>{status.detail && !session?.revoked ? <span className="cell-detail">{status.detail}</span> : null}</dd>
         </div>
       </dl>
+      {grant ? (
+        <section className="section access-permits-panel" aria-labelledby="grant-permits-title" data-testid="grant-permits">
+          <h2 className="section-title" id="grant-permits-title">What this grant permits</h2>
+          {status.label !== "Active" ? (
+            <p className="notice notice-warning" role="status">
+              <span className="notice-body">
+                {grant.disabled
+                  ? "This grant is disabled, so it permits nothing right now. The limits below apply again if it is enabled."
+                  : status.label === "Expired"
+                    ? "This grant has expired, so it permits nothing right now. The limits below are what it allowed."
+                    : "This grant's expiry cannot be read, so it is not treated as active."}
+              </span>
+            </p>
+          ) : null}
+          <ul className="access-permits-list">
+            {grantPermissionLines(grant).map((line) => <li key={line}>{line}</li>)}
+          </ul>
+          {toolRulesOf(grant).length ? <><h3 className="access-permits-subtitle">Tool rules</h3><GrantToolRules grant={grant} /></> : null}
+        </section>
+      ) : null}
       {session ? <dl className="detail-grid" style={{ marginBottom: "var(--space-6)" }}>
         <div><dt>Authorizing human</dt><dd className="wrap-anywhere">{session.subject?.humanID || "Unknown — no human recorded"}</dd></div>
         <div><dt>Authorizing grant</dt><dd><AuthorizingGrant session={session} /></dd></div>
@@ -220,7 +241,7 @@ export function AccessDetail({ selection, onBack, sectionLabel }: AccessDetailPr
           />
         ) : (
           <>
-          <p aria-label="Loaded decision breakdown">{Object.entries(DECISION_LABELS).map(([decision, label]) => `${label} ${rows.filter((row) => row.decision === decision).length}`).join(" · ")}</p>
+          <p className="access-decision-breakdown" aria-label="Loaded decision breakdown">{Object.entries(DECISION_LABELS).map(([decision, label]) => `${label} ${rows.filter((row) => row.decision === decision).length}`).join(" · ")}</p>
           <DataTable
             columns={columns}
             rows={rows}
