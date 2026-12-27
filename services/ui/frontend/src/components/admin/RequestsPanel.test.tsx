@@ -46,4 +46,32 @@ describe("RequestsPanel", () => {
     expect(screen.getByTestId("requests-section-recent")).toHaveAttribute("open");
     expect(screen.getByTestId("traces-table")).toBeInTheDocument();
   });
+
+  it("confirms when a refresh finished", async () => {
+    stubApi();
+    render(<AppProviders><RequestsPanel onSignIn={() => {}} /></AppProviders>);
+    await screen.findByTestId("traces-table");
+    expect(screen.getByTestId("requests-refresh-status")).toHaveTextContent("");
+    await userEvent.click(screen.getByTestId("requests-refresh"));
+    await within(screen.getByTestId("requests-refresh-status")).findByText(/^Updated/);
+  });
+
+  it("narrows gateway decisions to denied calls", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      const json = url.includes("/events") ? { events: [
+        { timestamp: "2026-10-28T10:00:05Z", namespace: "team-a", server: "files", tool_name: "read", decision: "allow" },
+        { timestamp: "2026-10-28T10:00:06Z", namespace: "team-a", server: "files", tool_name: "delete", decision: "deny", payload: { reason: "no_grant" } },
+      ] } : {};
+      return { ok: true, status: 200, text: async () => "", json: async () => json };
+    }));
+    render(<AppProviders><RequestsPanel onSignIn={() => {}} /></AppProviders>);
+    await userEvent.click(screen.getByRole("button", { name: "Load decisions" }));
+    const table = await screen.findByTestId("gateway-audit-table");
+    expect(table).toHaveTextContent("read");
+    expect(screen.getByTestId("gateway-audit-status")).toHaveTextContent("2 decisions loaded, 1 denied");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Only denied or would-be-denied calls" }));
+    expect(screen.getByTestId("gateway-audit-table")).toHaveTextContent("delete");
+    expect(screen.getByTestId("gateway-audit-table")).not.toHaveTextContent("read");
+  });
 });

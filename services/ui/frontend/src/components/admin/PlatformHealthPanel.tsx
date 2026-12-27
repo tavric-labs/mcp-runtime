@@ -17,7 +17,7 @@ type PlatformHealthPanelProps = {
   onSignIn: () => void;
 };
 
-function componentReady(component: ComponentStatus): boolean {
+export function componentReady(component: ComponentStatus): boolean {
   return (component.status || "").toLowerCase() === "ready";
 }
 
@@ -26,6 +26,8 @@ export function PlatformHealthPanel({ onSignIn }: PlatformHealthPanelProps) {
   const componentsQuery = useComponents(true);
   const components = componentsQuery.data ?? [];
   const loaded = !componentsQuery.isPending && !componentsQuery.error;
+  // A tile without a value says why, so a dash is never read as zero.
+  const unknownHint = loaded ? undefined : componentsQuery.error ? "Unavailable" : "Loading…";
   const readyCount = components.filter(componentReady).length;
   const attentionCount = components.length - readyCount;
   // Display order only: components that need attention come first.
@@ -70,12 +72,13 @@ export function PlatformHealthPanel({ onSignIn }: PlatformHealthPanelProps) {
         label="Platform summary"
         testId="platform-stats"
         metrics={[
-          { label: "Components", value: loaded ? components.length : undefined, icon: "server" },
-          { label: "Ready", value: loaded ? readyCount : undefined, icon: "check", tone: "success" },
+          { label: "Components", value: loaded ? components.length : undefined, icon: "server", hint: unknownHint },
+          { label: "Ready", value: loaded ? readyCount : undefined, icon: "check", tone: loaded && readyCount > 0 ? "success" : "default", hint: unknownHint },
           {
             label: "Needs attention",
             value: loaded ? attentionCount : undefined,
             icon: "alert",
+            hint: unknownHint,
             tone: loaded && attentionCount > 0 ? "danger" : "default",
           },
         ]}
@@ -145,6 +148,7 @@ export function PlatformHealthPanel({ onSignIn }: PlatformHealthPanelProps) {
                         busy={busyKey === component.key}
                         disabled={busyKey !== "" && busyKey !== component.key}
                         data-testid={`restart-${component.key}`}
+                        aria-label={`Restart ${name}`}
                         onClick={() =>
                           setConfirm({
                             title: `Restart ${name}?`,
