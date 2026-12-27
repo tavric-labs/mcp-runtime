@@ -746,7 +746,21 @@ func checkMCPServersDNSAndNetwork(kubectl core.KubectlRunner) DoctorCheck {
 }
 
 func checkIngressRouteProbe(kubectl core.KubectlRunner, namespace string, distro Distribution) DoctorCheck {
-	route, err := resolveIngressRouteProbeTarget(kubectl, namespace)
+	// With the central gateway on, servers have no Ingress of their own: the
+	// probe target is a server's central route in the platform namespace.
+	route, err := resolveCentralRouteProbeTarget(kubectl, namespace)
+	if err != nil {
+		return DoctorCheck{
+			Name:   "ingress route probe",
+			OK:     false,
+			Detail: err.Error(),
+			Remedy: "wait for the operator to replace the central route, or inspect its logs; a route of a deleted server is not served by the central gateway",
+		}
+	}
+	central := route.Name != ""
+	if !central {
+		route, err = resolveIngressRouteProbeTarget(kubectl, namespace)
+	}
 	if err != nil {
 		return DoctorCheck{
 			Name:   "ingress route probe",
@@ -854,6 +868,14 @@ func checkIngressRouteProbe(kubectl core.KubectlRunner, namespace string, distro
 			Remedy: "inspect Traefik service and ingress path rules",
 		}
 	}
+	if status == "404" && central {
+		return DoctorCheck{
+			Name:   "ingress route probe",
+			OK:     false,
+			Detail: fmt.Sprintf("central route %s returned HTTP 404 for path %s", route.Name, path),
+			Remedy: "confirm MCPServer ingress path/host matches the public route and that the central gateway serves it (MCPServer condition CentralRouteReady, `mcp-central-gateway` pod logs)",
+		}
+	}
 	if status == "404" {
 		return DoctorCheck{
 			Name:   "ingress route probe",
@@ -862,10 +884,14 @@ func checkIngressRouteProbe(kubectl core.KubectlRunner, namespace string, distro
 			Remedy: "confirm MCPServer ingress path/host matches the public route",
 		}
 	}
+	routeKind := "ingress"
+	if central {
+		routeKind = "central route"
+	}
 	return DoctorCheck{
 		Name:   "ingress route probe",
 		OK:     true,
-		Detail: fmt.Sprintf("ingress %s returned HTTP %s for %s via %s/%s", route.Name, status, path, traefik.Namespace, traefik.Name),
+		Detail: fmt.Sprintf("%s %s returned HTTP %s for %s via %s/%s", routeKind, route.Name, status, path, traefik.Namespace, traefik.Name),
 	}
 }
 

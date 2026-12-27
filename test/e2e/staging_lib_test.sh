@@ -842,6 +842,91 @@ expect_eq "diagnostics stage reports per-command timing" \
 diagnostics_status_fails() { DIAG_FAILING_COMMAND='cluster status' diagnostics_timing_case; }
 expect_fail "diagnostics stage still fails when cluster status fails" diagnostics_status_fails
 
+# --- server route lookup: per-server objects or the central route ---------------
+# With the operator's MCP_CENTRAL_GATEWAY setting on, a server has no route
+# objects in its own namespace: its route is one labelled IngressRoute in the
+# platform namespace. CENTRAL_ROUTE_UID is the UID label of that route (empty:
+# no central route); the live MCPServer always has UID uid-new.
+central_route_kubectl() {
+  printf '%s\n' "$*" >>"${TMP}/route-calls"
+  case "$*" in
+    *'get deploy mcp-runtime-operator-controller-manager'*MCP_CENTRAL_GATEWAY*) printf '%s' "${CENTRAL_SETTING:-}" ;;
+    *'-n mcp-platform get ingressroutes.traefik.io -l mcpruntime.org/central-route=true,mcpruntime.org/server-name=demo,mcpruntime.org/server-namespace=team-a '*)
+      if [[ -n "${CENTRAL_ROUTE_UID:-}" ]]; then printf 'mcp-route-team-a-demo-0a1b2c3d|%s\n' "${CENTRAL_ROUTE_UID}"; fi ;;
+    *'-n team-a get mcpserver demo -o jsonpath={.metadata.uid}') printf 'uid-new' ;;
+    *'-n mcp-platform get ingressroute.traefik.io mcp-route-team-a-demo-0a1b2c3d -o json') printf '{"route":"central"}' ;;
+    *'-n team-a get ingressroute.traefik.io demo -o json')
+      [[ "${DIRECT_ROUTE:-1}" == 1 ]] || return 1
+      printf '{"route":"direct"}' ;;
+    *'-n mcp-platform get middlewares.traefik.io/mcp-central-spiffe-identity'* | *'-n mcp-platform get serverstransports.traefik.io/mcp-central-gateway'*)
+      [[ "${CENTRAL_SHARED:-1}" == 1 ]] ;;
+    *'CentralRouteReady'*) printf '%s' "${CENTRAL_READY:-True}" ;;
+    *'-n team-a get ingressroutes.traefik.io/demo'* | *'-n team-a get serverstransports.traefik.io/demo-gateway'*) [[ "${DIRECT_ROUTE:-1}" == 1 ]] ;;
+    *'get secret/demo-mtls-ca'* | *'get secret/demo-traefik-client-mtls'*) printf 'Y2VydA==' ;;
+    *'get tlsoption.traefik.io default'*) printf 'VerifyClientCertIfGiven' ;;
+    *'get mcpserver demo -o jsonpath={.status.phase}') printf 'Ready' ;;
+    *'get mcpserver demo -o jsonpath={.status.ingressReady}') printf 'true' ;;
+  esac
+}
+central_route_case() (
+  local want_status="$1" want_output="$2" status=0 output
+  shift 2
+  : >"${TMP}/route-calls"
+  kubectl() { central_route_kubectl "$@"; }
+  sleep() { :; }
+  SECONDS=0
+  # The wait helpers poll against SECONDS; let a failing case reach its deadline.
+  if [[ "${1}" == staging_adapter_wait_route && "${want_status}" != 0 ]]; then sleep() { SECONDS=$((SECONDS + 200)); }; fi
+  output="$("$@" 2>"${TMP}/route-stderr")" || status=$?
+  [[ "${status}" == "${want_status}" ]] || { echo "status ${status}, want ${want_status}; stderr: $(cat "${TMP}/route-stderr")"; return 1; }
+  [[ -z "${want_output}" || "${output}" == "${want_output}" ]] || { echo "output '${output}', want '${want_output}'"; return 1; }
+)
+expect_ok "server route lookup falls back to the per-server IngressRoute" \
+  central_route_case 0 '{"route":"direct"}' staging_server_route_json team-a demo
+central_route_same_uid() { CENTRAL_ROUTE_UID=uid-new central_route_case 0 '{"route":"central"}' staging_server_route_json team-a demo; }
+central_route_other_uid() { CENTRAL_ROUTE_UID=uid-old central_route_case 1 '' staging_server_route_json team-a demo; }
+central_route_other_uid_message() {
+  CENTRAL_ROUTE_UID=uid-old central_route_case 2 '' staging_central_route team-a demo &&
+    grep -q 'uid-old' "${TMP}/route-stderr" && grep -q 'uid-new' "${TMP}/route-stderr"
+}
+central_route_name() { CENTRAL_ROUTE_UID=uid-new central_route_case 0 mcp-route-team-a-demo-0a1b2c3d staging_central_route team-a demo; }
+expect_ok "server route lookup reads the central route of the same server UID" central_route_same_uid
+expect_ok "central route lookup prints the route name" central_route_name
+expect_ok "server route lookup refuses a central route left by another server UID" central_route_other_uid
+expect_ok "central route UID mismatch names both UIDs" central_route_other_uid_message
+expect_ok "central route lookup reports no route when none is labelled" central_route_case 1 '' staging_central_route team-a demo
+
+adapter_wait_direct() {
+  central_route_case 0 '' staging_adapter_wait_route team-a demo mcp-platform &&
+    grep -q 'certificate/demo-traefik-client-mtls' "${TMP}/route-calls" &&
+    grep -q 'get ingressroutes.traefik.io/demo' "${TMP}/route-calls" &&
+    ! grep -q 'central-route=true' "${TMP}/route-calls"
+}
+adapter_wait_central() {
+  CENTRAL_SETTING=true CENTRAL_ROUTE_UID=uid-new DIRECT_ROUTE=0 central_route_case 0 '' staging_adapter_wait_route team-a demo mcp-platform &&
+    grep -q 'central-route=true' "${TMP}/route-calls" &&
+    grep -q 'certificate/demo-gateway-mtls' "${TMP}/route-calls" &&
+    ! grep -q 'demo-traefik-client-mtls' "${TMP}/route-calls" &&
+    ! grep -q 'ingressroutes.traefik.io/demo' "${TMP}/route-calls"
+}
+adapter_wait_central_stale_uid() {
+  CENTRAL_SETTING=true CENTRAL_ROUTE_UID=uid-old DIRECT_ROUTE=0 central_route_case 1 '' staging_adapter_wait_route team-a demo mcp-platform &&
+    grep -q 'uid-old' "${TMP}/route-stderr"
+}
+adapter_wait_central_missing_shared() {
+  CENTRAL_SETTING=true CENTRAL_ROUTE_UID=uid-new CENTRAL_SHARED=0 central_route_case 1 '' staging_adapter_wait_route team-a demo mcp-platform
+}
+adapter_wait_central_not_ready() {
+  CENTRAL_SETTING=true CENTRAL_ROUTE_UID=uid-new CENTRAL_READY=False central_route_case 1 '' staging_adapter_wait_route team-a demo mcp-platform
+}
+adapter_wait_direct_missing() { DIRECT_ROUTE=0 central_route_case 1 '' staging_adapter_wait_route team-a demo mcp-platform; }
+expect_ok "adapter route wait keeps the per-server objects with the central gateway off" adapter_wait_direct
+expect_ok "adapter route wait accepts the central route with the central gateway on" adapter_wait_central
+expect_ok "adapter route wait refuses a central route of another server UID" adapter_wait_central_stale_uid
+expect_ok "adapter route wait needs the shared central middleware and transport" adapter_wait_central_missing_shared
+expect_ok "adapter route wait needs CentralRouteReady" adapter_wait_central_not_ready
+expect_ok "adapter route wait still fails without a per-server route when the central gateway is off" adapter_wait_direct_missing
+
 if [[ "${FAILURES}" -ne 0 ]]; then
   echo "${FAILURES} staging lib test(s) failed" >&2
   exit 1

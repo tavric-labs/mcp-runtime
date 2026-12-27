@@ -2,6 +2,8 @@ package runtimeapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -273,6 +275,15 @@ func (s *AccessService) adapterOperatorConfig(ctx context.Context) (map[string]s
 
 func (s *AccessService) adapterRouteClientAuthReady(ctx context.Context, server *unstructured.Unstructured, defaultNamespace string) error {
 	routeGVR := schema.GroupVersionResource{Group: "traefik.io", Version: "v1alpha1", Resource: "ingressroutes"}
+	// With the central gateway on, the server's route is one labelled
+	// IngressRoute in the platform namespace; otherwise the per-server route.
+	central, err := s.k8sClients.Dynamic.Resource(routeGVR).Namespace(topology.PlatformNamespace).Get(ctx, adapterCentralRouteName(server.GetNamespace(), server.GetName()), metav1.GetOptions{})
+	if err == nil {
+		return s.adapterCentralRouteClientAuthReady(ctx, server, central, defaultNamespace)
+	}
+	if !apierrors.IsNotFound(err) {
+		return fmt.Errorf("selected MCP server central route is unreadable")
+	}
 	route, err := s.k8sClients.Dynamic.Resource(routeGVR).Namespace(server.GetNamespace()).Get(ctx, server.GetName(), metav1.GetOptions{})
 	if err != nil {
 		return fmt.Errorf("selected MCP server has no readable client-certificate IngressRoute")
@@ -300,6 +311,95 @@ func (s *AccessService) adapterRouteClientAuthReady(ctx context.Context, server 
 		return err
 	}
 	expectedNamespace, expectedBundle := server.GetNamespace(), server.GetName()+"-mtls-ca"
+	if defaultNamespace != "" {
+		expectedNamespace, expectedBundle = defaultNamespace, "mcp-adapter-client-ca"
+	}
+	if namespace != expectedNamespace || !containsString(bundles, expectedBundle) {
+		return fmt.Errorf("selected route TLSOption does not reference the configured workload CA bundle")
+	}
+	return nil
+}
+
+// Names of the central route objects the operator writes
+// (internal/operator/central_route.go).
+const (
+	adapterCentralGatewayName         = "mcp-central-gateway"
+	adapterCentralGatewayPort         = 8092
+	adapterCentralSPIFFEMiddleware    = "mcp-central-spiffe-identity"
+	adapterCentralTraefikClientSecret = "mcp-central-gateway-traefik-client-mtls" // #nosec G101 -- Secret name, not a credential.
+)
+
+// adapterCentralRouteName is the operator's central route name for a server:
+// mcp-route-<namespace>-<name>-<8 hex of sha256(namespace/name)>. Reading the
+// route by name needs no list permission on IngressRoutes.
+func adapterCentralRouteName(namespace, name string) string {
+	sum := sha256.Sum256([]byte(namespace + "/" + name))
+	suffix := hex.EncodeToString(sum[:])[:8]
+	base := "mcp-route-" + namespace + "-" + name
+	if limit := 253 - len(suffix) - 1; len(base) > limit {
+		base = strings.TrimRight(base[:limit], "-.")
+	}
+	return base + "-" + suffix
+}
+
+// adapterCentralRouteClientAuthReady validates the server's central route: it
+// belongs to this server object, sends every rule to the central gateway over
+// mutual TLS with the verified-identity middleware, and its TLSOption trusts
+// the workload CA.
+func (s *AccessService) adapterCentralRouteClientAuthReady(ctx context.Context, server, route *unstructured.Unstructured, defaultNamespace string) error {
+	labels := route.GetLabels()
+	if labels["mcpruntime.org/central-route"] != "true" || labels["mcpruntime.org/server-name"] != server.GetName() || labels["mcpruntime.org/server-namespace"] != server.GetNamespace() {
+		return fmt.Errorf("selected route %s/%s is not labelled as the central route of the selected MCP server", route.GetNamespace(), route.GetName())
+	}
+	if labels["mcpruntime.org/server-uid"] != string(server.GetUID()) {
+		return fmt.Errorf("selected central route belongs to a different MCP server UID than the current MCP server; wait for the operator to replace it")
+	}
+	rules, _, _ := unstructured.NestedSlice(route.Object, "spec", "routes")
+	if len(rules) == 0 {
+		return fmt.Errorf("selected central route has no rules")
+	}
+	for _, item := range rules {
+		rule, _ := item.(map[string]any)
+		services, _, _ := unstructured.NestedSlice(rule, "services")
+		if len(services) == 0 {
+			return fmt.Errorf("selected central route does not send traffic to the central gateway over mutual TLS")
+		}
+		for _, item := range services {
+			service, _ := item.(map[string]any)
+			name, _, _ := unstructured.NestedString(service, "name")
+			port, _, _ := unstructured.NestedInt64(service, "port")
+			scheme, _, _ := unstructured.NestedString(service, "scheme")
+			transport, _, _ := unstructured.NestedString(service, "serversTransport")
+			if name != adapterCentralGatewayName || port != adapterCentralGatewayPort || scheme != "https" || transport != adapterCentralGatewayName {
+				return fmt.Errorf("selected central route does not send traffic to the central gateway over mutual TLS")
+			}
+		}
+		middlewares, _, _ := unstructured.NestedSlice(rule, "middlewares")
+		verified := false
+		for _, item := range middlewares {
+			middleware, _ := item.(map[string]any)
+			if name, _, _ := unstructured.NestedString(middleware, "name"); name == adapterCentralSPIFFEMiddleware {
+				verified = true
+			}
+		}
+		if !verified {
+			return fmt.Errorf("selected central route does not use the %s middleware", adapterCentralSPIFFEMiddleware)
+		}
+	}
+	namespace, name, err := k8sclient.SelectedTLSOption(route, defaultNamespace)
+	if err != nil {
+		return err
+	}
+	optionGVR := schema.GroupVersionResource{Group: "traefik.io", Version: "v1alpha1", Resource: "tlsoptions"}
+	option, err := s.k8sClients.Dynamic.Resource(optionGVR).Namespace(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return fmt.Errorf("selected route TLSOption is unavailable")
+	}
+	bundles, err := k8sclient.ClientAuthCASecrets(option)
+	if err != nil {
+		return err
+	}
+	expectedNamespace, expectedBundle := topology.PlatformNamespace, adapterCentralTraefikClientSecret
 	if defaultNamespace != "" {
 		expectedNamespace, expectedBundle = defaultNamespace, "mcp-adapter-client-ca"
 	}

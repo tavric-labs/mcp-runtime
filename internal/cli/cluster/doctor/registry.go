@@ -10,6 +10,7 @@ import (
 
 	"mcp-runtime/internal/cli/core"
 	"mcp-runtime/pkg/kubeworkload"
+	"mcp-runtime/pkg/topology"
 )
 
 func checkRegistryService(kubectl core.KubectlRunner) DoctorCheck {
@@ -1013,6 +1014,10 @@ spec:
 		_ = kubectl.Run([]string{"delete", "svc", name, "-n", namespace, "--ignore-not-found"})
 		_ = kubectl.Run([]string{"delete", "ingress", name, "-n", namespace, "--ignore-not-found"})
 		_ = kubectl.Run([]string{"delete", "ingressroute.traefik.io", name, "-n", namespace, "--ignore-not-found"})
+		// With the central gateway on, the smoke server's route is a labelled
+		// IngressRoute in the platform namespace. The operator removes it with
+		// the server; this covers an operator that is not running.
+		_ = kubectl.Run([]string{"delete", centralRouteResource, "-n", topology.PlatformNamespace, "-l", strings.Join([]string{centralRouteLabel + "=true", centralRouteServerNameLabel + "=" + name, centralRouteServerNamespaceLabel + "=" + namespace}, ","), "--ignore-not-found"})
 	}
 	defer cleanup()
 
@@ -1072,7 +1077,9 @@ spec:
 		}
 	}
 	// Gateway-on servers with adapter certificates use a Traefik IngressRoute
-	// instead of a plain Ingress; accept either so smoke tracks the real route.
+	// instead of a plain Ingress, and with the central gateway on the route is
+	// a central IngressRoute in the platform namespace; accept any of them so
+	// smoke tracks the real route.
 	routeKind, err, routeErr := waitForDoctorSmokeRoute(kubectl, name, namespace, 150*time.Second, 30*time.Second, doctorResourcePollInterval)
 	if routeErr != nil {
 		return DoctorCheck{
