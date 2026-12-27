@@ -22,6 +22,19 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ### Changed
 
+- `cluster diagnostics`, `cluster doctor` and the post-setup smoke in `setup`
+  now show how long each check took: every result line ends with the elapsed
+  time, for example `registry Service — … (0.3s)`, and a closing line
+  `N checks took <total>; slowest: …` names the five slowest checks. Check
+  names, order, pass/fail results and exit codes are unchanged. Scripts that
+  match a whole result line must allow the ` (<seconds>s)` suffix; the check
+  name before ` — ` is unchanged.
+- `cluster diagnostics` creates its temporary probe pods (curl probes and the
+  image pull smoke pod) with `terminationGracePeriodSeconds: 1`. Cleanup is
+  still a blocking, graceful `kubectl delete pod`, but it no longer waits up to
+  30 seconds after a check has its answer when the probed image ignores
+  SIGTERM. No check result changes. `MCP_HELPER_POD_TERMINATION_GRACE=<duration>`
+  overrides the value; `0s` restores the Kubernetes default.
 - Documentation: [Teams and Access](docs/teams-and-access.md#bind-a-grant-to-an-agent)
   now explains how a grant is bound to an agent in the console, what each
   **Subject type** covers, that the default (**Human**) leaves the agent out,
@@ -37,6 +50,13 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ### Fixed
 
+- `cluster diagnostics`: on a cluster with adapter certificates
+  (`MCP_ADAPTER_CERTIFICATES=true`) the passing `MCPServer reconcile smoke`
+  check waited its whole 150-second Ingress timeout before it looked at the
+  Traefik IngressRoute the operator publishes there instead of an Ingress. It
+  now reads both on every poll and passes as soon as either exists. The result,
+  its detail text, the time allowed for each route kind and the failure message
+  are unchanged.
 - QA E2E and the Cilium scoped-observability fixture preload `postgres:16-alpine`
   through the local registry mirror like the other third-party images. Kind
   nodes previously pulled it from Docker Hub at run time, so a rate-limited
