@@ -35,15 +35,35 @@ verified setup snapshot.
    (`python3 hack/release/verify_gate.py --repository tavric-labs/mcp-runtime --commit <full-sha>`).
 2. Take and verify a snapshot with `backup.sh` as described in the
    [reference operations guide](README.md).
-3. On the host, check out the v0.26.0 tag, build `bin/mcp-runtime` from it and
+3. Allow the central gateway identity in the workload issuer's approval
+   policy. The preview platform's `mcp-keystone-workload-tls`
+   `CertificateRequestPolicy` is maintained by hand and listed only Traefik's
+   URI; add `spiffe://mcpruntime.org/ns/mcp-platform/sa/mcp-central-gateway`
+   to `spec.allowed.uris.values`, as
+   `config/cert-manager/approval-policies.yaml` does for the bundled issuer.
+   Without it `setup` stops at `analytics-deploy` with
+   `central gateway certificate mcp-central-gateway-tls is not Ready`. If that
+   already happened, delete the never-issued `mcp-central-gateway-tls`
+   Certificate after fixing the policy so cert-manager does not wait out its
+   retry delay.
+4. On the host, check out the v0.26.0 tag, build `bin/mcp-runtime` from it and
    run `mcp-runtime setup` with the installation's existing profile and an
    explicit production kubeconfig. `setup` builds the new image on the host;
    check free disk and memory first.
-4. Wait for `deployment/mcp-central-gateway` in `mcp-platform` and for every
+5. The registry already requires repository-scoped pull credentials, and the
+   platform namespace's credential was issued before the
+   `mcp-central-gateway` repository existed. The first `setup` run therefore
+   creates the Deployment and then times out on `ImagePullBackOff`
+   (`403` from `/api/v1/registry/token`). Once the Deployment exists, sign in
+   as a platform administrator and reissue that namespace's credential, then
+   run `setup` again:
+   `mcp-runtime registry enable-auth --realm https://platform.mcpruntime.org/api/v1/registry/token --allow-bundled-broker --pull-namespace mcp-platform`.
+   Servers keep their direct routes while no gateway Pod is Ready.
+6. Wait for `deployment/mcp-central-gateway` in `mcp-platform` and for every
    `MCPServer` to report `CentralRouteReady=True`. With adapter certificates,
    expect a short period of `401 untrusted_proxy` per server while its Pods
    restart to accept the central gateway as their peer.
-5. Run the hosted release deploy (`mcp-runtime update`), then verify.
+7. Run the hosted release deploy (`mcp-runtime update`), then verify.
 
 ## Verify
 
@@ -52,7 +72,9 @@ verified setup snapshot.
 - Login, one allowed and one denied tool call through the persistent
   `prod-audit` fixture (see [prod audit](../../../docs/prod-audit.md)); the
   allowed answer must not carry `X-MCP-Central-Gateway: 1`, and an unknown path
-  under the MCP host must answer `404 route_not_found` with that header.
+  that extends a server's route (for example `/<server>/mcp-unknown`) must
+  answer `404 route_not_found` with that header. Other paths on the MCP host
+  have no route and get the ingress controller's plain `404`.
 - Grafana sign-in through the platform login still works.
 - Audit and gateway metrics show the calls.
 

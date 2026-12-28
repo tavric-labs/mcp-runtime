@@ -584,12 +584,15 @@ cluster-wide, so every request the platform makes needs a policy:
 | Policy | Requester | Issuer | Allows |
 |---|---|---|---|
 | `mcp-session-certificates` | `mcp-platform/mcp-runtime-api` | `mcp-runtime-ca` | one `spiffe://<trust-domain>/ns/*/session/*` URI, usages `digital signature` + `client auth`, no DNS names, not a CA |
-| `mcp-workload-tls` | `cert-manager/cert-manager` | `mcp-runtime-ca` | gateway/registry server certificates and the Traefik proxy URI only; never a session URI |
+| `mcp-workload-tls` | `cert-manager/cert-manager` | `mcp-runtime-ca` | gateway/registry server certificates and the two proxy URIs only (Traefik and the central MCP gateway, `/ns/mcp-platform/sa/mcp-central-gateway`); never a session URI |
 | `mcp-public-acme` | `cert-manager/cert-manager` | `letsencrypt-prod` | `mcpruntime.org` and `*.mcpruntime.org` server certificates |
 
 Adjust the trust domain and the Traefik identity in the file to match
 `MCP_TRUST_DOMAIN` and `MCP_INGRESS_CONTROLLER_*`, and the public domain to your
-own. A request that no policy applies to is never approved and never issued; it
+own. If your workload issuer is not `mcp-runtime-ca`, keep an equivalent policy
+for that issuer with both proxy URIs: a policy written before the central
+gateway existed lists only Traefik's, and `setup` then stops with
+`central gateway certificate mcp-central-gateway-tls is not Ready`. A request that no policy applies to is never approved and never issued; it
 stays pending.
 
 Rehearse first on a throwaway Kind cluster (it creates and removes its own
