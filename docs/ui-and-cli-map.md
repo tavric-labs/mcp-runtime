@@ -82,6 +82,7 @@ namespace's team, or an admin.
 | I want to... | Console | CLI | Guide |
 |---|---|---|---|
 | Create a team (admin) | **Administration > Teams > New team > Create team** | `mcp-runtime team create <team-slug> --name <name>` | [Team namespaces](teams-and-access.md#provisioning-a-team-namespace) |
+| Delete a team (admin) | **Administration > Teams**, select the team, **Delete team** | `mcp-runtime team delete <team-slug> --yes` | [Deleting a team](teams-and-access.md#deleting-a-team) |
 | List members (owner, admin) | **Teams > View team**; owners start at **My workspace > Manage members** | `mcp-runtime team user list <team-slug>` | [Team commands](cli-reference.md#team) |
 | Create an account in a team (owner, admin) | **Create account in this team** | `mcp-runtime team user create <team-slug> --email <email> --password-stdin` | [Team commands](cli-reference.md#team) |
 | Add an existing user (owner, admin) | **Add existing user** | `mcp-runtime team user add <team-slug> <user-id> --role member` | [Team commands](cli-reference.md#team) |

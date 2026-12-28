@@ -451,6 +451,43 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
+  /api/v1/runtime/teams/{team}:
+    delete:
+      summary: Administrator deletes a team's platform record
+      description: Soft-deletes the team, its memberships and its namespace record, then tries to stop Traefik watching the team namespace (a failure there is logged and does not change the response). The Kubernetes namespace and the MCP servers, grants and sessions in it are not removed, and the team's agents are not deactivated. The request is not refused when the team still has servers, agents or members.
+      parameters:
+        - in: path
+          name: team
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Team deleted
+        "401":
+          description: unauthorized
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "403":
+          description: platform administrator required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "404":
+          description: team not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "500":
+          description: team lookup or deletion failed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "503":
+          description: platform identity database not configured
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
   /api/v1/runtime/teams/{team}/agents:
     get:
       summary: List agents owned by a team

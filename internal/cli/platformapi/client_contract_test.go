@@ -273,6 +273,10 @@ func cliOperations(t *testing.T) map[string]cliOperation {
 			_, err := c.CreateUser(ctx, "a@example.com", "pw", "user")
 			return err
 		}),
+		"DeleteTeam": {
+			call:  func(ctx context.Context, c *PlatformClient) error { return c.DeleteTeam(ctx, "team-1") },
+			calls: []string{"DELETE /api/v1/runtime/teams/team-1"}, okStatus: http.StatusNoContent, single: true,
+		},
 		"ListTeamMembers": get("/runtime/teams/team-1/members", func(ctx context.Context, c *PlatformClient) error {
 			_, err := c.ListTeamMembers(ctx, "team-1")
 			return err

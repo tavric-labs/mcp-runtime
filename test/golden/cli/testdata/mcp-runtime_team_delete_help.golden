@@ -1,0 +1,29 @@
+Delete a team. The team, its memberships and its namespace record are removed
+from the platform, so the team leaves every list and its members lose access to
+it. You must be a platform administrator. This cannot be undone here, so --yes
+is required.
+
+The team's Kubernetes namespace stays, with the MCP servers, grants and sessions
+in it, and the team's agents are not deactivated. Delete the servers and
+deactivate the agents first if they should stop:
+  mcp-runtime server list --team <team-slug>
+  mcp-runtime agent list <team-slug>
+
+Find the slug with: mcp-runtime team list
+
+In the console: Teams
+
+Usage:
+  mcp-runtime team delete <team-slug> [flags]
+
+Examples:
+  mcp-runtime team delete <team-slug> --yes
+  mcp-runtime team delete <team-slug> --yes --json
+
+Flags:
+  -h, --help   help for delete
+      --json   Print the deletion result as JSON
+      --yes    Confirm deleting the team
+
+Global Flags:
+      --debug   Enable debug mode with structured error logging
