@@ -35,7 +35,7 @@ export const SESSION_PROXY_GET_PATHS = new Set([
   "/user/analytics/usage",
 ]);
 
-const SESSION_PROXY_GET_PREFIXES = ["/runtime/teams/", "/runtime/agents/"];
+const SESSION_PROXY_GET_PREFIXES = ["/runtime/servers/", "/runtime/teams/", "/runtime/agents/"];
 
 export const SESSION_PROXY_WRITE_PATHS: Array<{
   path: string;
