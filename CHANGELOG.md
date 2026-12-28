@@ -9,6 +9,7 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ### Fixed
 
+- The gateway sidecar no longer logs `TLS handshake error ... EOF` for every kubelet probe on its mTLS port (about 18 lines a minute per server). Other handshake failures are still logged ([#1101](https://github.com/tavric-labs/mcp-runtime/issues/1101)).
 - `mcp-runtime setup` and `mcp-runtime update` can roll out a release that adds
   a platform image repository on an install whose bundled registry already
   requires repository-scoped pull credentials
