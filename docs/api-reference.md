@@ -477,6 +477,7 @@ GET  /api/v1/runtime/observability/traces            # Recent traces for one ser
 GET  /api/v1/runtime/teams                # Admin: all teams; user: caller memberships
 POST /api/v1/runtime/teams                # Admin-only team + namespace provisioning
 GET  /api/v1/runtime/teams/{team}         # Team metadata (admin/member)
+DELETE /api/v1/runtime/teams/{team}       # Admin-only; 204 on success, 404 if missing, 403 for non-admins. Removes the team, memberships and namespace record; the Kubernetes namespace and workloads are not removed
 GET  /api/v1/runtime/teams/{team}/members # List team memberships (admin/member)
 PUT  /api/v1/runtime/teams/{team}/members/{userID} # Admin/team-owner membership upsert
 DELETE /api/v1/runtime/teams/{team}/members/{userID}
