@@ -7,26 +7,9 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ## [Unreleased]
 
-### Security
+### Fixed
 
-- Proxy identities are approvable only from their own namespaces
-  ([#1089](https://github.com/tavric-labs/mcp-runtime/issues/1089)). The
-  workload approval policy pinned the Traefik and central MCP gateway SPIFFE
-  URIs but selected by issuer and requester only, so a `Certificate` created in
-  any namespace could obtain either identity. `mcp-workload-tls` now approves
-  DNS-name certificates only; `mcp-workload-tls-platform-proxies` allows both
-  proxy URIs in `mcp-platform`, and `mcp-workload-tls-server-ingress` allows
-  Traefik's URI in namespaces labelled `platform.mcpruntime.org/managed=true`
-  (the catalog and team namespaces Runtime manages), which keeps the
-  `MCP_CENTRAL_GATEWAY=false` rollback working. Operator action: re-apply
-  `config/cert-manager/approval-policies.yaml` and confirm all five policies
-  report `Ready=True`. An install with its own workload issuer and a
-  hand-maintained policy must make the same change itself: remove the proxy
-  URIs from the unscoped policy and add the two namespace-scoped policies, as
-  described in
-  [Connect clients](docs/connect-clients.md#enterprise-mtls-and-spiffe).
-  An `MCPServer` applied by hand to a namespace without the label no longer
-  gets a Traefik client certificate in rollback mode.
+- The gateway sidecar no longer logs `TLS handshake error ... EOF` for every kubelet probe on its mTLS port (about 18 lines a minute per server). Other handshake failures are still logged ([#1101](https://github.com/tavric-labs/mcp-runtime/issues/1101)).
 
 ## [0.26.0] - 2026-12-28
 
