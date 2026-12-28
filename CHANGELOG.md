@@ -9,6 +9,7 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ### Fixed
 
+- The gateway sidecar no longer logs `TLS handshake error ... EOF` for every kubelet probe on its mTLS port (about 18 lines a minute per server). Other handshake failures are still logged ([#1101](https://github.com/tavric-labs/mcp-runtime/issues/1101)).
 - An `MCPServer` whose stored object cannot be decoded is no longer dropped
   from server listings without a trace. It is listed with the new status
   `Invalid`, object metadata only and a message saying its spec could not be

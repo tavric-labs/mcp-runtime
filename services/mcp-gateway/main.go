@@ -171,6 +171,7 @@ func main() {
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      5 * time.Minute,
 		IdleTimeout:       60 * time.Second,
+		ErrorLog:          newServerErrorLog(log.Writer()),
 	}
 	tlsCertFile := strings.TrimSpace(os.Getenv("TLS_CERT_FILE"))
 	tlsKeyFile := strings.TrimSpace(os.Getenv("TLS_KEY_FILE"))
