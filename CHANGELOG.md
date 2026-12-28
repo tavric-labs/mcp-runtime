@@ -9,13 +9,7 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ### Fixed
 
-- Bundled Grafana now runs with Grafana Live disabled
-  (`GF_LIVE_MAX_CONNECTIONS=0`), so dashboard pages no longer retry the
-  `/grafana/api/live/ws` websocket and log `400` responses behind platform
-  sign-in. `mcp-runtime update` applies the setting to an existing installation
-  and restarts Grafana; streaming panels and live dashboard-change
-  notifications are not available
-  ([#1102](https://github.com/tavric-labs/mcp-runtime/issues/1102)).
+- The gateway sidecar no longer logs `TLS handshake error ... EOF` for every kubelet probe on its mTLS port (about 18 lines a minute per server). Other handshake failures are still logged ([#1101](https://github.com/tavric-labs/mcp-runtime/issues/1101)).
 
 ## [0.26.0] - 2026-12-28
 
