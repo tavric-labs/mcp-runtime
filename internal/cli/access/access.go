@@ -118,10 +118,16 @@ platform until you apply it. Use --tool to allow named tools and --side-effect
 to set what they may do: read, write or destructive.
 
 Name at least one of --agent-id, --human-id, --team-id or --subject-from-token-file.
+A grant to an agent also needs the agent's team ID. When you are signed in,
+--agent-id alone is enough: the team ID is looked up and written for you.
+Otherwise pass --team-id (see mcp-runtime agent get <agent-id>).
 
 Next step: mcp-runtime access grant apply --file grant.yaml`,
 		Example: `  mcp-runtime access grant init workspace-ops --server workspace-demo --namespace mcp-team-acme \
-    --agent-id agt_01arz3ndektsv4rrffq69g5fav --tool echo --tool add --output grant.yaml`,
+    --agent-id agt_01arz3ndektsv4rrffq69g5fav --tool echo --tool add --output grant.yaml
+  # Not signed in: name the agent's team ID yourself
+  mcp-runtime access grant init workspace-ops --server workspace-demo --namespace mcp-team-acme \
+    --agent-id agt_01arz3ndektsv4rrffq69g5fav --team-id <team-id> --tool echo --output grant.yaml`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.Name = args[0]
@@ -131,6 +137,7 @@ Next step: mcp-runtime access grant apply --file grant.yaml`,
 	bindAccessInitCommonFlags(cmd, &opts, "grant")
 	cmd.Flags().StringVar(&opts.SubjectFromTokenFile, "subject-from-token-file", "", "File containing a JWT; its sub claim becomes the human subject (grant to the identity a client will present; cannot be combined with --human-id)")
 	cmd.Flags().Lookup("trust").Usage = "Maximum trust level: low, medium, or high"
+	cmd.Flags().Lookup("team-id").Usage = "Team ID, not the slug; looked up from --agent-id when you are signed in (see mcp-runtime agent get <agent-id>)"
 	cmd.Flags().StringVar(&opts.Mode, "mode", "enforce", "Grant policy mode: enforce or monitor")
 	cmd.Flags().StringArrayVar(&opts.SideEffects, "side-effect", []string{"read"}, "Allowed side effect class: read, write, or destructive; repeat for multiple")
 	cmd.Flags().StringArrayVar(&opts.Tools, "tool", nil, "Tool name to allow; repeat for multiple tools")

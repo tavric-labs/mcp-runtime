@@ -726,6 +726,15 @@ mcp-runtime access grant init workspace-ops \
   --tool-rule create_task:deny:medium \
   --output grant.yaml
 
+# Not signed in: name the agent's team ID yourself
+mcp-runtime access grant init workspace-ops \
+  --server workspace-demo \
+  --namespace mcp-team-acme \
+  --agent-id agt_01arz3ndektsv4rrffq69g5fav \
+  --team-id <team-id> \
+  --tool echo \
+  --output grant.yaml
+
 # Validate then apply
 mcp-runtime server validate --metadata-dir .mcp --grant-file grant.yaml
 mcp-runtime access grant apply --file grant.yaml
@@ -739,6 +748,13 @@ mcp-runtime access grant enable  workspace-ops --namespace mcp-team-acme
 mcp-runtime access grant revoke-sessions workspace-ops --namespace mcp-team-acme
 mcp-runtime access grant delete  workspace-ops --namespace mcp-team-acme
 ```
+
+A grant to an agent also needs the agent's team ID. When you are signed in,
+`--agent-id` alone is enough: the team ID is looked up and written to
+`subject.teamID` for you. Otherwise the file is still written, with a warning,
+and `access grant apply` answers `API 422: agent is unknown, inactive, or
+outside the subject team` until you pass `--team-id` (see
+`mcp-runtime agent get <agent-id>`).
 
 `access grant list` and `access session list` (platform API) end each row with a
 `STATUS` column (`active`, `disabled`, `revoked` or `expired`; revoked and
@@ -1652,7 +1668,7 @@ mcp-runtime access grant init <name> [flags]
       --server-namespace string          Namespace of the server (default: the value of --namespace)
       --side-effect stringArray          Allowed side effect class: read, write, or destructive; repeat for multiple (default [read])
       --subject-from-token-file string   File containing a JWT; its sub claim becomes the human subject (grant to the identity a client will present; cannot be combined with --human-id)
-      --team-id string                   Team ID, not the slug (see mcp-runtime agent get <agent-id>)
+      --team-id string                   Team ID, not the slug; looked up from --agent-id when you are signed in (see mcp-runtime agent get <agent-id>)
       --tool stringArray                 Tool name to allow; repeat for multiple tools
       --tool-rule stringArray            Tool rule as name:allow|deny:low|medium|high; repeat for mixed trust or deny rules
       --trust string                     Maximum trust level: low, medium, or high (default "low")

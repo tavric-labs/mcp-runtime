@@ -42,6 +42,18 @@ type AccessManager struct {
 	logger  *zap.Logger
 	// useKube forces direct Kubernetes mode; when false, commands require platform API auth.
 	useKube bool
+	// agentLookup reads an agent from the platform directory so that grant init
+	// can fill the subject team. Nil means no directory is available.
+	agentLookup func(ctx context.Context, agentID string) (platformapi.Agent, error)
+}
+
+// platformAgentLookup is the call behind "mcp-runtime agent get <agent-id>".
+func platformAgentLookup(ctx context.Context, agentID string) (platformapi.Agent, error) {
+	client, err := platformapi.NewPlatformClient()
+	if err != nil {
+		return platformapi.Agent{}, err
+	}
+	return client.GetAgent(ctx, agentID)
 }
 
 // NewAccessManager creates an AccessManager with explicit dependencies (tests and advanced wiring).
@@ -51,7 +63,9 @@ func NewAccessManager(kubectl *core.KubectlClient, logger *zap.Logger) *AccessMa
 
 // DefaultAccessManager returns an AccessManager using the shared runtime clients.
 func DefaultAccessManager(runtime *core.Runtime) *AccessManager {
-	return NewAccessManager(runtime.KubectlClient(), runtime.Logger())
+	mgr := NewAccessManager(runtime.KubectlClient(), runtime.Logger())
+	mgr.agentLookup = platformAgentLookup
+	return mgr
 }
 
 // BindUseKubeFlag wires the shared --use-kube flag onto the command.
@@ -106,6 +120,12 @@ func (m *AccessManager) InitGrantManifest(opts accessManifestInitOptions) error 
 	if strings.TrimSpace(opts.Output) == "" {
 		opts.Output = "grant.yaml"
 	}
+	// The platform API accepts an agent grant only with the agent's own team
+	// (requireActiveAgent in runtime-api), so fill it when it was not given.
+	agentID, missingTeam := strings.TrimSpace(opts.AgentID), ""
+	if agentID != "" && strings.TrimSpace(opts.TeamID) == "" && !m.useKube {
+		opts.TeamID, missingTeam = m.agentTeamID(agentID)
+	}
 	body, err := buildAccessManifest(opts)
 	if err != nil {
 		return err
@@ -114,8 +134,30 @@ func (m *AccessManager) InitGrantManifest(opts accessManifestInitOptions) error 
 		return err
 	}
 	core.Success(fmt.Sprintf("Wrote access grant manifest to %s", opts.Output))
+	if missingTeam != "" {
+		hint("Warning: subject.teamID is missing (%s) and access grant apply rejects an agent grant without the agent's team ID. Find it with: mcp-runtime agent get %s, then run this command again with --team-id <team-id> --force.", missingTeam, agentID)
+	}
 	hint("Next: mcp-runtime access grant apply --file %s", opts.Output)
 	return nil
+}
+
+// agentTeamID returns the agent's team ID from the platform directory, or the
+// reason it could not be read. It never fails the command: grant init must
+// keep working without a platform session.
+func (m *AccessManager) agentTeamID(agentID string) (teamID, reason string) {
+	if m.agentLookup == nil {
+		return "", "no platform API is available to look up the agent's team"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	agent, err := m.agentLookup(ctx, agentID)
+	if err != nil {
+		return "", "could not look up the agent's team: " + strings.Join(strings.Fields(err.Error()), " ")
+	}
+	if strings.TrimSpace(agent.TeamID) == "" {
+		return "", "the platform returned no team for the agent"
+	}
+	return strings.TrimSpace(agent.TeamID), ""
 }
 
 func (m *AccessManager) InitSessionManifest(opts accessManifestInitOptions) error {
