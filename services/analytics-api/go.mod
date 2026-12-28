@@ -3,7 +3,7 @@ module mcp-analytics-api
 go 1.27.5
 
 require (
-	github.com/ClickHouse/clickhouse-go/v2 v2.52.0
+	github.com/ClickHouse/clickhouse-go/v2 v2.53.0
 	go.uber.org/automaxprocs v1.6.0
 	mcp-runtime v0.0.0
 )
