@@ -230,6 +230,7 @@ var (
 	ErrUpdateAborted             = newBaseError("update aborted", errx.CodeSetup, errx.DescSetup)
 	ErrUpdateRolloutFailed       = newBaseError("platform update rollout failed", errx.CodeSetup, errx.DescSetup)
 	ErrUpdateBuildFailed         = newBaseError("platform update image build failed", errx.CodeSetup, errx.DescSetup)
+	ErrUpdatePullScopeFailed     = newBaseError("widen registry pull credentials for update", errx.CodeSetup, errx.DescSetup)
 
 	// Cert errors.
 	ErrCertManagerNotInstalled     = newBaseError("cert-manager not installed", errx.CodeCert, errx.DescCert)

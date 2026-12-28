@@ -7,6 +7,28 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ## [Unreleased]
 
+### Fixed
+
+- `mcp-runtime setup` and `mcp-runtime update` can roll out a release that adds
+  a platform image repository on an install whose bundled registry already
+  requires repository-scoped pull credentials
+  ([#1098](https://github.com/tavric-labs/mcp-runtime/issues/1098)). Moving to
+  v0.26.0, setup created the `mcp-central-gateway` Deployment and then failed
+  after the rollout timeout with `ImagePullBackOff`, because the `mcp-platform`
+  pull credential did not cover the new repository. Before deploying or rolling
+  images, both commands now issue a wider namespace credential when the recorded
+  scope does not cover an image, using the administrator key the cluster already
+  holds; registry authentication itself is not changed. If that is not possible
+  they stop before changing any workload and print the
+  `mcp-runtime registry enable-auth --realm ... --pull-namespace <namespace>`
+  command to run. Pull Secrets now record their repositories in the
+  `mcpruntime.org/registry-credential-repositories` annotation. A credential
+  issued by an earlier release has no record, so the first setup run after this
+  change replaces the operator and platform namespace credentials once; the
+  replaced credentials stay valid until they expire. No reset or restore is
+  needed. See
+  [Release image repositories](docs/internals/registry-auth.md#release-image-repositories).
+
 ## [0.26.0] - 2026-12-28
 
 This release is breaking: MCP traffic now goes through a central gateway, and
