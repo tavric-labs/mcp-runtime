@@ -8,10 +8,14 @@ staging_issuer_policies() {
   [[ "$issuer" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && "$issuer" != mcp-runtime-ca ]] || return 1
   [[ "$domain" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] || return 1
   # Keep registry/analytics approval separate from the dedicated workload root.
-  # The additional policy set has distinct RBAC resource names as well.
-  sed "s/mcpruntime\.org/$domain/g" "$ROOT_DIR/config/cert-manager/approval-policies.yaml"
+  # The additional policy set has distinct RBAC resource names as well. The
+  # namespace label key platform.mcpruntime.org/managed is a product label, not
+  # the trust domain: rewriting it would stop the server-ingress policy from
+  # selecting any namespace.
+  local keep_label='/platform\.mcpruntime\.org\/managed/!'
+  sed "${keep_label}s/mcpruntime\.org/$domain/g" "$ROOT_DIR/config/cert-manager/approval-policies.yaml"
   printf '\n---\n'
-  sed -e "s/mcpruntime\.org/$domain/g" \
+  sed -e "${keep_label}s/mcpruntime\.org/$domain/g" \
     -e "s/mcp-runtime-ca/$issuer/g" \
     -e 's/mcp-session-certificates/staging-session-certificates/g' \
     -e 's/mcp-workload-tls/staging-workload-tls/g' \
@@ -58,7 +62,8 @@ YAML
     --version v0.28.0 -n cert-manager --wait --timeout 10m >/dev/null || return 1
   kubectl apply -f "$fixture/policies.yaml" >/dev/null || return 1
   local policy
-  for policy in mcp-session-certificates mcp-workload-tls mcp-public-acme staging-session-certificates staging-workload-tls staging-public-acme; do
+  for policy in mcp-session-certificates mcp-workload-tls mcp-workload-tls-platform-proxies mcp-workload-tls-server-ingress mcp-public-acme \
+    staging-session-certificates staging-workload-tls staging-workload-tls-platform-proxies staging-workload-tls-server-ingress staging-public-acme; do
     kubectl wait "certificaterequestpolicy/$policy" --for=condition=Ready --timeout=120s || return 1
   done
   kubectl -n cert-manager patch deploy cert-manager --type=json \
