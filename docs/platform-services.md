@@ -991,11 +991,15 @@ Two things on an existing install can stop setup from bringing the gateway up:
   again, and rerun setup.
 - **Registry pull scope.** When the bundled registry already requires scoped
   credentials, the `mcp-platform` pull credential was issued before the
-  `mcp-central-gateway` repository existed, and the gateway Pods stay in
-  `ImagePullBackOff` with a `403` from the token endpoint. Once setup has
-  created the Deployment, sign in as a platform administrator, run
-  `mcp-runtime registry enable-auth --realm <token URL> --allow-bundled-broker --pull-namespace mcp-platform`
-  ([registry authentication](internals/registry-auth.md)) and rerun setup.
+  `mcp-central-gateway` repository existed. Setup widens that credential before
+  it deploys the gateway
+  ([release image repositories](internals/registry-auth.md#release-image-repositories)).
+  If it cannot, it stops before deploying and prints the command to run as a
+  platform administrator:
+  `mcp-runtime registry enable-auth --realm <token URL> --allow-bundled-broker --pull-namespace mcp-platform`.
+  Setup from v0.26.0 itself does not widen the credential: its gateway Pods stay
+  in `ImagePullBackOff` with a `403` from the token endpoint until you run that
+  command and rerun setup.
 
 Servers keep their direct routes until a gateway replica is Ready, so MCP
 traffic continues while either is being fixed.

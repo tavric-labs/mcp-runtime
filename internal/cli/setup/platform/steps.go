@@ -243,6 +243,7 @@ func buildSetupSteps(ctx *SetupContext) []SetupStep {
 		WithIf(nativeRegistryAuthRequired(ctx.Plan, ctx.UsingExternalRegistry), registryBootstrapAuthStep{}).
 		With(operatorImageStep{}).
 		WithIf(ctx.Plan.DeployAnalytics, analyticsImageStep{}).
+		WithIf(nativeRegistryAuthRequired(ctx.Plan, ctx.UsingExternalRegistry), registryPullScopeStep{}).
 		With(deployOperatorStepCmd{}).
 		WithIf(ctx.Plan.DeployAnalytics, deployAnalyticsStep{}).
 		WithIf(ctx.Plan.DeployMCPAuthServer, mcpAuthServerStep{}).
