@@ -26,7 +26,7 @@ const pullScopeAnnotation = "mcpruntime.org/registry-credential-repositories"
 // describes. Other writers (runtime-api reissuing near expiry) replace the
 // credential and its id but keep unrelated annotations; a scope recorded for
 // a different credential is treated as unknown.
-const pullScopeCredentialAnnotation = "mcpruntime.org/registry-credential-repositories-for"
+const pullScopeCredentialAnnotation = "mcpruntime.org/registry-credential-repositories-for" // #nosec G101 -- Kubernetes annotation name, not credential material.
 
 const nativeRealmSuffix = "/api/v1/registry/token"
 
