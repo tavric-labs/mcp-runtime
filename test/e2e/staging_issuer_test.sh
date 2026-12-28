@@ -14,8 +14,9 @@ grep -q 'name: mcp-e2e-workload' "$TMP/policies.yaml"
 grep -q 'spiffe://e2e.mcpruntime.org/ns/\*/session/\*' "$TMP/policies.yaml"
 grep -q 'name: letsencrypt-staging' "$TMP/policies.yaml"
 # Setup issues the central gateway identity through cert-manager from the
-# workload issuer; both policy sets must allow it next to Traefik's, and the
-# session policy (runtime API requester) must not.
+# workload issuer; both policy sets must allow it next to Traefik's, only in
+# the platform-namespace policy, and the session policy (runtime API
+# requester) must not.
 central_uri='spiffe://e2e.mcpruntime.org/ns/mcp-platform/sa/mcp-central-gateway'
 [[ "$(grep -c "values: \[\"spiffe://e2e.mcpruntime.org/ns/kube-system/sa/traefik\", \"$central_uri\"\]" "$TMP/policies.yaml")" == 2 ]] || {
   echo 'workload TLS policies do not allow the central gateway SPIFFE URI' >&2; exit 1
@@ -23,6 +24,28 @@ central_uri='spiffe://e2e.mcpruntime.org/ns/mcp-platform/sa/mcp-central-gateway'
 [[ "$(grep -c "$central_uri" "$TMP/policies.yaml")" == 2 ]] || {
   echo 'the central gateway SPIFFE URI is allowed outside the workload TLS policies' >&2; exit 1
 }
+# A proxy identity is only approvable from a namespace-scoped policy (#1089):
+# the platform namespace, or a Runtime-managed server namespace for Traefik's.
+# The label key is a product label and must survive the trust-domain rewrite.
+python3 - "$TMP/policies.yaml" <<'PY'
+import re, sys
+docs = [d for d in open(sys.argv[1]).read().split("\n---\n") if "kind: CertificateRequestPolicy" in d]
+names = {re.search(r"^  name: (\S+)$", d, re.M).group(1): d for d in docs}
+want = {f"{p}-{s}" for p in ("mcp", "staging") for s in (
+    "session-certificates", "workload-tls", "workload-tls-platform-proxies", "workload-tls-server-ingress", "public-acme")}
+assert set(names) == want, sorted(names)
+for prefix in ("mcp", "staging"):
+    for name, doc in names.items():
+        proxy = "/sa/traefik" in doc.split("spec:", 1)[1] or "/sa/mcp-central-gateway" in doc.split("spec:", 1)[1]
+        scoped = "\n    namespace:\n" in doc
+        assert not proxy or scoped, f"{name} allows a proxy identity in every namespace"
+    assert 'matchNames: ["mcp-platform"]' in names[f"{prefix}-workload-tls-platform-proxies"]
+    ingress = names[f"{prefix}-workload-tls-server-ingress"]
+    assert 'matchLabels:\n        platform.mcpruntime.org/managed: "true"' in ingress, ingress
+    assert "mcp-central-gateway" not in ingress.split("spec:", 1)[1]
+    use = f'resourceNames: ["{prefix}-workload-tls", "{prefix}-workload-tls-platform-proxies", "{prefix}-workload-tls-server-ingress", "{prefix}-public-acme"]'
+    assert use in open(sys.argv[1]).read(), use
+PY
 # No automatic operator acknowledgement before live approval probes succeed.
 MCP_WORKLOAD_ISSUER_APPROVAL_ACK=true
 kubectl() { return 17; }

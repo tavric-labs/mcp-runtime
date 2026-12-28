@@ -1,17 +1,26 @@
 # cert-manager approver-policy policies for the MCP Runtime hosted platform.
 #
 # With cert-manager's default approver disabled, every CertificateRequest needs
-# a policy that approves it. These three policies cover everything the platform
+# a policy that approves it. These policies cover everything the platform
 # requests and, crucially, only the runtime API may obtain a session-bound
 # SPIFFE identity certificate (/ns/<namespace>/session/<name>):
 #
-#   mcp-session-certificates  requester: mcp-runtime-api   issuer: mcp-runtime-ca
-#   mcp-workload-tls          requester: cert-manager      issuer: mcp-runtime-ca
-#   mcp-public-acme           requester: cert-manager      issuer: letsencrypt-prod
+#   mcp-session-certificates           requester: mcp-runtime-api  issuer: mcp-runtime-ca    any namespace
+#   mcp-workload-tls                   requester: cert-manager     issuer: mcp-runtime-ca    any namespace, DNS names only
+#   mcp-workload-tls-platform-proxies  requester: cert-manager     issuer: mcp-runtime-ca    mcp-platform only
+#   mcp-workload-tls-server-ingress    requester: cert-manager     issuer: mcp-runtime-ca    Runtime-managed server namespaces only
+#   mcp-public-acme                    requester: cert-manager     issuer: letsencrypt-prod  any namespace
+#
+# A request is approved when ANY policy its requester may use allows it, so the
+# two proxy identities (Traefik and the central MCP gateway) must appear only
+# in policies that carry a namespace selector. Never add a URI to
+# mcp-workload-tls: it has no namespace selector.
 #
 # The trust domain (mcpruntime.org) and Traefik identity (kube-system/traefik)
 # must match MCP_TRUST_DOMAIN and MCP_INGRESS_CONTROLLER_* on the operator. The
 # central gateway identity is fixed: /ns/mcp-platform/sa/mcp-central-gateway.
+# The namespace label key platform.mcpruntime.org/managed is a fixed product
+# label, not the trust domain: leave it unchanged when replacing the domain.
 ---
 apiVersion: policy.cert-manager.io/v1alpha1
 kind: CertificateRequestPolicy
@@ -41,12 +50,31 @@ spec:
     isCA: false
     usages: ["digital signature", "key encipherment", "server auth", "client auth"]
     # Gateway server certificates and registry-internal TLS carry DNS names.
+    # No URI is allowed here: this policy applies in every namespace, and a
+    # proxy identity must only be issued where a namespace-scoped policy below
+    # allows it. Session URIs are deliberately not allowed either.
     dnsNames:
       values: ["*"]
-    # The only URIs cert-manager may request on its own are the two pinned
-    # proxy identities: Traefik and the central MCP gateway (setup issues the
-    # latter in the platform namespace). Session URIs are deliberately not
-    # allowed here.
+  selector:
+    issuerRef:
+      group: cert-manager.io
+      kind: ClusterIssuer
+      name: mcp-runtime-ca
+---
+# Setup issues the central gateway's certificate (its SPIFFE identity plus its
+# Service DNS names) and the certificate Traefik presents to it, both in the
+# platform namespace. Nothing outside that namespace may obtain the central
+# gateway identity.
+apiVersion: policy.cert-manager.io/v1alpha1
+kind: CertificateRequestPolicy
+metadata:
+  name: mcp-workload-tls-platform-proxies
+spec:
+  allowed:
+    isCA: false
+    usages: ["digital signature", "key encipherment", "server auth", "client auth"]
+    dnsNames:
+      values: ["*"]
     uris:
       values: ["spiffe://mcpruntime.org/ns/kube-system/sa/traefik", "spiffe://mcpruntime.org/ns/mcp-platform/sa/mcp-central-gateway"]
   selector:
@@ -54,6 +82,33 @@ spec:
       group: cert-manager.io
       kind: ClusterIssuer
       name: mcp-runtime-ca
+    namespace:
+      matchNames: ["mcp-platform"]
+---
+# With MCP_CENTRAL_GATEWAY=false (rollback) the operator issues one Traefik
+# client certificate per MCPServer in the server's own namespace. Runtime
+# labels every catalog and team namespace it manages (mcp-servers-*,
+# mcp-team-*) with platform.mcpruntime.org/managed=true; only those namespaces
+# may obtain Traefik's identity, as a client certificate with no other name.
+apiVersion: policy.cert-manager.io/v1alpha1
+kind: CertificateRequestPolicy
+metadata:
+  name: mcp-workload-tls-server-ingress
+spec:
+  allowed:
+    isCA: false
+    usages: ["digital signature", "key encipherment", "client auth"]
+    uris:
+      required: true
+      values: ["spiffe://mcpruntime.org/ns/kube-system/sa/traefik"]
+  selector:
+    issuerRef:
+      group: cert-manager.io
+      kind: ClusterIssuer
+      name: mcp-runtime-ca
+    namespace:
+      matchLabels:
+        platform.mcpruntime.org/managed: "true"
 ---
 apiVersion: policy.cert-manager.io/v1alpha1
 kind: CertificateRequestPolicy
@@ -103,7 +158,7 @@ rules:
   - apiGroups: ["policy.cert-manager.io"]
     resources: ["certificaterequestpolicies"]
     verbs: ["use"]
-    resourceNames: ["mcp-workload-tls", "mcp-public-acme"]
+    resourceNames: ["mcp-workload-tls", "mcp-workload-tls-platform-proxies", "mcp-workload-tls-server-ingress", "mcp-public-acme"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

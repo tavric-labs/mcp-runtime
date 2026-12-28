@@ -196,10 +196,27 @@ func serverInfoOwnedByPrincipal(server controlplane.ServerInfo, p principal) boo
 	return serverLabelsOwnedByPrincipal(server.Namespace, server.Labels, p)
 }
 
+// serverWritableByPrincipal authorizes a non-administrator to redeploy or
+// retire an existing server. The recorded owner may write. A server with no
+// recorded owner is writable only by a principal who owns its namespace:
+// permission to publish into a shared catalog is not ownership of the servers
+// already there, so an ownerless shared-catalog server is left to platform
+// administrators, whom the handlers admit before calling this.
 func serverWritableByPrincipal(server mcpv1alpha1.MCPServer, p principal) bool {
-	return serverLabelsOwnedByPrincipal(server.Namespace, server.Labels, p)
+	userID := strings.TrimSpace(p.UserID())
+	if userID == "" {
+		return false
+	}
+	if owner := strings.TrimSpace(server.Labels[platformUserIDLabel]); owner != "" {
+		return owner == userID
+	}
+	return principalOwnsNamespace(p, server.Namespace)
 }
 
+// serverLabelsOwnedByPrincipal attributes a server to a principal for the
+// active-server publish quota. It is not a write-authorization rule: it also
+// attributes an ownerless shared-catalog server to any publisher it is asked
+// about, which serverWritableByPrincipal deliberately does not.
 func serverLabelsOwnedByPrincipal(namespace string, serverLabels map[string]string, p principal) bool {
 	userID := strings.TrimSpace(p.UserID())
 	if userID == "" {
