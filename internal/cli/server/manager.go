@@ -869,7 +869,9 @@ func waitForDeployedServer(ctx context.Context, plat *platformapi.PlatformClient
 			if !serverStatusObservedForGeneration(servers[i], expectedGeneration) {
 				break
 			}
-			if strings.EqualFold(strings.TrimSpace(servers[i].Status), "Error") {
+			// Error is an operator rejection; Invalid means the control plane
+			// could not read the stored spec. Neither can become ready.
+			if status := strings.TrimSpace(servers[i].Status); strings.EqualFold(status, "Error") || strings.EqualFold(status, "Invalid") {
 				return platformapi.ServerListItem{}, core.NewWithBase(nil,
 					fmt.Sprintf("server %s in namespace %s failed to deploy (%s)", name, namespace, serverDeployStatusDetails(servers[i])))
 			}

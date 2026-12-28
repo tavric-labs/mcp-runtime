@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"mcp-runtime/pkg/access"
 	"mcp-runtime/pkg/topology"
 	"strings"
@@ -41,6 +42,11 @@ func (m *Manager) ListServers(ctx context.Context, namespace string) (ListServer
 // Kubernetes list filters. It falls back to legacy managed Deployments only
 // when the MCPServer resource is not served (NotFound or no kind match); any
 // other list error is returned.
+//
+// An MCPServer that cannot be decoded is neither dropped nor allowed to fail
+// the list: it is logged and returned as a metadata-only entry with status
+// ServerStatusInvalid, so callers that count servers (the publish quota) still
+// see it and one malformed object cannot block its namespace.
 func (m *Manager) ListServersWithOptions(ctx context.Context, namespace string, opts ListServersOptions) (ListServersResult, error) {
 	clients, err := m.requireClients()
 	if err != nil {
@@ -75,6 +81,9 @@ func (m *Manager) ListServersWithOptions(ctx context.Context, namespace string, 
 		for _, obj := range serverObjects.Items {
 			var mcpServer mcpv1alpha1.MCPServer
 			if convertErr := apiruntime.DefaultUnstructuredConverter.FromUnstructured(obj.Object, &mcpServer); convertErr != nil {
+				log.Printf("controlplane: MCPServer namespace %q name %q could not be decoded and is listed as %s with metadata only: %v",
+					obj.GetNamespace(), obj.GetName(), ServerStatusInvalid, convertErr)
+				servers = append(servers, invalidServerInfo(obj, deploymentStatus[obj.GetName()]))
 				continue
 			}
 			servers = append(servers, ServerInfoFromMCPServer(mcpServer, deploymentStatus[mcpServer.Name]))
@@ -117,6 +126,36 @@ func (m *Manager) ListServersWithOptions(ctx context.Context, namespace string, 
 		CRDError:               crdErr,
 		UsedDeploymentFallback: true,
 	}, nil
+}
+
+// invalidServerInfo is the listing entry for an MCPServer that could not be
+// decoded. It reads object metadata only, because nothing under spec or status
+// can be trusted, and it never reports a ready or connectable server even when
+// a Deployment from an earlier readable spec still has ready replicas.
+func invalidServerInfo(obj unstructured.Unstructured, deploymentStatus ServerDeploymentStatus) ServerInfo {
+	ready := deploymentStatus.Ready
+	if ready == "" {
+		ready = "0/0"
+	}
+	return ServerInfo{
+		Name:       obj.GetName(),
+		Namespace:  obj.GetNamespace(),
+		UID:        string(obj.GetUID()),
+		Ready:      ready,
+		Status:     ServerStatusInvalid,
+		Message:    "MCPServer spec could not be read; only object metadata is shown",
+		Labels:     obj.GetLabels(),
+		CreatedAt:  obj.GetCreationTimestamp().UTC().Format(time.RFC3339),
+		Generation: obj.GetGeneration(),
+		Prompts:    []mcpv1alpha1.InventoryItem{},
+		Resources:  []mcpv1alpha1.InventoryItem{},
+		Tasks:      []mcpv1alpha1.InventoryItem{},
+		RuntimeStatus: ServerRuntimeStatus{
+			Transport:       "unknown",
+			ConnectionState: "not_ready",
+			AuthSource:      "none",
+		},
+	}
 }
 
 func combineLabelSelectors(selectors ...string) string {

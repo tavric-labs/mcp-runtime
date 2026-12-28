@@ -63,6 +63,9 @@ type deps struct {
 	confirm      func(in io.Reader, out io.Writer, cluster ClusterInfo) (bool, error)
 	stdin        io.Reader
 	build        BuildOptions
+	// ensurePullScope widens scoped registry pull credentials for the images
+	// (by namespace) about to roll. Nil uses the cluster-held administrator key.
+	ensurePullScope func(ctx context.Context, cs kubernetes.Interface, required map[string][]string) error
 }
 
 func defaultDeps() deps {
@@ -305,6 +308,7 @@ func run(ctx context.Context, out io.Writer, opts Options, d deps) error {
 		}
 		plan.ImageBuilds = actions
 	}
+	pullScope := planPullScope(ctx, kh.Clientset, plan)
 
 	if !jsonOut {
 		writePlanText(out, plan)
@@ -367,6 +371,19 @@ func run(ctx context.Context, out io.Writer, opts Options, d deps) error {
 	progress := func(msg string) {
 		if !jsonOut {
 			fmt.Fprintln(out, msg)
+		}
+	}
+	// A workload whose image the namespace credential cannot pull would sit in
+	// ImagePullBackOff until the rollout timeout, so widen first and stop here
+	// when that is not possible.
+	if len(pullScope) > 0 {
+		progress("Widening registry pull credentials for the release images")
+		ensure := d.ensurePullScope
+		if ensure == nil {
+			ensure = ensurePullScopeDefault
+		}
+		if err := ensure(ctx, kh.Clientset, pullScope); err != nil {
+			return core.WrapWithBase(core.ErrUpdatePullScopeFailed, err, fmt.Sprintf("%v; no workload was changed", err))
 		}
 	}
 	if opts.Build {

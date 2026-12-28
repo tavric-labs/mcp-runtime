@@ -96,6 +96,10 @@ components:
     resourceHistoryToken: true
     args:
       - --enable-feature=exemplar-storage
+  # Grafana Live is disabled; it is not a supported route behind the session proxy.
+  grafana:
+    env:
+      GF_LIVE_MAX_CONNECTIONS: "0"
   # ES256 token keys replace the shared JWT_SECRET. The Secrets that hold the keys
   # are provisioned by update before any of these Deployments roll.
   platform-api:

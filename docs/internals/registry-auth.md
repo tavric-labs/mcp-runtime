@@ -27,8 +27,13 @@ The step runs after the post-setup verification gate. It reads a platform
 administrator key from the platform-api credentials Secret, so no CLI login is
 needed. A failure fails setup. Fix the cause and rerun setup: activation resumes
 and never turns backend authentication off. A rerun against a registry that
-already enforces tokens leaves it unchanged; rotate node credentials with
-`registry enable-auth --pull-namespace` (see below).
+already enforces tokens leaves the registry unchanged; rotate node credentials
+with `registry enable-auth --pull-namespace` (see below).
+
+A rerun does widen node credentials when the release needs it. Before setup
+deploys the operator and platform workloads, it compares the images it is about
+to run in each platform namespace with the repositories that namespace's
+credential may read (see [Release image repositories](#release-image-repositories)).
 
 Test mode and plain-HTTP lab installs keep an unauthenticated backend. Setup
 warns about this. The registry NetworkPolicy is then the only barrier between
@@ -70,6 +75,39 @@ expiry or administrative revocation with
 `DELETE /api/v1/registry/pull-credentials?id=rp_...`; already issued bearer tokens
 remain valid for at most five minutes. New credentials are returned only once
 by the admin-only POST endpoint, with `Cache-Control: no-store`.
+
+### Release image repositories
+
+A node credential reads only the repositories it was issued for, so a release
+that adds a platform image repository (for example `mcp-central-gateway` in
+`mcp-platform`) needs a wider credential before the new workload can pull.
+`mcp-runtime setup` and `mcp-runtime update` handle this on a registry that
+already enforces tokens:
+
+- Each credential's repositories are recorded on its pull Secret in the
+  `mcpruntime.org/registry-credential-repositories` annotation.
+- Before deploying or rolling images, the command checks the bundled-registry
+  images it is about to run in each platform namespace against that record. When
+  one is not covered, it issues one new credential for the namespace, scoped to
+  the repositories its workloads run now, the recorded ones, the new ones and
+  the shared platform images, and replaces the pull Secret. It uses the
+  administrator key and token realm already held by the cluster, so no CLI
+  login is needed. Nothing is issued when the record already covers the images.
+- A credential issued by an earlier release has no record. Setup replaces it
+  once, the first time it runs with images from the bundled registry. Update
+  assumes it covers the repositories the namespace's workloads already run and
+  replaces it only for a repository no workload uses yet. `update --dry-run`
+  lists the namespaces it would widen under **Warnings**.
+- The registry Deployment and its authentication settings are not touched. The
+  replaced credential stays valid until expiry or revocation, as with any
+  rotation.
+
+If the credential cannot be widened (for example the platform API is
+unreachable), the command stops before it changes any workload and prints the
+rotation command for that namespace:
+`mcp-runtime registry enable-auth --realm <realm> --pull-namespace <namespace>`
+(add `--allow-bundled-broker` when platform-api is served by this registry).
+Run it as a platform administrator, then run setup or update again.
 
 Activation also rotates service admin keys found in legacy namespace pull
 Secrets across their owner Secrets and compatibility mirrors, and rolls their

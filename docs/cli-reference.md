@@ -520,6 +520,10 @@ the organization catalog, the personal namespace, and
 the user's teams. Admins see all servers. The output includes each server's
 namespace to distinguish servers with the same name.
 
+A server whose stored `MCPServer` object cannot be read is listed with status
+`Invalid` and its metadata only (name, namespace, age). It still counts toward
+the owner's active-server limit until it is repaired or deleted.
+
 Use `server list --team acme` to filter to one authorized team. `--team` accepts
 a team slug such as `acme`, not a Kubernetes namespace such as `mcp-team-acme`.
 Read authorization still applies, including when selecting a team explicitly.

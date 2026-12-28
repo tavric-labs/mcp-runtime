@@ -87,7 +87,7 @@ flowchart LR
 
 ### Status
 
-`MCPServer.status` exposes `phase`, `message`, `conditions[]`, and per-resource readiness booleans `deploymentReady`, `serviceReady`, `ingressReady`, `gatewayReady`, `policyReady`, plus `canaryReady` for canary rollouts. Authorized runtime server list/get responses include the status message and conditions; an operator `Error` takes precedence over an older Deployment's ready replicas. `MCPAccessGrant` exposes `phase`, `message`, and `conditions[]`. Session management responses retain their existing status representation; sessions have no Kubernetes status subresource.
+`MCPServer.status` exposes `phase`, `message`, `conditions[]`, and per-resource readiness booleans `deploymentReady`, `serviceReady`, `ingressReady`, `gatewayReady`, `policyReady`, plus `canaryReady` for canary rollouts. Authorized runtime server list/get responses include the status message and conditions; an operator `Error` takes precedence over an older Deployment's ready replicas. A list entry with status `Invalid` is an `MCPServer` whose stored object could not be decoded: it carries object metadata only (`name`, `namespace`, `uid`, `labels`, `created_at`, `generation`) with a `message`, has no endpoint, connect snippet or live inventory, is never reported as ready, and counts toward its owner's active-server limit. `MCPAccessGrant` exposes `phase`, `message`, and `conditions[]`. Session management responses retain their existing status representation; sessions have no Kubernetes status subresource.
 
 ### MCPServer example
 

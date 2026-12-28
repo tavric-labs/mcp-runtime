@@ -232,6 +232,10 @@ type SetupDeps struct {
 	// EnableNativeRegistryAuth turns on Distribution token authentication for
 	// the bundled registry backend on production-shaped installs (#531).
 	EnableNativeRegistryAuth func(logger *zap.Logger, realm string) error
+	// EnsureRegistryPullScope widens namespace pull credentials, on a registry
+	// that already enforces them, to the images (by namespace) this setup run
+	// is about to deploy (#1098).
+	EnsureRegistryPullScope func(logger *zap.Logger, required map[string][]string) error
 }
 
 func (d SetupDeps) withDefaults(logger *zap.Logger) SetupDeps {
@@ -322,6 +326,9 @@ func (d SetupDeps) withDefaults(logger *zap.Logger) SetupDeps {
 	}
 	if d.EnableNativeRegistryAuth == nil {
 		d.EnableNativeRegistryAuth = enableNativeRegistryAuthClientGo
+	}
+	if d.EnsureRegistryPullScope == nil {
+		d.EnsureRegistryPullScope = ensureRegistryPullScopeClientGo
 	}
 	if d.ConfigureProvisionedRegistryEnv == nil {
 		d.ConfigureProvisionedRegistryEnv = configureProvisionedRegistryEnv

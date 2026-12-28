@@ -42,6 +42,11 @@ describe("apiURL", () => {
       "/api/ui/v1/runtime/servers?namespace=mcp-servers-org"
     );
     expect(apiURL("/runtime/tools", "/api/v1")).toBe("/api/ui/v1/runtime/tools");
+    // The server inspector reads one server; without the session proxy the
+    // signed-in browser has no credential for it and gets a 401.
+    expect(apiURL("/runtime/servers/mcp-servers-org/demo", "/api/v1")).toBe(
+      "/api/ui/v1/runtime/servers/mcp-servers-org/demo"
+    );
     expect(apiURL("/runtime/server-events", "/api/v1")).toBe("/api/ui/v1/runtime/server-events");
     expect(apiURL("/runtime/observability/prometheus/query?namespace=team-a&server=demo", "/api/v1")).toBe(
       "/api/ui/v1/runtime/observability/prometheus/query?namespace=team-a&server=demo"
@@ -56,9 +61,6 @@ describe("apiURL", () => {
 
   it("keeps unmigrated paths on the public API base", () => {
     expect(apiURL("/runtime/policy", "/api/v1")).toBe("/api/v1/runtime/policy");
-    expect(apiURL("/runtime/servers/mcp-servers-org/demo", "/api/v1")).toBe(
-      "/api/v1/runtime/servers/mcp-servers-org/demo"
-    );
   });
 
   it("routes the Phase 4 admin reads through the session proxy", () => {
