@@ -977,6 +977,25 @@ workload ClusterIssuer into `mcp-platform`:
 - `mcp-central-gateway-traefik-client-mtls`: the client certificate Traefik
   presents to the central gateway.
 
+Two things on an existing install can stop setup from bringing the gateway up:
+
+- **Certificate approval.** With cert-manager's default approver off, the
+  policy for the workload issuer must allow the central gateway URI as well as
+  Traefik's ([approval policies](connect-clients.md)). Otherwise setup fails
+  with `central gateway certificate mcp-central-gateway-tls is not Ready`. Add
+  the URI, delete the Certificate that was never issued so it is requested
+  again, and rerun setup.
+- **Registry pull scope.** When the bundled registry already requires scoped
+  credentials, the `mcp-platform` pull credential was issued before the
+  `mcp-central-gateway` repository existed, and the gateway Pods stay in
+  `ImagePullBackOff` with a `403` from the token endpoint. Once setup has
+  created the Deployment, sign in as a platform administrator, run
+  `mcp-runtime registry enable-auth --realm <token URL> --allow-bundled-broker --pull-namespace mcp-platform`
+  ([registry authentication](internals/registry-auth.md)) and rerun setup.
+
+Servers keep their direct routes until a gateway replica is Ready, so MCP
+traffic continues while either is being fixed.
+
 Each hop then accepts exactly one peer: the central gateway accepts only
 Traefik, and each sidecar accepts only the central gateway. The central gateway
 relays the verified-identity header unchanged and never sets it. Without

@@ -408,7 +408,11 @@ The release that introduces the
 adapter certificates, its certificates. Run `setup` with the existing profile
 first, then `update`
 ([steps](troubleshooting.md#update-refuses-central-mcp-gateway-setup-required)).
-No data reset or restore is involved. With adapter certificates, expect a short
+No data reset or restore is involved. An install with its own workload issuer
+or with registry authentication already on needs two more steps, described
+under [central MCP gateway](platform-services.md#central-mcp-gateway): allow the
+gateway's URI in the issuer's approval policy, and reissue the `mcp-platform`
+pull credential. With adapter certificates, expect a short
 period of denied MCP requests per server while its Pods restart to accept the
 central gateway as their peer. After setup, confirm that each server's
 `CentralRouteReady` condition is `True` and repeat the allowed and denied
