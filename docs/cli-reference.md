@@ -282,7 +282,7 @@ are examples, not an exhaustive list:
 
 | Flag | Commands |
 |---|---|
-| `--json` (boolean) | `access explain`, `user deactivate` |
+| `--json` (boolean) | `access explain`, `team delete`, `user deactivate` |
 | `--output json` (also `-o json` where shown; `catalog` and `server connect-config` also take `yaml`) | `catalog tool`, `catalog tools`, `server logs`, `server metrics`, `server connect-config`, `update`, `adapter service status` |
 
 On `server generate`, `access grant init` and `access session init`, `--output`
@@ -1023,6 +1023,18 @@ or update their team role.
 `team create --json` prints `{id, slug, name, namespace}` and `team user remove --json`
 prints `{team, user_id, removed}`.
 
+`mcp-runtime team delete <team-slug> --yes` deletes a team. The team, its
+memberships and its namespace record are removed from the platform, so the team
+leaves every list and its members lose access to it. You must be a platform
+administrator. This cannot be undone here, so `--yes` is required; without it
+the command stops and says what will be removed. `--json` prints
+`{team, deleted}`. The team's Kubernetes namespace stays, with the MCP servers,
+grants and sessions in it, and the team's agents are not deactivated. Delete the
+servers and deactivate the agents first if they should stop. The platform does
+not refuse to delete a team that still has servers, agents or members. An
+unknown slug reports that the team was not found, and a non-administrator is
+told that only platform administrators can delete teams.
+
 > Full guide: [Multi-team isolation](teams-and-access.md)
 
 ```bash
@@ -1040,6 +1052,9 @@ MCP_PLATFORM_API_PROFILE=admin mcp-runtime team user add acme <user-id> --role m
 MCP_PLATFORM_API_PROFILE=admin mcp-runtime team user remove acme <user-id>
 
 MCP_PLATFORM_API_PROFILE=admin mcp-runtime team user list acme
+
+# Delete a team's platform record. Its Kubernetes namespace and servers stay.
+MCP_PLATFORM_API_PROFILE=admin mcp-runtime team delete acme --yes
 ```
 
 `team user create` prompts twice for a hidden password. For automation, pass it
@@ -2081,6 +2096,11 @@ Manage teams and their members.
 mcp-runtime team create <team-slug> [flags]
       --json          Print the created team as JSON
       --name string   Display name for the team (defaults to slug)
+
+# Delete a team from the platform
+mcp-runtime team delete <team-slug> [flags]
+      --json   Print the deletion result as JSON
+      --yes    Confirm deleting the team
 
 # List teams
 mcp-runtime team list [flags]

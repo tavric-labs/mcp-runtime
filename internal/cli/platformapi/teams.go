@@ -134,6 +134,24 @@ func (c *PlatformClient) CreateTeam(ctx context.Context, slug, name string) (Tea
 	return out.Team, nil
 }
 
+// DeleteTeam soft-deletes a team's platform record. The API answers 204 with no body.
+func (c *PlatformClient) DeleteTeam(ctx context.Context, slug string) error {
+	rel := "/runtime/teams/" + url.PathEscape(strings.TrimSpace(slug))
+	resp, err := c.do(ctx, http.MethodDelete, rel, "", nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	body, err := readBody(resp.Body)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return httpAPIError(resp.StatusCode, body)
+	}
+	return nil
+}
+
 func (c *PlatformClient) CreateUser(ctx context.Context, email, password, role string) (PlatformUser, error) {
 	payload := map[string]string{
 		"email":    strings.TrimSpace(email),

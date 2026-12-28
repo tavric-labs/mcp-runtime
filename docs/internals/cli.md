@@ -222,7 +222,7 @@ Tests: `adapter/adapter_test.go`, `adapter/mtls_test.go`, and
 ## Team
 
 `internal/cli/team/` owns platform team commands. `team list`, `team create`,
-and `team user` call the platform API through `internal/cli/platformapi`.
+`team delete` and `team user` call the platform API through `internal/cli/platformapi`.
 `team init` is hidden and deprecated; use `team create`.
 
 Team behavior spans CLI and API code: platform-backed team creation and

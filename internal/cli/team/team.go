@@ -61,21 +61,22 @@ func NewWithManager(mgr *Manager) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "team",
 		Short: "Manage teams and their members",
-		Long: `Create and list teams, and manage who belongs to them.
+		Long: `Create, list and delete teams, and manage who belongs to them.
 
 A team has a slug (a short team ID, used in commands) and a namespace, which is
 where its MCP servers live.
 
 Sign in first: mcp-runtime auth login --api-url <platform-url>
-Only platform administrators can create teams. Administrators and team owners
-can change a team's members.
+Only platform administrators can create and delete teams. Administrators and
+team owners can change a team's members.
 
 In the console: Teams
 
 Next: mcp-runtime team user create <team-slug> --email <email> --role owner`,
 		Example: `  mcp-runtime team list
   mcp-runtime team create <team-slug> --name "Acme Corp"
-  mcp-runtime team user list <team-slug>`,
+  mcp-runtime team user list <team-slug>
+  mcp-runtime team delete <team-slug> --yes`,
 	}
 
 	var listOutput string
@@ -114,6 +115,34 @@ Next: mcp-runtime team user create <team-slug> --email <email> --role owner`,
 	}
 	createCmd.Flags().StringVar(&name, "name", "", "Display name for the team (defaults to slug)")
 	createCmd.Flags().BoolVar(&createJSON, "json", false, "Print the created team as JSON")
+
+	var deleteYes, deleteJSON bool
+	deleteCmd := &cobra.Command{
+		Use:   "delete <team-slug>",
+		Short: "Delete a team from the platform",
+		Long: `Delete a team. The team, its memberships and its namespace record are removed
+from the platform, so the team leaves every list and its members lose access to
+it. You must be a platform administrator. This cannot be undone here, so --yes
+is required.
+
+The team's Kubernetes namespace stays, with the MCP servers, grants and sessions
+in it, and the team's agents are not deactivated. Delete the servers and
+deactivate the agents first if they should stop:
+  mcp-runtime server list --team <team-slug>
+  mcp-runtime agent list <team-slug>
+
+Find the slug with: mcp-runtime team list
+
+In the console: Teams`,
+		Example: `  mcp-runtime team delete <team-slug> --yes
+  mcp-runtime team delete <team-slug> --yes --json`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return mgr.DeleteTeam(args[0], deleteYes, deleteJSON)
+		},
+	}
+	deleteCmd.Flags().BoolVar(&deleteYes, "yes", false, "Confirm deleting the team")
+	deleteCmd.Flags().BoolVar(&deleteJSON, "json", false, "Print the deletion result as JSON")
 
 	var userEmail string
 	var userUsername string
@@ -238,6 +267,6 @@ In the console: Teams`,
 		},
 	}
 
-	cmd.AddCommand(listCmd, createCmd, userCmd, initCmd)
+	cmd.AddCommand(listCmd, createCmd, deleteCmd, userCmd, initCmd)
 	return cmd
 }

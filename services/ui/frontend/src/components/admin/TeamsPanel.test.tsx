@@ -420,3 +420,106 @@ describe("team usability", () => {
     expect(notice).toHaveTextContent("Send them the temporary password privately");
   });
 });
+
+describe("team deletion", () => {
+  // Serves the directory without a team once its DELETE has succeeded.
+  function stubDeletableTeams(failure?: { status: number; body: unknown }) {
+    const { fetchMock } = stubTeams();
+    const read = fetchMock.getMockImplementation()!;
+    const deleted = new Set<string>();
+    fetchMock.mockImplementation(async (input, ...args) => {
+      const init = args[0] as RequestInit | undefined;
+      const url = String(input);
+      const match = url.match(/\/runtime\/teams\/([^/?]+)$/);
+      if (init?.method === "DELETE" && match) {
+        if (failure) return { ok: false, status: failure.status, text: async () => JSON.stringify(failure.body) } as Response;
+        deleted.add(decodeURIComponent(match[1]));
+        return { ok: true, status: 204, text: async () => "", json: async () => ({}) } as Response;
+      }
+      if (/\/runtime\/teams$/.test(url)) {
+        return { ok: true, status: 200, json: async () => ({ teams: TEAMS.teams.filter((team) => !deleted.has(team.slug)) }) } as unknown as Response;
+      }
+      return read(input);
+    });
+    const deletes = () => fetchMock.mock.calls.filter((call) => (call[1] as RequestInit)?.method === "DELETE").map((call) => String(call[0]));
+    return { fetchMock, deletes };
+  }
+
+  it("offers Delete team to a platform administrator with the CLI equivalent", async () => {
+    stubDeletableTeams();
+    renderTeams();
+    await screen.findByTestId("team-members-table");
+    expect(screen.getByTestId("team-delete")).toHaveAccessibleName("Delete team Acme");
+    expect(screen.getByTestId("team-overview")).toHaveTextContent("Same from the CLI: mcp-runtime team delete acme --yes");
+  });
+
+  it("hides Delete team from a team owner managing their own team", async () => {
+    stubDeletableTeams();
+    render(
+      <AppProviders>
+        <TeamsPanel onSignIn={() => {}} managedTeams={[TEAMS.teams[0]]} initialTeam="acme" />
+      </AppProviders>
+    );
+    await screen.findByTestId("team-members-table");
+    expect(screen.queryByTestId("team-delete")).not.toBeInTheDocument();
+    expect(screen.getByTestId("team-overview")).not.toHaveTextContent("team delete");
+  });
+
+  it("says what stays behind, then deletes, reports it and refreshes the directory", async () => {
+    const user = userEvent.setup();
+    const { deletes } = stubDeletableTeams();
+    renderTeams();
+    await screen.findByTestId("team-members-table");
+
+    await user.click(screen.getByTestId("team-delete"));
+    const dialog = await screen.findByTestId("teams-confirm");
+    expect(dialog).toHaveTextContent("Delete team Acme?");
+    expect(dialog).toHaveTextContent("lose access to the team");
+    expect(dialog).toHaveTextContent("Kubernetes namespace mcp-team-acme is not removed");
+    expect(dialog).toHaveTextContent("agents are not deactivated");
+    expect(screen.getByTestId("teams-confirm-cancel")).toHaveFocus();
+    expect(deletes()).toHaveLength(0);
+
+    await user.click(screen.getByTestId("teams-confirm-yes"));
+    const notice = await screen.findByTestId("teams-action-notice");
+    expect(notice).toHaveTextContent('Team "Acme" deleted.');
+    expect(notice).toHaveTextContent("mcp-team-acme");
+    expect(deletes()).toHaveLength(1);
+    expect(deletes()[0]).toMatch(/\/runtime\/teams\/acme$/);
+    expect(screen.queryByTestId("teams-confirm")).not.toBeInTheDocument();
+    // The refetched directory no longer lists the team and the selection moves on.
+    await waitFor(() => expect(within(screen.getByTestId("teams-table")).queryByText("Acme")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Members of Globex" })).toBeInTheDocument());
+    expect(screen.queryByTestId("teams-action-error")).not.toBeInTheDocument();
+  });
+
+  it("issues nothing when the confirmation is cancelled", async () => {
+    const user = userEvent.setup();
+    const { deletes } = stubDeletableTeams();
+    renderTeams();
+    await screen.findByTestId("team-members-table");
+
+    await user.click(screen.getByTestId("team-delete"));
+    await user.click(await screen.findByTestId("teams-confirm-cancel"));
+    expect(screen.queryByTestId("teams-confirm")).not.toBeInTheDocument();
+    expect(deletes()).toHaveLength(0);
+    expect(screen.queryByTestId("teams-action-notice")).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("teams-table")).getByText("Acme")).toBeInTheDocument();
+  });
+
+  it("shows the API reason and keeps the team when deletion fails", async () => {
+    const user = userEvent.setup();
+    const { deletes } = stubDeletableTeams({ status: 500, body: { error: "failed to delete team" } });
+    renderTeams();
+    await screen.findByTestId("team-members-table");
+
+    await user.click(screen.getByTestId("team-delete"));
+    await user.click(await screen.findByTestId("teams-confirm-yes"));
+    expect(await screen.findByTestId("teams-action-error")).toHaveTextContent(/failed to delete team/i);
+    expect(deletes()).toHaveLength(1);
+    expect(screen.queryByTestId("teams-action-notice")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("teams-confirm")).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("teams-table")).getByText("Acme")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Members of Acme" })).toBeInTheDocument();
+  });
+});
