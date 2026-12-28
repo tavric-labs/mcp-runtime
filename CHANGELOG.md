@@ -17,6 +17,18 @@ reference platform follows the
 
 ### Added
 
+- MCP tool annotation hints
+  ([#952](https://github.com/tavric-labs/mcp-runtime/issues/952)): the platform
+  now reads `readOnlyHint`, `destructiveHint`, `idempotentHint` and
+  `openWorldHint` from a server's `tools/list` and shows what they suggest.
+  `catalog tools` has a `HINT` column and a `--hint-review` filter, the tools
+  API returns `hints` per tool, `server validate --from-server` warns when a
+  declared side effect disagrees with the annotation, and `server init
+  --from-server` seeds a tool the server marks as writing or destructive with
+  that side effect instead of `read`. Annotations are the server's claims: they
+  are never enforced, never grant access and never lower a declared side
+  effect. To accept one, set the tool's `sideEffect` in `.mcp/servers.yaml` and
+  deploy again.
 - Central MCP gateway
   ([#1006](https://github.com/tavric-labs/mcp-runtime/issues/1006)): `setup`
   now deploys `mcp-central-gateway` (two replicas in `mcp-platform`), and every

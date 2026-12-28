@@ -15,6 +15,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"mcp-runtime/pkg/policy"
 )
 
 // decodeMCPResponse reads an HTTP response that is either plain JSON or
@@ -88,9 +90,18 @@ type mcpDiscoverResult struct {
 
 type mcpToolsListResult struct {
 	Tools []struct {
-		Name        string `json:"name"`
-		Description string `json:"description"`
+		Name        string                  `json:"name"`
+		Description string                  `json:"description"`
+		Annotations *policy.ToolAnnotations `json:"annotations"`
 	} `json:"tools"`
+}
+
+// DiscoveredTool is one tool a running MCP server listed. Annotations are the
+// behaviour hints it advertised, nil when it sent none. They are the server's
+// claims: they suggest a classification and are never enforced.
+type DiscoveredTool struct {
+	Name        string
+	Annotations *policy.ToolAnnotations
 }
 
 // normalizeMCPURL ensures the URL has an explicit path. If the parsed URL has
@@ -120,7 +131,24 @@ func DiscoverToolsFromServer(serverURL string) ([]string, error) {
 	return discoverToolsFromServer(serverURL, &http.Client{Timeout: 10 * time.Second})
 }
 
+// DiscoverTools is DiscoverToolsFromServer with each tool's advertised hints.
+func DiscoverTools(serverURL string) ([]DiscoveredTool, error) {
+	return discoverTools(serverURL, &http.Client{Timeout: 10 * time.Second})
+}
+
 func discoverToolsFromServer(serverURL string, client *http.Client) ([]string, error) {
+	tools, err := discoverTools(serverURL, client)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(tools))
+	for _, tool := range tools {
+		names = append(names, tool.Name)
+	}
+	return names, nil
+}
+
+func discoverTools(serverURL string, client *http.Client) ([]DiscoveredTool, error) {
 	endpoint, err := normalizeMCPURL(serverURL)
 	if err != nil {
 		return nil, err
@@ -226,7 +254,7 @@ func discoverToolsFromServer(serverURL string, client *http.Client) ([]string, e
 	}
 
 	seen := make(map[string]struct{}, len(result.Tools))
-	names := make([]string, 0, len(result.Tools))
+	tools := make([]DiscoveredTool, 0, len(result.Tools))
 	for _, t := range result.Tools {
 		name := strings.TrimSpace(t.Name)
 		if name == "" {
@@ -236,9 +264,40 @@ func discoverToolsFromServer(serverURL string, client *http.Client) ([]string, e
 			continue
 		}
 		seen[name] = struct{}{}
-		names = append(names, name)
+		tool := DiscoveredTool{Name: name}
+		if t.Annotations.Declared() {
+			tool.Annotations = t.Annotations
+		}
+		tools = append(tools, tool)
 	}
-	return names, nil
+	return tools, nil
+}
+
+// seedDiscoveredTools merges tools discovered from a running server into the
+// --tool and --tool-spec lists that server init writes. A discovered tool is
+// seeded as read, the default, unless its hints suggest write or destructive;
+// then it is seeded at low trust with that side effect, so a hint can only
+// make the starting classification stricter. hinted lists those tools for the
+// owner to review.
+func seedDiscoveredTools(discovered []DiscoveredTool, tools, specs []string) (outTools, outSpecs, hinted []string) {
+	outSpecs = append([]string{}, specs...)
+	seen := map[string]struct{}{}
+	for _, tool := range discovered {
+		seen[tool.Name] = struct{}{}
+		suggested := policy.SuggestFromAnnotations(tool.Annotations).SideEffect
+		if suggested == policy.SideEffectWrite || suggested == policy.SideEffectDestructive {
+			outSpecs = append(outSpecs, tool.Name+":low:"+suggested)
+			hinted = append(hinted, tool.Name+"="+suggested)
+			continue
+		}
+		outTools = append(outTools, tool.Name)
+	}
+	for _, name := range tools {
+		if _, ok := seen[strings.TrimSpace(name)]; !ok {
+			outTools = append(outTools, name)
+		}
+	}
+	return outTools, outSpecs, hinted
 }
 
 func hasRecognizedModernProtocolError(resp *mcpResponse) bool {

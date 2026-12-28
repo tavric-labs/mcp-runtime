@@ -39,6 +39,13 @@ Requires mcp-runtime auth login. In the console: Servers.`,
 requires and its side effect. Drift is declared (expected), missing (declared
 but not reported live) or ungoverned (served but never declared).
 
+A HINT column appears when a running server advertises, in its MCP tool
+annotations, a side effect that differs from the managed value: suggest (no
+managed value yet), raise (the server advertises a more severe side effect) or
+downgrade_blocked (less severe; the managed value is kept). Annotations are the
+server's claims. They never change what is enforced: to accept one, set the
+tool's sideEffect in servers.yaml and deploy again.
+
 Requires mcp-runtime auth login. Description, endpoint and connect config appear
 with -o json. In the console: Servers.`,
 		Example: `  mcp-runtime catalog tools
@@ -78,6 +85,7 @@ type catalogFilters struct {
 	SideEffect string
 	Risk       string
 	Drift      string
+	HintReview string
 	Output     string
 }
 
@@ -90,6 +98,7 @@ func bindToolFilterFlags(cmd *cobra.Command, filters *catalogFilters) {
 	cmd.Flags().StringVar(&filters.Trust, "trust", "", "Required trust filter: low, medium, high")
 	cmd.Flags().StringVar(&filters.Risk, "risk", "", "Informational risk level filter: low, medium, high")
 	cmd.Flags().StringVar(&filters.Drift, "drift", "", "Drift filter: declared, ungoverned, missing")
+	cmd.Flags().StringVar(&filters.HintReview, "hint-review", "", "Server annotation filter: suggest, raise, downgrade_blocked, match")
 	cmd.Flags().StringVarP(&filters.Output, "output", "o", "table", "Output format: table, json, yaml")
 }
 
@@ -173,6 +182,7 @@ func (f catalogFilters) queryMap() map[string]string {
 		"side_effect": f.SideEffect,
 		"risk":        f.Risk,
 		"drift":       f.Drift,
+		"hint_review": f.HintReview,
 	}
 }
 
@@ -190,9 +200,22 @@ func printToolRows(rows []platformapi.RuntimeToolRow, output string, filtered bo
 	switch strings.ToLower(strings.TrimSpace(output)) {
 	case "", "table":
 		tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-		_, _ = fmt.Fprintln(tw, "TOOL\tSERVER\tNAMESPACE\tTRUST\tSIDE_EFFECT\tRISK\tDRIFT")
+		// The HINT column appears only when a tool has a server annotation to
+		// review, so a listing without any reads as it always has.
+		showHints := false
 		for _, row := range rows {
-			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+			if hintCell(row.Hints) != "-" {
+				showHints = true
+				break
+			}
+		}
+		header := "TOOL\tSERVER\tNAMESPACE\tTRUST\tSIDE_EFFECT\tRISK\tDRIFT"
+		if showHints {
+			header += "\tHINT"
+		}
+		_, _ = fmt.Fprintln(tw, header)
+		for _, row := range rows {
+			line := fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%s",
 				row.ToolName,
 				row.ServerName,
 				row.Namespace,
@@ -201,6 +224,10 @@ func printToolRows(rows []platformapi.RuntimeToolRow, output string, filtered bo
 				valueOrDash(row.RiskLevel),
 				valueOrDash(row.DriftStatus),
 			)
+			if showHints {
+				line += "\t" + hintCell(row.Hints)
+			}
+			_, _ = fmt.Fprintln(tw, line)
 		}
 		if err := tw.Flush(); err != nil {
 			return err
@@ -238,4 +265,17 @@ func valueOrDash(value string) string {
 		return "-"
 	}
 	return value
+}
+
+// hintCell shows a server annotation only when it needs the owner's
+// attention: an agreeing hint, or none, is a dash.
+func hintCell(hints *platformapi.RuntimeToolHints) string {
+	if hints == nil || hints.SuggestedSideEffect == "" {
+		return "-"
+	}
+	switch hints.Review {
+	case "suggest", "raise", "downgrade_blocked":
+		return hints.SuggestedSideEffect + " (" + hints.Review + ")"
+	}
+	return "-"
 }

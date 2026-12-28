@@ -311,6 +311,11 @@ The catalog is read-only. It shows tools from visible servers with trust,
 side effect, computed or declared risk, drift (`declared`, `ungoverned`,
 `missing`), and copyable connect config.
 
+A `HINT` column appears when a running server advertises, in its MCP tool
+annotations, a side effect that needs review: `suggest`, `raise` or
+`downgrade_blocked`. JSON output always carries the full `hints` object. Filter with `--hint-review raise`. See
+[server tool annotations](core-concepts.md#server-tool-annotations-are-hints).
+
 ## server
 
 **[User]** by default, **[Admin]** with `--use-kube`
@@ -1826,6 +1831,7 @@ Find tools across the servers you can see.
 # Show one tool by name
 mcp-runtime catalog tool <name> [flags]
       --drift string         Drift filter: declared, ungoverned, missing
+      --hint-review string   Server annotation filter: suggest, raise, downgrade_blocked, match
       --namespace string     Namespace filter
   -o, --output string        Output format: table, json, yaml (default "table")
   -q, --query string         Search text
@@ -1838,6 +1844,7 @@ mcp-runtime catalog tool <name> [flags]
 # List tools across the servers you can see
 mcp-runtime catalog tools [flags]
       --drift string         Drift filter: declared, ungoverned, missing
+      --hint-review string   Server annotation filter: suggest, raise, downgrade_blocked, match
       --namespace string     Namespace filter
   -o, --output string        Output format: table, json, yaml (default "table")
   -q, --query string         Search text
@@ -1895,7 +1902,7 @@ mcp-runtime server init <name> [flags]
       --egress-host stringArray   External DNS name the server must reach (for example www.googleapis.com); repeat for multiple. An administrator must approve it with 'server egress approve --use-kube'
       --egress-port int32Slice    TCP port for --egress-host (default 443); repeat for multiple (default [])
       --force                     Replace an existing metadata entry with the same server name
-      --from-server string        Discover tools by calling tools/list on a running MCP server at this URL (e.g. http://localhost:8088); discovered names are merged with --tool flags
+      --from-server string        Discover tools by calling tools/list on a running MCP server at this URL (e.g. http://localhost:8088); discovered names are merged with --tool flags, and a tool the server annotates as writing or destructive is seeded with that side effect
       --image string              Container image repository (default: server name)
       --metadata-dir string       Directory where servers.yaml will be written (default ".mcp")
       --policy-mode string        Policy mode: allow-list or observe (default "allow-list")

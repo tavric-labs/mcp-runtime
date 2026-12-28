@@ -13,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	mcpv1alpha1 "mcp-runtime/api/v1alpha1"
 	"mcp-runtime/pkg/controlplane"
+	"mcp-runtime/pkg/policy"
 )
 
 type runtimeToolRow struct {
@@ -30,6 +31,35 @@ type runtimeToolRow struct {
 	RiskLevel     string            `json:"risk_level,omitempty"`
 	Labels        map[string]string `json:"labels,omitempty"`
 	ConnectConfig map[string]any    `json:"connect_config,omitempty"`
+	// Hints is set when the live server advertised tool annotations. It is a
+	// suggestion for the owner to review and never changes the fields above.
+	Hints *runtimeToolHints `json:"hints,omitempty"`
+}
+
+// runtimeToolHints reports what a live tool's MCP annotations suggest and how
+// that compares with the managed side effect. Idempotent and OpenWorld are
+// the server's claims, kept apart from the side-effect classification; nothing
+// retries a call or restricts a destination because of them.
+type runtimeToolHints struct {
+	Annotations         *policy.ToolAnnotations `json:"annotations"`
+	SuggestedSideEffect string                  `json:"suggested_side_effect,omitempty"`
+	Idempotent          *bool                   `json:"idempotent,omitempty"`
+	OpenWorld           *bool                   `json:"open_world,omitempty"`
+	Review              string                  `json:"review"`
+}
+
+func toolHintsFor(annotations *policy.ToolAnnotations, managedSideEffect string) *runtimeToolHints {
+	if !annotations.Declared() {
+		return nil
+	}
+	suggestion := policy.SuggestFromAnnotations(annotations)
+	return &runtimeToolHints{
+		Annotations:         annotations,
+		SuggestedSideEffect: suggestion.SideEffect,
+		Idempotent:          suggestion.Idempotent,
+		OpenWorld:           suggestion.OpenWorld,
+		Review:              string(policy.ReviewSideEffectHint(managedSideEffect, suggestion.SideEffect)),
+	}
 }
 
 // HandleRuntimeTools returns a scoped, filterable catalog of tools across visible MCP servers.
@@ -145,7 +175,7 @@ func (s *InventoryService) toolRowsFromServers(ctx context.Context, servers []co
 
 		seen := map[string]struct{}{}
 		for name, tool := range declared {
-			_, isLive := live[name]
+			liveTool, isLive := live[name]
 			drift := "declared"
 			if haveLiveInventory && !isLive {
 				drift = "missing"
@@ -165,6 +195,7 @@ func (s *InventoryService) toolRowsFromServers(ctx context.Context, servers []co
 				RiskLevel:     computeRuntimeToolRisk(tool.RiskLevel, tool.RequiredTrust, tool.SideEffect),
 				Labels:        copyRuntimeLabels(tool.Labels),
 				ConnectConfig: info.AccessJSON,
+				Hints:         toolHintsFor(liveTool.Annotations, string(tool.SideEffect)),
 			})
 			seen[name] = struct{}{}
 		}
@@ -183,6 +214,7 @@ func (s *InventoryService) toolRowsFromServers(ctx context.Context, servers []co
 				Live:          true,
 				DriftStatus:   "ungoverned",
 				ConnectConfig: info.AccessJSON,
+				Hints:         toolHintsFor(tool.Annotations, ""),
 			})
 		}
 	}
@@ -204,6 +236,7 @@ func filterRuntimeToolRows(rows []runtimeToolRow, r *http.Request) []runtimeTool
 	}
 	risk := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("risk")))
 	drift := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("drift")))
+	hintReview := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("hint_review")))
 
 	out := rows[:0]
 	for _, row := range rows {
@@ -226,6 +259,9 @@ func filterRuntimeToolRows(rows []runtimeToolRow, r *http.Request) []runtimeTool
 			continue
 		}
 		if drift != "" && strings.ToLower(row.DriftStatus) != drift {
+			continue
+		}
+		if hintReview != "" && (row.Hints == nil || row.Hints.Review != hintReview) {
 			continue
 		}
 		if query != "" && !strings.Contains(toolRowSearchText(row), query) {

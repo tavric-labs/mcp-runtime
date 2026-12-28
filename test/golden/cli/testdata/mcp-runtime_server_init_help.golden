@@ -2,6 +2,10 @@ Write .mcp/servers.yaml, the description of your server that the other publish
 steps read. List its tools with --tool or --tool-spec, or use --from-server to
 read them from a running MCP server. Runs on your machine; no login needed.
 
+--from-server seeds each tool as read unless the server's own annotations say it
+writes or is destructive. Annotations are claims, not guarantees: review the side
+effects in servers.yaml before you deploy.
+
 Next step: server validate, then server build image <name>.
 
 Usage:
@@ -16,7 +20,7 @@ Flags:
       --egress-host stringArray   External DNS name the server must reach (for example www.googleapis.com); repeat for multiple. An administrator must approve it with 'server egress approve --use-kube'
       --egress-port int32Slice    TCP port for --egress-host (default 443); repeat for multiple (default [])
       --force                     Replace an existing metadata entry with the same server name
-      --from-server string        Discover tools by calling tools/list on a running MCP server at this URL (e.g. http://localhost:8088); discovered names are merged with --tool flags
+      --from-server string        Discover tools by calling tools/list on a running MCP server at this URL (e.g. http://localhost:8088); discovered names are merged with --tool flags, and a tool the server annotates as writing or destructive is seeded with that side effect
   -h, --help                      help for init
       --image string              Container image repository (default: server name)
       --metadata-dir string       Directory where servers.yaml will be written (default ".mcp")
