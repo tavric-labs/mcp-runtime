@@ -1,15 +1,19 @@
 package controlplane
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
+	"strings"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic/fake"
@@ -512,5 +516,126 @@ func TestServerInfoReportsEgressDeclarationAndApproval(t *testing.T) {
 	declared.Annotations = map[string]string{"mcpruntime.org/egress-approved": "true"}
 	if got := ServerInfoFromMCPServer(declared, ServerDeploymentStatus{}).Egress; got != nil {
 		t.Fatalf("egress = %+v, want none when nothing is declared (a stray annotation approves nothing)", got)
+	}
+}
+
+// unconvertibleMCPServer returns an MCPServer object whose spec cannot be
+// decoded into the typed API struct (servicePort holds a string).
+func unconvertibleMCPServer(name, namespace string, labels map[string]string) *unstructured.Unstructured {
+	labelValues := map[string]any{}
+	for key, value := range labels {
+		labelValues[key] = value
+	}
+	return &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": mcpv1alpha1.GroupVersion.String(),
+		"kind":       "MCPServer",
+		"metadata": map[string]any{
+			"name":              name,
+			"namespace":         namespace,
+			"uid":               "uid-" + name,
+			"generation":        int64(3),
+			"creationTimestamp": "2026-12-01T10:00:00Z",
+			"labels":            labelValues,
+		},
+		"spec": map[string]any{
+			"image":       "registry.example.com/private/" + name,
+			"servicePort": "not-a-port",
+		},
+	}}
+}
+
+// An MCPServer that cannot be decoded must stay visible: dropping it hides a
+// broken object from operators and lets the active-server quota under-count.
+func TestListServersReportsUnconvertibleMCPServerAsInvalid(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := mcpv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatalf("AddToScheme: %v", err)
+	}
+	labels := map[string]string{"platform.mcpruntime.org/user-id": "user-1"}
+	healthy := &mcpv1alpha1.MCPServer{
+		ObjectMeta: metav1.ObjectMeta{Name: "healthy", Namespace: "mcp-servers-org", Labels: labels},
+	}
+	replicas := int32(1)
+	deployment := legacyStableDeployment()
+	deployment.Name = "broken"
+	deployment.Labels["platform.mcpruntime.org/user-id"] = "user-1"
+	deployment.Spec.Replicas = &replicas
+	mgr := New(&k8sclient.Clients{
+		Dynamic:   fake.NewSimpleDynamicClient(scheme, healthy, unconvertibleMCPServer("broken", "mcp-servers-org", labels)),
+		Clientset: kubernetesfake.NewSimpleClientset(deployment),
+	})
+	conversionErr := runtime.DefaultUnstructuredConverter.FromUnstructured(
+		unconvertibleMCPServer("broken", "mcp-servers-org", labels).Object, &mcpv1alpha1.MCPServer{})
+	if conversionErr == nil {
+		t.Fatal("fixture must not convert to an MCPServer")
+	}
+	var logs bytes.Buffer
+	previousOutput, previousFlags := log.Writer(), log.Flags()
+	log.SetOutput(&logs)
+	log.SetFlags(0)
+	t.Cleanup(func() {
+		log.SetOutput(previousOutput)
+		log.SetFlags(previousFlags)
+	})
+
+	for _, opts := range []ListServersOptions{{}, {LabelSelector: "platform.mcpruntime.org/user-id=user-1", SkipDeploymentStatus: true}} {
+		logs.Reset()
+		result, err := mgr.ListServersWithOptions(context.Background(), "mcp-servers-org", opts)
+		if err != nil {
+			t.Fatalf("ListServersWithOptions(%+v) returned error: %v", opts, err)
+		}
+		if len(result.Servers) != 2 {
+			t.Fatalf("servers = %#v, want the healthy and the unconvertible server", result.Servers)
+		}
+		var broken *ServerInfo
+		for i := range result.Servers {
+			if result.Servers[i].Name == "broken" {
+				broken = &result.Servers[i]
+			} else if result.Servers[i].Status == ServerStatusInvalid {
+				t.Fatalf("readable server reported as invalid: %#v", result.Servers[i])
+			}
+		}
+		if broken == nil {
+			t.Fatalf("unconvertible MCPServer was dropped from the list: %#v", result.Servers)
+		}
+		if ServerStatusInvalid != "Invalid" || broken.Status != ServerStatusInvalid {
+			t.Fatalf("status = %q, want Invalid", broken.Status)
+		}
+		if !strings.Contains(broken.Message, "spec could not be read") {
+			t.Fatalf("message = %q, want it to say the spec could not be read", broken.Message)
+		}
+		if strings.Contains(broken.Message, "not-a-port") {
+			t.Fatalf("message leaked a spec value: %q", broken.Message)
+		}
+		if broken.Namespace != "mcp-servers-org" || broken.UID != "uid-broken" || broken.Generation != 3 ||
+			broken.CreatedAt != "2026-12-01T10:00:00Z" || broken.Labels["platform.mcpruntime.org/user-id"] != "user-1" {
+			t.Fatalf("metadata = %#v", *broken)
+		}
+		// Nothing from the unreadable spec may be reported, and the entry must
+		// never look connectable or ready even when its old workload still runs.
+		if broken.Image != "" || broken.Endpoint != "" || broken.GatewayEnabled || broken.ServicePort != 0 || broken.Egress != nil {
+			t.Fatalf("spec-derived fields set on metadata-only entry: %#v", *broken)
+		}
+		if broken.RuntimeStatus.ConnectionState != "not_ready" || broken.RuntimeStatus.Transport != "unknown" {
+			t.Fatalf("runtime status = %#v", broken.RuntimeStatus)
+		}
+		wantReady := "1/1"
+		if opts.SkipDeploymentStatus {
+			wantReady = "0/0"
+		}
+		if broken.Ready != wantReady {
+			t.Fatalf("ready = %q, want %q", broken.Ready, wantReady)
+		}
+		if broken.Prompts == nil || broken.Resources == nil || broken.Tasks == nil {
+			t.Fatalf("inventory slices must encode as empty arrays: %#v", *broken)
+		}
+		if got := strings.Count(logs.String(), "\n"); got != 1 {
+			t.Fatalf("log lines = %d, want exactly one per unconvertible object: %q", got, logs.String())
+		}
+		for _, want := range []string{`namespace "mcp-servers-org"`, `name "broken"`, conversionErr.Error()} {
+			if !strings.Contains(logs.String(), want) {
+				t.Fatalf("log %q missing %q", logs.String(), want)
+			}
+		}
 	}
 }

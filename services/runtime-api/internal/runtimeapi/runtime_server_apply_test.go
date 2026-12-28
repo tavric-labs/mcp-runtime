@@ -14,6 +14,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
@@ -902,6 +903,82 @@ func TestEvaluateServerPublishPolicyFailsClosedWhenMCPServerListIsThrottled(t *t
 	}
 }
 
+// unconvertibleTestMCPServer is an owned MCPServer whose spec cannot be decoded
+// into the typed API struct.
+func unconvertibleTestMCPServer(name, namespace, userID string) *unstructured.Unstructured {
+	return &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": mcpv1alpha1.GroupVersion.String(),
+		"kind":       "MCPServer",
+		"metadata": map[string]any{
+			"name":      name,
+			"namespace": namespace,
+			"uid":       namespace + "-" + name + "-uid",
+			"labels":    map[string]any{platformUserIDLabel: userID},
+		},
+		"spec": map[string]any{"servicePort": "not-a-port"},
+	}}
+}
+
+// An MCPServer whose spec cannot be read still occupies a quota slot: it must
+// count exactly like a readable server owned by the same user.
+func TestPublishQuotaCountsUnconvertibleMCPServer(t *testing.T) {
+	t.Setenv(envActiveServerLimit, "2")
+	t.Setenv(envPushCooldown, "0s")
+	scheme := runtime.NewScheme()
+	if err := mcpv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatalf("AddToScheme: %v", err)
+	}
+	for _, tc := range []struct {
+		name      string
+		namespace string
+		principal principal
+	}{
+		{
+			name:      "owned namespace",
+			namespace: "user-1",
+			principal: principal{Role: roleUser, Subject: "user-1", Namespace: "user-1", AllowedNamespaces: []string{"user-1"}},
+		},
+		{
+			// Outside the caller's own namespace the count uses the owner label
+			// selector, so ownership has to come from object metadata.
+			name:      "shared catalog namespace",
+			namespace: defaultOrgCatalogNamespace,
+			principal: principal{Role: roleUser, Subject: "user-1"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := &RuntimeServer{
+				k8sClients: &k8sclient.Clients{
+					Dynamic: dynamicfake.NewSimpleDynamicClient(scheme,
+						ownedTestMCPServer("one", tc.namespace, "user-1"),
+						unconvertibleTestMCPServer("broken", tc.namespace, "user-1"),
+						unconvertibleTestMCPServer("other-broken", tc.namespace, "user-2"),
+					),
+					Clientset: kubernetesfake.NewSimpleClientset(),
+				},
+			}
+			count, err := server.Deployments().countPrincipalActiveServers(context.Background(), tc.principal)
+			if err != nil {
+				t.Fatalf("countPrincipalActiveServers: %v", err)
+			}
+			if count != 2 {
+				t.Fatalf("active server count = %d, want 2 (one readable, one unconvertible)", count)
+			}
+			rejection, err := server.Deployments().evaluateServerPublishPolicy(context.Background(), tc.principal, tc.namespace, "three", nil, time.Now())
+			if err != nil {
+				t.Fatalf("evaluateServerPublishPolicy: %v", err)
+			}
+			if rejection == nil || rejection.code != "active_server_limit_reached" || rejection.count != 2 {
+				t.Fatalf("rejection = %+v, want active_server_limit_reached with count 2", rejection)
+			}
+			status := server.Deployments().publishPolicyStatusForPrincipal(context.Background(), tc.principal)
+			if status.CanPublish || status.ActiveServerCount != 2 {
+				t.Fatalf("publish status = %+v, want count 2 and can-publish false", status)
+			}
+		})
+	}
+}
+
 func TestRuntimeServerApplyRejectsActiveServerLimit(t *testing.T) {
 	t.Setenv(envActiveServerLimit, "2")
 	t.Setenv(envPushCooldown, "0s")
@@ -1067,4 +1144,77 @@ func envValue(envVars []mcpv1alpha1.EnvVar, name string) string {
 		}
 	}
 	return ""
+}
+
+// A metadata-only entry must reach API clients as an attention state: listed
+// with the Invalid status, never probed for live inventory and reported among
+// the administrator overview failures.
+func TestRuntimeServerListAndOverviewReportUnconvertibleMCPServer(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := mcpv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatalf("AddToScheme: %v", err)
+	}
+	prober := &countingLiveInventoryProber{}
+	server := &RuntimeServer{
+		k8sClients: &k8sclient.Clients{
+			Dynamic:   dynamicfake.NewSimpleDynamicClient(scheme, unconvertibleTestMCPServer("broken", "user-1", "user-1")),
+			Clientset: kubernetesfake.NewSimpleClientset(),
+		},
+		liveInventoryProbe: prober,
+	}
+	admin := principal{Role: roleAdmin, Subject: "admin"}
+
+	request := httptest.NewRequest(http.MethodGet, "/api/runtime/servers", nil)
+	request = request.WithContext(withPrincipal(request.Context(), admin))
+	recorder := httptest.NewRecorder()
+	server.HandleRuntimeServers(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("list status = %d body = %s", recorder.Code, recorder.Body.String())
+	}
+	var listed struct {
+		Servers []struct {
+			Name               string                      `json:"name"`
+			Status             string                      `json:"status"`
+			Message            string                      `json:"message"`
+			Ready              string                      `json:"ready"`
+			Prompts            []mcpv1alpha1.InventoryItem `json:"prompts"`
+			AccessJSON         map[string]any              `json:"access_json"`
+			LiveInventory      *liveInventory              `json:"live_inventory"`
+			LiveInventoryError string                      `json:"live_inventory_error"`
+		} `json:"servers"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &listed); err != nil {
+		t.Fatalf("decode list: %v body = %s", err, recorder.Body.String())
+	}
+	if len(listed.Servers) != 1 {
+		t.Fatalf("servers = %+v, want the unconvertible server listed", listed.Servers)
+	}
+	got := listed.Servers[0]
+	if got.Name != "broken" || got.Status != "Invalid" || got.Ready != "0/0" || !strings.Contains(got.Message, "spec could not be read") {
+		t.Fatalf("server = %+v", got)
+	}
+	if got.Prompts == nil || got.AccessJSON != nil || got.LiveInventory != nil {
+		t.Fatalf("metadata-only server must have empty inventory and no connect snippet: %+v", got)
+	}
+	if got.LiveInventoryError != liveInventoryInvalidServerReason {
+		t.Fatalf("live inventory error = %q, want %q", got.LiveInventoryError, liveInventoryInvalidServerReason)
+	}
+	if calls := prober.calls.Load(); calls != 0 {
+		t.Fatalf("live inventory probes = %d, want none for an unreadable spec", calls)
+	}
+
+	request = httptest.NewRequest(http.MethodGet, "/admin/overview/servers", nil)
+	request = request.WithContext(withPrincipal(request.Context(), admin))
+	recorder = httptest.NewRecorder()
+	server.HandleOverviewServers(recorder, request)
+	var overview struct {
+		Servers  int               `json:"servers"`
+		Failures []workspaceServer `json:"failures"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &overview); err != nil {
+		t.Fatalf("decode overview: %v body = %s", err, recorder.Body.String())
+	}
+	if overview.Servers != 1 || len(overview.Failures) != 1 || overview.Failures[0].Name != "broken" || overview.Failures[0].Status != "Invalid" {
+		t.Fatalf("overview = %+v, want the invalid server counted and reported as a failure", overview)
+	}
 }

@@ -9,6 +9,7 @@ import (
 	"mcp-runtime-api/internal/k8sstore"
 	mcpaccess "mcp-runtime/pkg/access"
 	"mcp-runtime/pkg/apikit"
+	"mcp-runtime/pkg/controlplane"
 )
 
 // Personal workspace membership comes from the resolved principal, including
@@ -157,7 +158,7 @@ func (s *RuntimeServer) HandleOverviewServers(w http.ResponseWriter, r *http.Req
 	}
 	failures := make([]workspaceServer, 0)
 	for _, server := range result.Servers {
-		if server.Status == "Error" || server.Status == "Failed" || server.Status == "Degraded" {
+		if server.Status == "Error" || server.Status == "Failed" || server.Status == "Degraded" || server.Status == controlplane.ServerStatusInvalid {
 			failures = append(failures, workspaceServer{Name: server.Name, Namespace: server.Namespace, Status: server.Status, CanManage: true})
 		}
 	}
