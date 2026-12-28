@@ -655,8 +655,11 @@ cg_run_checks() (
     cg_request_probe "${url_a}" "${host_a}" --expect-status 200 --expect-marker absent
   cg_poll 300 2 initialize-b-direct "${server_b} does not answer on its direct route" \
     cg_request_probe "${url_b}" "${host_b}" --expect-status "${baseline_b}" --expect-marker absent
-  cg_py request --url "${unknown_url}" --host "${host_a}" --initialize --protocol "${MCP_PROTOCOL_VERSION}" --expect-marker absent ||
-    cg_fail "the central gateway still answers on the MCP host after the rollback"
+  # Polled like every other request here: one request right after Traefik drops
+  # the central routers timed out once in CI. A gateway that keeps answering
+  # still fails, because the marker never goes away within the window.
+  cg_poll 60 2 unknown-path-direct "the central gateway still answers on the MCP host after the rollback" \
+    cg_request_probe "${unknown_url}" "${host_a}" --expect-marker absent
   if [[ "${have_session}" == "1" ]]; then
     cg_poll 120 3 session-direct "the pre-issued adapter session does not work on the direct route" cg_session_call_probe
     log_line mcp "[central-gateway] the pre-issued adapter session still calls aaa-ping on the direct route"
