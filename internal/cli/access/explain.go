@@ -99,7 +99,10 @@ Identity
 
 Sessions
   A server that requires agent sessions denies a request without one, so also
-  pass --session and the --agent it was issued to.
+  pass --session and the --agent it was issued to. The session is read from the
+  platform API, and the human, agent or team you do not name is taken from it,
+  as the gateway does. session_not_found for a session that access session list
+  shows means that an identity you named differs from the session's subject.
 
 Exit status
   An allowed decision exits with status 0. A denied decision is printed and
@@ -199,6 +202,19 @@ func (m *AccessManager) ExplainAccess(opts explainOptions, out io.Writer) error 
 		if string(session.ServerRef.Name) != server || (session.ServerRef.Namespace != "" && string(session.ServerRef.Namespace) != namespace) || session.ServerUID != doc.Server.UID {
 			return fmt.Errorf("session does not belong to the policy's server deployment")
 		}
+		// The gateway takes the caller's human, agent and team from the session
+		// it accepted (authenticateAdapterCertificate), so do the same for the
+		// subject fields that were not named. A named field that differs still
+		// fails the session match below.
+		if identity.HumanID == "" {
+			identity.HumanID = policy.HumanID(session.Subject.HumanID)
+		}
+		if identity.AgentID == "" {
+			identity.AgentID = policy.AgentID(session.Subject.AgentID)
+		}
+		if identity.TeamID == "" {
+			identity.TeamID = policy.TeamID(session.Subject.TeamID)
+		}
 		binding = &policy.Binding{Name: policy.SessionID(session.Name), Namespace: policy.Namespace(session.Namespace), HumanID: policy.HumanID(session.Subject.HumanID), AgentID: policy.AgentID(session.Subject.AgentID), TeamID: policy.TeamID(session.Subject.TeamID), ConsentedTrust: string(session.ConsentedTrust), Revoked: session.Revoked, PolicyVersion: session.PolicyVersion}
 		if session.ExpiresAt != nil {
 			binding.ExpiresAt = session.ExpiresAt.UTC().Format(time.RFC3339)
@@ -216,7 +232,12 @@ func (m *AccessManager) ExplainAccess(opts explainOptions, out io.Writer) error 
 		return err
 	}
 	if !decision.Allowed {
-		return core.NewWithBase(nil, fmt.Sprintf("policy denied: %s (status %d)", decision.Reason, decision.Status))
+		message := fmt.Sprintf("policy denied: %s (status %d)", decision.Reason, decision.Status)
+		if binding != nil && decision.Reason == "session_not_found" {
+			// The session was read from the platform, so only its subject can differ.
+			message += fmt.Sprintf(": session %s/%s exists, but it was issued to a different subject than the --human-id, --agent-id or --team-id given. Compare with: mcp-runtime access session get %s --namespace %s", binding.Namespace, binding.Name, binding.Name, binding.Namespace)
+		}
+		return core.NewWithBase(nil, message)
 	}
 	return nil
 }

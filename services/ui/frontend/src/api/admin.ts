@@ -1,4 +1,4 @@
-import { fetchJSON, withQuery } from "./client";
+import { APIRequestError, fetchJSON, withQuery } from "./client";
 import type {
   AdminOperations,
   AgentPage,
@@ -121,8 +121,25 @@ export async function createSession(input: {
   await fetchJSON("/runtime/sessions", jsonBody({ ...input, policy_version: "" }));
 }
 
+// The runtime API forwards a rejected create as the upstream status alone
+// ("create team: status 400"), which is what it answers for a slug in use.
+// It carries no reason, so read the team list to name the cause.
 export async function createTeam(slug: string, name: string): Promise<void> {
-  await fetchJSON("/runtime/teams", jsonBody({ slug, name }));
+  try {
+    await fetchJSON("/runtime/teams", jsonBody({ slug, name }));
+  } catch (cause) {
+    if (!(cause instanceof APIRequestError) || cause.status !== 400 || !/^create team: status \d+$/.test(cause.message.trim())) {
+      throw cause;
+    }
+    const taken = await listTeams().then(teams => teams.some(team => team.slug === slug), () => false);
+    throw new APIRequestError(
+      taken
+        ? `A team with the slug "${slug}" already exists. Choose a different slug.`
+        : `The team could not be created and the server gave no reason. The slug "${slug}" may be reserved or already in use.`,
+      cause.status,
+      cause.code
+    );
+  }
 }
 
 export async function deleteTeam(slug: string): Promise<void> {
