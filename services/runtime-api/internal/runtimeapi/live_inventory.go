@@ -127,9 +127,16 @@ func newLiveInventoryCache(ttl time.Duration, prober liveInventoryProber) *liveI
 	}
 }
 
+// liveInventoryInvalidServerReason is reported instead of probing a server
+// whose MCPServer spec could not be read: its port and endpoint are unknown.
+const liveInventoryInvalidServerReason = "live inventory unavailable: server spec could not be read"
+
 func (c *liveInventoryCache) getOrStart(ctx context.Context, server controlplane.ServerInfo) (*liveInventory, string) {
 	if c == nil || c.prober == nil {
 		return nil, "live inventory unavailable"
+	}
+	if server.Status == controlplane.ServerStatusInvalid {
+		return nil, liveInventoryInvalidServerReason
 	}
 	key := liveInventoryKey{
 		namespace:  strings.TrimSpace(server.Namespace),
