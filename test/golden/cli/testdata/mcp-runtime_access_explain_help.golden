@@ -21,7 +21,10 @@ Identity
 
 Sessions
   A server that requires agent sessions denies a request without one, so also
-  pass --session and the --agent it was issued to.
+  pass --session and the --agent it was issued to. The session is read from the
+  platform API, and the human, agent or team you do not name is taken from it,
+  as the gateway does. session_not_found for a session that access session list
+  shows means that an identity you named differs from the session's subject.
 
 Exit status
   An allowed decision exits with status 0. A denied decision is printed and

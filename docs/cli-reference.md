@@ -85,9 +85,9 @@ Call `echo` (granted) and `upper` (not granted) from the MCP client. With
 the decisions and the traffic:
 
 ```bash
-# Find the adapter's session. Pass its ID as --session and its human (and
-# team ID, not the slug, if set) as --human-id and --team-id; the session's subject
-# must match
+# Find the adapter's session and pass its ID as --session. The human, agent
+# or team you do not name is taken from the session; one that you do name
+# must match the session's subject
 mcp-runtime access session list --namespace mcp-team-acme
 mcp-runtime access explain --server workspace-demo --namespace mcp-team-acme \
   --human-id <user-id> --agent-id agt_01arz3ndektsv4rrffq69g5fav \
@@ -805,7 +805,11 @@ traffic. Sign in first. The command exits 0 for an allow decision and 1 for a
 deny decision. Name the identity with `--human`, `--agent` or `--team` (or take
 the human identity from a token's `sub` claim with `--token-file` or
 `--token-env`). A server that requires agent sessions denies a request without
-one, so also pass `--session` and the `--agent` it was issued to. Use
+one, so also pass `--session` and the `--agent` it was issued to. The session
+is read from the platform API, and the human, agent or team you do not name is
+taken from it, as the gateway does. `session_not_found` for a session that
+`access session list` shows means that an identity you named differs from the
+session's subject. Use
 `--policy-file` to test a local rendered policy document; the file must include
 a valid policy revision.
 
