@@ -11,6 +11,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -542,6 +543,12 @@ class LiveChecks(unittest.TestCase):
         with self.assertRaisesRegex(a.CheckFailed, "abandoned at warm-up request 4 of 10"):
             a.measure_latency(target, PROTOCOL, 100, "direct", timeout=5)
         self.fake.fail_after = None
+        # The fake releases a request's slot after it has answered, so the last
+        # request above may still be counted; wait for it before pinning the count.
+        deadline = time.monotonic() + 5
+        while self.fake.in_flight.get("team-1", 0) and time.monotonic() < deadline:
+            time.sleep(0.005)
+        self.assertEqual(self.fake.in_flight.get("team-1", 0), 0)
         self.fake.cap = 1
         self.fake.in_flight["team-1"] = 1
         with self.assertRaisesRegex(a.CheckFailed, r"HTTP 429, want 200"):
