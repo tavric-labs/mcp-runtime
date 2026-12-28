@@ -7,9 +7,83 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ## [Unreleased]
 
+## [0.26.1] - 2026-12-28
+
+Fixes and hardening found while moving the reference platform to v0.26.0 and
+auditing it afterwards. Deliver it with `mcp-runtime update`; no reset or
+restore is needed. The first `mcp-runtime setup` or `update` run replaces the
+operator and platform namespace pull credentials once (see the registry entry
+below). The approval policy change needs the operator action described under
+Security; an install with a hand-maintained policy must make that change itself.
+
+### Added
+
+- `mcp-runtime team delete <team-slug> --yes [--json]` and a **Delete team** action on the console's Teams screen let a platform administrator delete a team. Deletion removes the team, its memberships and its namespace record from the platform; the team's Kubernetes namespace, the MCP servers, grants and sessions in it, and the team's agents stay, so remove or deactivate those first. ([#1109](https://github.com/tavric-labs/mcp-runtime/issues/1109))
+
 ### Fixed
 
+- `mcp-runtime setup` and `mcp-runtime update` can roll out a release that adds
+  a platform image repository on an install whose bundled registry already
+  requires repository-scoped pull credentials
+  ([#1098](https://github.com/tavric-labs/mcp-runtime/issues/1098)). Moving to
+  v0.26.0, setup created the `mcp-central-gateway` Deployment and then failed
+  after the rollout timeout with `ImagePullBackOff`, because the `mcp-platform`
+  pull credential did not cover the new repository. Before deploying or rolling
+  images, both commands now issue a wider namespace credential when the recorded
+  scope does not cover an image, using the administrator key the cluster already
+  holds; registry authentication itself is not changed. If that is not possible
+  they stop before changing any workload and print the
+  `mcp-runtime registry enable-auth --realm ... --pull-namespace <namespace>`
+  command to run. Pull Secrets now record their repositories in the
+  `mcpruntime.org/registry-credential-repositories` annotation. A credential
+  issued by an earlier release has no record, so the first setup run after this
+  change replaces the operator and platform namespace credentials once; the
+  replaced credentials stay valid until they expire. No reset or restore is
+  needed. See
+  [Release image repositories](docs/internals/registry-auth.md#release-image-repositories).
+- The console's server inspector loads server details for a signed-in user. It read them outside the session proxy and got `401`, showing "Could not load some runtime details" ([#1100](https://github.com/tavric-labs/mcp-runtime/issues/1100)).
+- An `MCPServer` whose stored object cannot be decoded is no longer dropped
+  from server listings without a trace. It is listed with the new status
+  `Invalid`, object metadata only and a message saying its spec could not be
+  read, it counts toward its owner's active-server publish limit like any other
+  server, and the runtime API logs its namespace, name and the decode error.
+  The administrator overview reports it as a failure and `server deploy` stops
+  waiting on it. Clients that match on server status should treat `Invalid` as
+  not ready
+  ([#1088](https://github.com/tavric-labs/mcp-runtime/issues/1088)).
+- Bundled Grafana now runs with Grafana Live disabled
+  (`GF_LIVE_MAX_CONNECTIONS=0`), so dashboard pages no longer retry the
+  `/grafana/api/live/ws` websocket and log `400` responses behind platform
+  sign-in. `mcp-runtime update` applies the setting to an existing installation
+  and restarts Grafana; streaming panels and live dashboard-change
+  notifications are not available
+  ([#1102](https://github.com/tavric-labs/mcp-runtime/issues/1102)).
+- `mcp-runtime access grant init --agent-id <agent-id>` now writes the agent's team ID to `subject.teamID` when you are signed in, so the documented command no longer ends in `API 422: agent is unknown, inactive, or outside the subject team` on `access grant apply`. Without a sign-in the file is still written and a warning says how to get the team ID (`mcp-runtime agent get <agent-id>`). ([#1111](https://github.com/tavric-labs/mcp-runtime/issues/1111))
+- `mcp-runtime access explain --session` now takes the human, agent and team you do not name from the session, as the gateway does, instead of answering `session_not_found` for an active adapter-issued session. When a named identity differs from the session's subject, the denial says so. ([#1111](https://github.com/tavric-labs/mcp-runtime/issues/1111))
+- The console now says that a team slug already exists when team creation is rejected for a duplicate, instead of `create team: status 400`. ([#1111](https://github.com/tavric-labs/mcp-runtime/issues/1111))
 - The gateway sidecar no longer logs `TLS handshake error ... EOF` for every kubelet probe on its mTLS port (about 18 lines a minute per server). Other handshake failures are still logged ([#1101](https://github.com/tavric-labs/mcp-runtime/issues/1101)).
+
+### Security
+
+- Proxy identities are approvable only from their own namespaces
+  ([#1089](https://github.com/tavric-labs/mcp-runtime/issues/1089)). The
+  workload approval policy pinned the Traefik and central MCP gateway SPIFFE
+  URIs but selected by issuer and requester only, so a `Certificate` created in
+  any namespace could obtain either identity. `mcp-workload-tls` now approves
+  DNS-name certificates only; `mcp-workload-tls-platform-proxies` allows both
+  proxy URIs in `mcp-platform`, and `mcp-workload-tls-server-ingress` allows
+  Traefik's URI in namespaces labelled `platform.mcpruntime.org/managed=true`
+  (the catalog and team namespaces Runtime manages), which keeps the
+  `MCP_CENTRAL_GATEWAY=false` rollback working. Operator action: re-apply
+  `config/cert-manager/approval-policies.yaml` and confirm all five policies
+  report `Ready=True`. An install with its own workload issuer and a
+  hand-maintained policy must make the same change itself: remove the proxy
+  URIs from the unscoped policy and add the two namespace-scoped policies, as
+  described in
+  [Connect clients](docs/connect-clients.md#enterprise-mtls-and-spiffe).
+  An `MCPServer` applied by hand to a namespace without the label no longer
+  gets a Traefik client certificate in rollback mode.
+- A shared-catalog server with no recorded owner can now be redeployed or retired only by a platform administrator. Previously any user allowed to publish to the catalog could change, take ownership of, or retire it. ([#1110](https://github.com/tavric-labs/mcp-runtime/issues/1110))
 
 ## [0.26.0] - 2026-12-28
 
@@ -1508,7 +1582,8 @@ upgrade from 0.4.x; see the migration note under **Changed**.
 
 - Targeted platform updates through `mcp-runtime update`, including embedded CRD updates and `--build` to build/push missing component images before rollout ([#491](https://github.com/mcp-runtime/mcp-runtime/pull/491)).
 
-[Unreleased]: https://github.com/tavric-labs/mcp-runtime/compare/v0.26.0...HEAD
+[Unreleased]: https://github.com/tavric-labs/mcp-runtime/compare/v0.26.1...HEAD
+[0.26.1]: https://github.com/tavric-labs/mcp-runtime/compare/v0.26.0...v0.26.1
 [0.26.0]: https://github.com/tavric-labs/mcp-runtime/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/tavric-labs/mcp-runtime/compare/v0.24.1...v0.25.0
 [0.24.1]: https://github.com/tavric-labs/mcp-runtime/compare/v0.24.0...v0.24.1
