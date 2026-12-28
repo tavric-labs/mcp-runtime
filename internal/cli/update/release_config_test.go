@@ -473,6 +473,15 @@ func TestRealReleaseConvergesLikeTheProductionGate(t *testing.T) {
 		t.Fatalf("apply failed: %+v", res)
 	}
 
+	// Grafana Live stays off on an existing install without a setup rerun (#1102).
+	grafana, err := cs.AppsV1().Deployments("mcp-observability").Get(context.Background(), "grafana", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if live, ok := envOf(grafana, "GF_LIVE_MAX_CONNECTIONS"); !ok || live.Value != "0" {
+		t.Fatalf("update must set GF_LIVE_MAX_CONNECTIONS=0 on grafana, got %+v (present=%v)", live, ok)
+	}
+
 	second := planAndRefine(t, cs, m)
 	for _, row := range second.Rows {
 		if row.Action == ActionUpdate || row.Action == ActionBlocked {

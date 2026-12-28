@@ -84,6 +84,10 @@ spec:
             # The runtime boundary still rejects ad-hoc and cross-scope queries.
             - name: GF_USERS_VIEWERS_CAN_EDIT
               value: "false"
+            # Grafana Live is not a supported route behind the session proxy.
+            # Zero connections also stops the frontend from dialing it.
+            - name: GF_LIVE_MAX_CONNECTIONS
+              value: "0"
             - name: GF_SECURITY_CONTENT_SECURITY_POLICY
               value: "true"
             - name: GF_SECURITY_ADMIN_USER

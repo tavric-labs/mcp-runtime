@@ -438,6 +438,10 @@ their expressions require the same authorization, except Grafana's literal
 `test` capability probe, which never queries a backend. No tenant auxiliary
 feed reads a global store. Native query-history and Live calls remain denied,
 so Explore does not save query history or open a Live connection.
+Bundled Grafana itself runs with Grafana Live disabled
+(`GF_LIVE_MAX_CONNECTIONS=0`), so dashboard pages do not attempt the
+`/grafana/api/live/ws` websocket for any role; `mcp-runtime update` applies the
+setting to an existing installation and restarts Grafana.
 
 Grafana basic authentication remains enabled only for pod-local diagnostics and
 credential recovery (`mcp-runtime ops grafana check` and
