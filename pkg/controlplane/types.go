@@ -6,6 +6,11 @@ import (
 	mcpv1alpha1 "mcp-runtime/api/v1alpha1"
 )
 
+// ServerStatusInvalid is the ServerInfo status of an MCPServer whose stored
+// object could not be decoded. Such an entry carries object metadata only: no
+// field derived from the spec is set, and Message says the spec was unreadable.
+const ServerStatusInvalid = "Invalid"
+
 // ServerInfo is the control-plane projection of an MCPServer and its backing
 // workload status.
 type ServerInfo struct {

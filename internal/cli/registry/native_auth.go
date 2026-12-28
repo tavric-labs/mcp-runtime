@@ -150,19 +150,11 @@ func configureNativeAuth(ctx context.Context, clients *k8sclient.Clients, api re
 	if err != nil {
 		return err
 	}
-	hosts := []string{fmt.Sprintf("registry.registry.svc.%s:5000", nativeClusterDomain()), "registry.registry.svc:5000", "registry.registry:5000"}
-	if service.Spec.ClusterIP != "" {
-		hosts = append(hosts, service.Spec.ClusterIP+":5000")
-	}
 	ingress, err := cs.NetworkingV1().Ingresses(core.NamespaceRegistry).Get(ctx, core.RegistryServiceName, metav1.GetOptions{})
 	if err != nil {
 		return err
 	}
-	for _, rule := range ingress.Spec.Rules {
-		if rule.Host != "" {
-			hosts = append(hosts, rule.Host)
-		}
-	}
+	hosts := nativeRegistryHosts(service.Spec.ClusterIP, ingress.Spec.Rules)
 	// A broker served by the registry it authenticates can only be re-pulled
 	// while a broker replica is running. Require an explicit acknowledgement.
 	if bundledBrokerImage(apiDeploy.Spec.Template.Spec, hosts) {
@@ -181,8 +173,7 @@ func configureNativeAuth(ctx context.Context, clients *k8sclient.Clients, api re
 	}
 	var targets []string
 	for _, ns := range namespaces.Items {
-		managed := strings.HasPrefix(ns.Name, "mcp-team-") || strings.HasPrefix(ns.Name, "mcp-servers-") || ns.Name == topology.PlatformNamespace || ns.Name == topology.OperatorNamespace || ns.Name == topology.ObservabilityNamespace || ns.Name == topology.LogCollectorNamespace
-		if managed && (len(opts.Namespaces) == 0 || selected[ns.Name]) {
+		if runtimeManagedNamespace(ns.Name) && (len(opts.Namespaces) == 0 || selected[ns.Name]) {
 			targets = append(targets, ns.Name)
 			delete(selected, ns.Name)
 		}
@@ -265,11 +256,12 @@ func configureNativeAuth(ctx context.Context, clients *k8sclient.Clients, api re
 		if err != nil {
 			return err
 		}
-		credential, err := api.CreateRegistryPullCredential(ctx, registryauth.PullScope{Namespace: namespace, Repositories: append(repos, registryauth.SharedPullRepositories()...)})
+		scope := registryauth.PullScope{Namespace: namespace, Repositories: append(repos, registryauth.SharedPullRepositories()...)}
+		credential, err := api.CreateRegistryPullCredential(ctx, scope)
 		if err != nil {
 			return err
 		}
-		if err := installRegistryPullCredential(ctx, cs, namespace, hosts, credential, rotation.Replacement); err != nil {
+		if err := installRegistryPullCredential(ctx, cs, namespace, hosts, credential, scope.Repositories, rotation.Replacement); err != nil {
 			return fmt.Errorf("install %s pull credential: %w", namespace, err)
 		}
 	}
@@ -424,18 +416,8 @@ func registryNamespaceRepositories(ctx context.Context, cs kubernetes.Interface,
 	repositories := map[string]bool{}
 	collect := func(spec corev1.PodSpec) {
 		for _, container := range append(spec.InitContainers, spec.Containers...) {
-			image := strings.SplitN(container.Image, "@", 2)[0]
-			host, repo, ok := strings.Cut(image, "/")
-			if !ok {
-				continue
-			}
-			for _, allowed := range hosts {
-				if host == allowed {
-					if i := strings.LastIndex(repo, ":"); i >= 0 {
-						repo = repo[:i]
-					}
-					repositories[repo] = true
-				}
+			if repo, ok := bundledImageRepository(container.Image, hosts); ok {
+				repositories[repo] = true
 			}
 		}
 	}
@@ -468,7 +450,8 @@ func registryNamespaceRepositories(ctx context.Context, cs kubernetes.Interface,
 	return result, nil
 }
 
-func installRegistryPullCredential(ctx context.Context, cs kubernetes.Interface, namespace string, hosts []string, credential platformapi.RegistryPullCredential, legacyKeys map[string]string) error {
+func installRegistryPullCredential(ctx context.Context, cs kubernetes.Interface, namespace string, hosts []string, credential platformapi.RegistryPullCredential, repositories []string, legacyKeys map[string]string) error {
+	recordedScope := recordedPullScope(repositories)
 	auths := map[string]any{}
 	for _, host := range hosts {
 		auths[host] = map[string]string{"username": credential.Username, "password": credential.Password, "auth": base64.StdEncoding.EncodeToString([]byte(credential.Username + ":" + credential.Password))}
@@ -485,6 +468,8 @@ func installRegistryPullCredential(ctx context.Context, cs kubernetes.Interface,
 		}
 		secret.Annotations["mcpruntime.org/registry-credential-id"] = credential.ID
 		secret.Annotations["mcpruntime.org/registry-credential-expires"] = credential.ExpiresAt.Format(time.RFC3339)
+		secret.Annotations[pullScopeAnnotation] = recordedScope
+		secret.Annotations[pullScopeCredentialAnnotation] = credential.ID
 		_, err = cs.CoreV1().Secrets(namespace).Create(ctx, secret, metav1.CreateOptions{})
 		if err != nil {
 			return err
@@ -513,6 +498,8 @@ func installRegistryPullCredential(ctx context.Context, cs kubernetes.Interface,
 		}
 		secret.Annotations["mcpruntime.org/registry-credential-id"] = credential.ID
 		secret.Annotations["mcpruntime.org/registry-credential-expires"] = credential.ExpiresAt.Format(time.RFC3339)
+		secret.Annotations[pullScopeAnnotation] = recordedScope
+		secret.Annotations[pullScopeCredentialAnnotation] = credential.ID
 		if _, err = cs.CoreV1().Secrets(namespace).Update(ctx, secret, metav1.UpdateOptions{}); err != nil {
 			return err
 		}
@@ -559,6 +546,16 @@ func installRegistryPullCredential(ctx context.Context, cs kubernetes.Interface,
 	}
 	return nil
 }
+
+// recordedPullScope renders a credential's repositories for pullScopeAnnotation.
+func recordedPullScope(repositories []string) string {
+	unique := map[string]bool{}
+	for _, repo := range repositories {
+		unique[repo] = true
+	}
+	return strings.Join(missingRepositories(unique, nil), ",")
+}
+
 func appendPullSecret(refs *[]corev1.LocalObjectReference) {
 	for _, ref := range *refs {
 		if ref.Name == nativePullSecret {

@@ -14,7 +14,7 @@ import { MetricGrid } from "../../ui/MetricCard";
 import { formatTimestamp, readableError } from "../../lib/format";
 import { EmptyState, ErrorState, LoadingState } from "../../ui/States";
 import { adminErrorMessage, useAdminReload, useTeamMembers, useTeams } from "../../hooks/useAdminData";
-import { createTeam, createTeamUser, removeTeamMember, setTeamMemberRole } from "../../api/admin";
+import { createTeam, createTeamUser, deleteTeam, removeTeamMember, setTeamMemberRole } from "../../api/admin";
 import { APIRequestError } from "../../api/client";
 import type { TeamMembership, TeamRecord } from "../../api/types";
 
@@ -111,6 +111,23 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
       await createTeam(slug, teamForm.name.trim());
       setTeamForm(null);
       setSelectedSlug(slug);
+    });
+  }
+
+  // The API soft-deletes the team record only, so the dialog says what stays.
+  function confirmDeleteTeam(team: TeamRecord) {
+    const label = team.name || team.slug;
+    const namespace = team.namespace ? `Kubernetes namespace ${team.namespace}` : "team's Kubernetes namespace";
+    setConfirm({
+      title: `Delete team ${label}?`,
+      body: `${label} (${team.slug}) leaves the platform and its members lose access to the team. The ${namespace} is not removed: the MCP servers, grants and sessions in it stay, and the team's agents are not deactivated. Delete the servers and deactivate the agents first if they should stop. This cannot be undone from the console or the CLI.`,
+      confirmLabel: "Delete team",
+      destructive: true,
+      onConfirm: () =>
+        runAction(`delete-team:${team.slug}`, `Team "${label}" deleted. ${team.namespace ? `Its Kubernetes namespace ${team.namespace}` : "Its Kubernetes namespace"} and the servers in it were not removed.`, async () => {
+          await deleteTeam(team.slug);
+          setSelectedSlug("");
+        }),
     });
   }
 
@@ -424,6 +441,25 @@ export function TeamsPanel({ onSignIn, managedTeams, initialTeam }: TeamsPanelPr
           { label: "Members", value: membersQuery.isSuccess ? members.length : undefined, hint: "Includes owners" },
           { label: "Owners", value: membersQuery.isSuccess ? members.filter(member => member.role === "owner").length : undefined },
         ]} />
+        {!managedTeams ? (
+          <>
+            <div className="cell-actions" style={{ marginTop: "var(--space-4)" }}>
+              <Button
+                variant="danger-outline"
+                size="sm"
+                disabled={busyKey !== ""}
+                aria-label={`Delete team ${selectedTeam.name || selectedTeam.slug}`}
+                data-testid="team-delete"
+                onClick={() => confirmDeleteTeam(selectedTeam)}
+              >
+                Delete team
+              </Button>
+            </div>
+            <p className="section-note">
+              Same from the CLI: <code className="wrap-anywhere">mcp-runtime team delete {selectedTeam.slug} --yes</code>
+            </p>
+          </>
+        ) : null}
       </section> : null}
 
       <section className="section">

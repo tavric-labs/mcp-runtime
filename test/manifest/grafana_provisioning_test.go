@@ -48,7 +48,11 @@ type grafanaDeployment struct {
 		Template struct {
 			Spec struct {
 				Containers []struct {
-					Name         string `yaml:"name"`
+					Name string `yaml:"name"`
+					Env  []struct {
+						Name  string `yaml:"name"`
+						Value string `yaml:"value"`
+					} `yaml:"env"`
 					VolumeMounts []struct {
 						Name      string `yaml:"name"`
 						MountPath string `yaml:"mountPath"`
@@ -311,4 +315,32 @@ func TestGrafanaDeploymentMountsAllProvisioningInputs(t *testing.T) {
 			t.Errorf("dashboard %s is in grafana-dashboards but not mounted into the provider path %s; Grafana never loads it", key, dashboardDir)
 		}
 	}
+}
+
+// Grafana Live is not part of the supported Grafana surface, so an enabled
+// Live client only retries /grafana/api/live/ws behind the session proxy and
+// fails (issue #1102). max_connections=0 turns Live
+// off in the server and stops the frontend from opening the connection.
+func TestGrafanaDeploymentDisablesLive(t *testing.T) {
+	deployments := decodeGrafanaDocs(t, "12-grafana.yaml", func(d grafanaDeployment) bool {
+		return d.Kind == "Deployment" && d.Metadata.Name == "grafana"
+	})
+	if len(deployments) != 1 {
+		t.Fatalf("expected one grafana Deployment, got %d", len(deployments))
+	}
+	for _, container := range deployments[0].Spec.Template.Spec.Containers {
+		if container.Name != "grafana" {
+			continue
+		}
+		for _, env := range container.Env {
+			if env.Name == "GF_LIVE_MAX_CONNECTIONS" {
+				if env.Value != "0" {
+					t.Fatalf("GF_LIVE_MAX_CONNECTIONS = %q, want \"0\"", env.Value)
+				}
+				return
+			}
+		}
+		t.Fatal("grafana container does not set GF_LIVE_MAX_CONNECTIONS=0; Grafana Live would stay enabled")
+	}
+	t.Fatal("grafana Deployment has no grafana container")
 }

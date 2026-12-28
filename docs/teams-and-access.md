@@ -78,6 +78,7 @@ should treat the current resource namespace as the intended boundary.
 | Task | Console | CLI |
 |---|---|---|
 | Create a team | **Administration → Teams**, **New team** | `mcp-runtime team create <team-slug>` |
+| Delete a team | **Administration → Teams**, select the team, **Delete team** | `mcp-runtime team delete <team-slug> --yes` |
 | Add an existing account to a team | **Teams**, **Add existing user** | `mcp-runtime team user add <team-slug> <user-id> --role member` |
 | Create an agent | **Agents**, **Create agent identity** | `mcp-runtime agent create <team-slug> --name <name>` |
 | Give an agent access to a server | **Access control**, **Create grant** | `mcp-runtime access grant init <grant-name> --server <server> --namespace <server-namespace> --agent-id <agent-id> --tool <tool>`, then `mcp-runtime access grant apply --file grant.yaml` |
@@ -212,6 +213,32 @@ rules:
 
 `kubectl apply` uses create, update, and patch; Kubernetes has no
 separate `apply` verb.
+
+## Deleting a team
+
+A platform administrator deletes a team with **Delete team** on the selected
+team in **Administration → Teams**, or from the CLI:
+
+```bash
+mcp-runtime team delete <team-slug> --yes
+mcp-runtime team delete <team-slug> --yes --json
+```
+
+The team, its memberships and its namespace record are removed from the
+platform, so the team leaves every list and its members lose access to it.
+This cannot be undone from the console or the CLI, so the console asks for
+confirmation and the CLI requires `--yes`. Team owners cannot delete a team.
+
+Deletion removes the platform record only. The team's Kubernetes namespace
+stays, with the MCP servers, grants and sessions in it, and the team's agents
+are not deactivated. The platform does not refuse to delete a team that still
+has servers, agents or members, so stop what should stop first:
+
+```bash
+mcp-runtime server list --team <team-slug>
+mcp-runtime agent list <team-slug>
+mcp-runtime agent deactivate <agent-id> --yes
+```
 
 ## Create an agent identity in the console
 

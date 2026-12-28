@@ -43,6 +43,12 @@ type teamResultJSON struct {
 	Namespace string `json:"namespace"`
 }
 
+// teamDeletedJSON is the "team delete --json" result.
+type teamDeletedJSON struct {
+	Team    string `json:"team"`
+	Deleted bool   `json:"deleted"`
+}
+
 // memberRemovedJSON is the "team user remove --json" result.
 type memberRemovedJSON struct {
 	Team    string `json:"team"`
@@ -112,6 +118,46 @@ func (m *Manager) CreateTeam(slug, name string, asJSON bool) error {
 	core.Success(fmt.Sprintf("Created team %s (namespace: %s)", team.Slug, team.Namespace))
 	fmt.Fprintf(os.Stderr, "Next: mcp-runtime team user create %s --email <email> --role owner\n", team.Slug)
 	return nil
+}
+
+// teamDeleteLeftBehind names what the platform keeps when a team is deleted.
+const teamDeleteLeftBehind = "The team's Kubernetes namespace and the MCP servers, grants and sessions in it are not removed, and its agents are not deactivated."
+
+// DeleteTeam removes a team's platform record. It asks for --yes first because
+// members lose the team at once and the command has no undo.
+func (m *Manager) DeleteTeam(slug string, yes, asJSON bool) error {
+	slug = strings.TrimSpace(slug)
+	if slug == "" {
+		return errors.New("team slug is required")
+	}
+	if !yes {
+		return fmt.Errorf("deleting team %s removes the team, its memberships and its namespace record from the platform, and cannot be undone here. %s Pass --yes to confirm", slug, teamDeleteLeftBehind)
+	}
+	client, err := platformapi.NewPlatformClient()
+	if err != nil {
+		return err
+	}
+	if err := client.DeleteTeam(context.Background(), slug); err != nil {
+		return explainTeamDeleteError(slug, err)
+	}
+	if asJSON {
+		return core.WriteJSON(os.Stdout, teamDeletedJSON{Team: slug, Deleted: true})
+	}
+	core.Success(fmt.Sprintf("Deleted team %s", slug))
+	fmt.Fprintln(os.Stderr, teamDeleteLeftBehind)
+	return nil
+}
+
+// explainTeamDeleteError turns the API's refusals into what to do next.
+func explainTeamDeleteError(slug string, err error) error {
+	message := err.Error()
+	switch {
+	case strings.HasPrefix(message, "API 404"):
+		return fmt.Errorf("team %q not found; list teams with: mcp-runtime team list", slug)
+	case strings.HasPrefix(message, "API 403"):
+		return fmt.Errorf("only platform administrators can delete teams (%s)", message)
+	}
+	return err
 }
 
 func (m *Manager) ListTeamUsers(slug, output string) error {

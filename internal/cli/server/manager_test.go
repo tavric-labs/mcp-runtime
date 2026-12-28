@@ -1459,6 +1459,40 @@ func TestWaitForDeployedServerIgnoresPreviousGenerationError(t *testing.T) {
 	}
 }
 
+// An entry whose spec the control plane cannot read will never become ready,
+// so the deploy wait must stop instead of running into its timeout.
+func TestWaitForDeployedServerFailsOnInvalidServer(t *testing.T) {
+	t.Setenv("MCP_RUNTIME_CONFIG_DIR", t.TempDir())
+	t.Setenv(authfile.EnvAPIToken, "token-1")
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("content-type", "application/json")
+		_, _ = w.Write([]byte(`{"servers":[{"name":"data-utility","namespace":"mcp-team-core","ready":"1/1","status":"Invalid","generation":2,"message":"MCPServer spec could not be read"}]}`))
+	}))
+	defer api.Close()
+	t.Setenv(authfile.EnvAPIURL, api.URL)
+	plat, err := platformapi.NewPlatformClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	origCfg := core.DefaultCLIConfig
+	origPoll := serverDeployPollInterval
+	core.DefaultCLIConfig = &core.CLIConfig{DeploymentTimeout: 200 * time.Millisecond}
+	serverDeployPollInterval = 5 * time.Millisecond
+	t.Cleanup(func() {
+		core.DefaultCLIConfig = origCfg
+		serverDeployPollInterval = origPoll
+	})
+	_, err = waitForDeployedServer(context.Background(), plat, "data-utility", "mcp-team-core", "", "", 2)
+	if err == nil {
+		t.Fatal("an Invalid server must not be treated as deployed")
+	}
+	for _, want := range []string{"failed to deploy", "status=Invalid", "spec could not be read"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error %q missing %q", err, want)
+		}
+	}
+}
+
 func TestServerStatusObservedForGenerationWithOlderAPI(t *testing.T) {
 	server := platformapi.ServerListItem{Generation: 2, Status: "Ready"}
 	if !serverStatusObservedForGeneration(server, 2) {

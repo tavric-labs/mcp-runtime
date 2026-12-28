@@ -77,6 +77,7 @@ func TestCLIHelpGoldens(t *testing.T) {
 		{name: "catalog_tools_help", args: []string{"catalog", "tools", "--help"}, golden: "mcp-runtime_catalog_tools_help.golden"},
 		{name: "catalog_tool_help", args: []string{"catalog", "tool", "--help"}, golden: "mcp-runtime_catalog_tool_help.golden"},
 		{name: "team_help", args: []string{"team", "--help"}, golden: "mcp-runtime_team_help.golden"},
+		{name: "team_delete_help", args: []string{"team", "delete", "--help"}, golden: "mcp-runtime_team_delete_help.golden"},
 		{name: "team_user_help", args: []string{"team", "user", "--help"}, golden: "mcp-runtime_team_user_help.golden"},
 		{name: "team_user_create_help", args: []string{"team", "user", "create", "--help"}, golden: "mcp-runtime_team_user_create_help.golden"},
 		{name: "team_user_remove_help", args: []string{"team", "user", "remove", "--help"}, golden: "mcp-runtime_team_user_remove_help.golden"},

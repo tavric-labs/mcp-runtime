@@ -33,7 +33,7 @@ tags
 /.cursor/commands/
 /.playwright-mcp/
 /services/ui/mcp-ui
-/services/ui/frontend/node_modules/
+/services/ui/frontend/node_modules
 /services/ui/frontend/dist/
 /services/ui/frontend/.vite/
 /services/ui/frontend/*.tsbuildinfo

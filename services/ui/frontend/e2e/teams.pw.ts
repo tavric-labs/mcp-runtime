@@ -80,3 +80,17 @@ test("team owner can inspect its management page while a member cannot", async (
   await expect(page.getByText("You cannot manage this team.")).toBeVisible();
   await expect(page.getByTestId("team-overview")).toHaveCount(0);
 });
+
+test("administrator deletes the selected team behind a confirmation", async ({ page }) => {
+  await fixture(page);
+  const deletes: string[] = [];
+  page.on("request", request => { if (request.method() === "DELETE") deletes.push(new URL(request.url()).pathname); });
+  await page.goto("/#/admin/teams");
+  await page.getByTestId("team-delete").click();
+  await expect(page.getByTestId("teams-confirm")).toContainText("Kubernetes namespace team-acme is not removed");
+  await expect(page.getByTestId("teams-confirm-cancel")).toBeFocused();
+  expect(deletes).toEqual([]);
+  await page.getByTestId("teams-confirm-yes").click();
+  await expect(page.getByTestId("teams-action-notice")).toContainText('Team "Acme" deleted.');
+  expect(deletes).toEqual(["/api/ui/v1/runtime/teams/acme"]);
+});
