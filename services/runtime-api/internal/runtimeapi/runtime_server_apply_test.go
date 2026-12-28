@@ -816,7 +816,10 @@ func TestRuntimeServerApplyRejectsExistingOwnedServerWithoutUpdate(t *testing.T)
 	}
 }
 
-func TestRuntimeServerApplyAllowsLegacyUnlabeledOrgCatalogServer(t *testing.T) {
+// A publisher used to adopt an unlabeled shared-catalog server by redeploying
+// it (#185). Publish permission is not ownership (#1110): only a platform
+// administrator or a namespace owner may write a server with no recorded owner.
+func TestRuntimeServerApplyRejectsPublisherAdoptingUnlabeledOrgCatalogServer(t *testing.T) {
 	t.Setenv("PLATFORM_MODE", "public")
 	t.Setenv("PLATFORM_TEAM_TRAEFIK_WATCH", "disabled")
 	t.Setenv(envActiveServerLimit, "0")
@@ -858,15 +861,18 @@ func TestRuntimeServerApplyAllowsLegacyUnlabeledOrgCatalogServer(t *testing.T) {
 
 	server.HandleRuntimeServers(recorder, request)
 
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf("status = %d body = %s, want 403", recorder.Code, recorder.Body.String())
+	}
+	if !strings.Contains(recorder.Body.String(), "server already exists and is not owned by this user") {
+		t.Fatalf("body = %q, want the not-owned refusal", recorder.Body.String())
 	}
 	current, err := server.controlPlane().GetServer(context.Background(), defaultOrgCatalogNamespace, "demo")
 	if err != nil {
 		t.Fatalf("GetServer: %v", err)
 	}
-	if current.Labels[platformUserIDLabel] != "user-1" {
-		t.Fatalf("owner label = %q, want user-1", current.Labels[platformUserIDLabel])
+	if owner := current.Labels[platformUserIDLabel]; owner != "" {
+		t.Fatalf("owner label = %q, want the server left ownerless", owner)
 	}
 }
 
