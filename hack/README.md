@@ -38,6 +38,7 @@ those workflows rather than duplicating cluster management.
 | Preview platform token keys | `deploy/reference/platform-token-keys.md` | Preview-only deployment and rotation note for the ES256 signing key pair; existing backup/update workflows, no HS256 fallback |
 | Preview Grafana SSO migration | `deploy/reference/scoped-grafana-sso.md` | Preparation-only checklist; explicit source/configuration and deployment approval, supported setup, browser/network isolation evidence and rehearsed rollback |
 | Preview v0.26.0 central gateway | `deploy/reference/central-gateway-v0.26.0.md` | Preparation-only checklist; `setup` before `update`, verification, `MCP_CENTRAL_GATEWAY` recovery switch |
+| Preview proxy identity approval | `deploy/reference/proxy-identity-approval-namespaces.md` | Preparation-only checklist; namespace-scoped approval policies for the preview's own workload issuer, read-only checks first, rollback by re-applying the saved policy |
 | Go package documentation | `deploy/pkgsite/` | CI-built image, isolated source rewrite, tested remote rollback |
 | Generated Go header | `boilerplate.go.txt` | Code-generation asset |
 

@@ -4,8 +4,10 @@
 # Purpose: prove config/cert-manager/approval-policies.yaml before cert-manager's
 # default approver is turned off anywhere that matters. It checks that only the
 # runtime API can obtain a session-bound SPIFFE identity certificate, that every
-# certificate the platform itself needs still issues and renews, and that
-# forged identities, foreign domains and wrong requesters are never issued.
+# certificate the platform itself needs still issues and renews, that the two
+# proxy identities (Traefik, central MCP gateway) are issued only in the
+# namespaces that legitimately request them, and that forged identities,
+# foreign domains and wrong requesters are never issued.
 #
 # Prerequisites: docker, kind, kubectl, helm, jq, go. It never touches an existing
 # kubeconfig or context: it creates its own Kind cluster and kubeconfig file and
@@ -105,6 +107,26 @@ EOF
   kubectl create namespace mcp-platform --dry-run=client -o yaml | kubectl apply -f - >/dev/null
   kubectl -n mcp-platform create serviceaccount mcp-runtime-api --dry-run=client -o yaml | kubectl apply -f - >/dev/null
   kubectl -n default create serviceaccount intruder --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  # Runtime labels the catalog and team namespaces it manages; the look-alike
+  # has a server namespace name without the label, and the unmanaged one has
+  # the label key with another value.
+  kubectl apply -f - >/dev/null <<'EOF' || return 1
+apiVersion: v1
+kind: Namespace
+metadata: {name: mcp-servers-org, labels: {platform.mcpruntime.org/managed: "true"}}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: mcp-team-acme, labels: {platform.mcpruntime.org/managed: "true"}}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: mcp-servers-lookalike}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: mcp-team-unmanaged, labels: {platform.mcpruntime.org/managed: "false"}}
+EOF
   # Both may create CertificateRequests, like the runtime API's real ClusterRole.
   kubectl apply -f - >/dev/null <<'EOF'
 apiVersion: rbac.authorization.k8s.io/v1
@@ -127,7 +149,7 @@ EOF
     -n cert-manager --wait --timeout 10m >/dev/null || return 1
   # helm --wait returns when the Deployment is Ready, before its webhook serves.
   retry_until 20 kubectl apply -f "$POLICIES" >/dev/null || return 1
-  for policy in mcp-session-certificates mcp-workload-tls mcp-public-acme; do
+  for policy in mcp-session-certificates mcp-workload-tls mcp-workload-tls-platform-proxies mcp-workload-tls-server-ingress mcp-public-acme; do
     kubectl wait "certificaterequestpolicy/$policy" --for=condition=Ready --timeout=120s >/dev/null || return 1
   done
 
@@ -138,13 +160,16 @@ EOF
 }
 
 # cr <name> <as-sa> <issuer> <usages-json> <uri> <dns> [isCA]; prints the outcome.
+# REQUEST_NAMESPACE selects the namespace the request is created in (default
+# "default", which Runtime does not manage).
 cr() {
   local name="$1" as="$2" issuer="$3" usages="$4" uri="$5" dns="$6" isca="${7:-false}" extra_san="${8:-}" req state
+  local ns="${REQUEST_NAMESPACE:-default}"
   req="$(cd "$ROOT" && go run ./hack/qa/approvalpolicy/csrgen --uri "$uri" --dns "$dns" --extra-san "$extra_san")" || { echo "csr-failed"; return; }
   if ! kubectl --as="$as" apply -f - >/dev/null 2>"$WORK/cr-err.txt" <<EOF
 apiVersion: cert-manager.io/v1
 kind: CertificateRequest
-metadata: {name: $name, namespace: default}
+metadata: {name: $name, namespace: $ns}
 spec:
   request: $req
   isCA: $isca
@@ -157,14 +182,14 @@ EOF
     return
   fi
   for _ in $(seq 1 25); do
-    state="$(kubectl -n default get certificaterequest "$name" -o json | jq -r '(.status.conditions//[])|map(select(.status=="True")|.type)|join(",")')"
+    state="$(kubectl -n "$ns" get certificaterequest "$name" -o json | jq -r '(.status.conditions//[])|map(select(.status=="True")|.type)|join(",")')"
     [[ "$state" == *Denied* || "$state" == *Ready* || "$state" == *Failed* ]] && break
     sleep 2
   done
   # A request no policy applies to is left unapproved: it never gets a certificate.
   [[ -n "$state" ]] || state="Pending(never approved, no certificate issued)"
   local issued
-  issued="$(kubectl -n default get certificaterequest "$name" -o jsonpath='{.status.certificate}')" || { echo "read-failed"; return; }
+  issued="$(kubectl -n "$ns" get certificaterequest "$name" -o jsonpath='{.status.certificate}')" || { echo "read-failed"; return; }
   if [[ "$state" == *Ready* && -z "$issued" ]] || [[ "$state" != *Ready* && -n "$issued" ]]; then
     echo "certificate-state-mismatch"
     return
@@ -173,14 +198,15 @@ EOF
 }
 
 # cert <name> <issuer> <dns-csv> <uri> <usages-yaml>; prints Ready or NotReady.
+# REQUEST_NAMESPACE selects the namespace, as for cr.
 cert() {
-  local dns_line="" uri_line="" st
+  local dns_line="" uri_line="" st ns="${REQUEST_NAMESPACE:-default}"
   [[ -n "$3" ]] && dns_line="dnsNames: [$3]"
   [[ -n "$4" ]] && uri_line="uris: [$4]"
   kubectl apply -f - >/dev/null <<EOF
 apiVersion: cert-manager.io/v1
 kind: Certificate
-metadata: {name: $1, namespace: default}
+metadata: {name: $1, namespace: $ns}
 spec:
   secretName: $1-tls
   duration: 24h
@@ -191,7 +217,7 @@ spec:
   $uri_line
 EOF
   for _ in $(seq 1 30); do
-    st="$(kubectl -n default get certificate "$1" -o json | jq -r '(.status.conditions//[])|map(select(.type=="Ready")|.status)|first // ""')"
+    st="$(kubectl -n "$ns" get certificate "$1" -o json | jq -r '(.status.conditions//[])|map(select(.type=="Ready")|.status)|first // ""')"
     [[ "$st" == True ]] && { echo Ready; return; }
     sleep 2
   done
@@ -212,6 +238,10 @@ run_matrix() {
   local CENTRAL_USAGES='["digital signature","key encipherment","server auth","client auth"]'
   local SESSION_USAGES='["digital signature","client auth"]'
   local SERVER_USAGES='["digital signature","key encipherment","server auth"]'
+  local TRAEFIK_USAGES='["digital signature","key encipherment","client auth"]'
+  local PROXY_CERT_USAGES='[digital signature, key encipherment, server auth, client auth]'
+  local TRAEFIK_CERT_USAGES='[digital signature, key encipherment, client auth]'
+  local GATEWAY_DNS='mcp-central-gateway,mcp-central-gateway.mcp-platform,mcp-central-gateway.mcp-platform.svc,mcp-central-gateway.mcp-platform.svc.cluster.local'
 
   step "direct CertificateRequests by requester"
   check "T1 runtime-api gets a session certificate"             Ready   "$(cr t1 $RA mcp-runtime-ca "$SESSION_USAGES" "$SESS" '')"
@@ -222,7 +252,10 @@ run_matrix() {
   check "T6 session certs cannot be server certificates"        Denied  "$(cr t6 $RA mcp-runtime-ca '["digital signature","server auth"]' "$SESS" '')"
   check "T7 session certs cannot use a non-session URI"         Denied  "$(cr t7 $RA mcp-runtime-ca "$SESSION_USAGES" "$TRAEFIK" '')"
   check "T8 session certs cannot use another trust domain"      Denied  "$(cr t8 $RA mcp-runtime-ca "$SESSION_USAGES" 'spiffe://evil.example/ns/x/session/y' '')"
-  check "T9 cert-manager gets the Traefik client identity"      Ready   "$(cr t9 $CM mcp-runtime-ca '["digital signature","key encipherment","client auth"]' "$TRAEFIK" '')"
+  # Requests are in "default" unless REQUEST_NAMESPACE says otherwise. Runtime
+  # does not manage "default", so neither proxy identity may be issued there
+  # (T9, T18, T26, T33); T35 onwards cover the namespaces that may.
+  check "T9 Traefik's identity is refused in an unrelated namespace" Denied "$(cr t9 $CM mcp-runtime-ca "$TRAEFIK_USAGES" "$TRAEFIK" '')"
   check "T10 cert-manager gets a gateway server certificate"    Ready   "$(cr t10 $CM mcp-runtime-ca "$SERVER_USAGES" '' 'cully,cully.mcp-servers-org,cully.mcp-servers-org.svc,cully.mcp-servers-org.svc.cluster.local,mcp.mcpruntime.org')"
   check "T11 cert-manager gets the registry-internal cert"      Ready   "$(cr t11 $CM mcp-runtime-ca "$SERVER_USAGES" '' 'registry.local,registry.registry.svc,registry.registry.svc.cluster.local,registry.mcpruntime.org')"
   check "T12 cert-manager gets public platform certificates"    Ready   "$(cr t12 $CM letsencrypt-prod "$SERVER_USAGES" '' 'platform.mcpruntime.org')"
@@ -233,10 +266,7 @@ run_matrix() {
   check "T23 session certs cannot hide a directoryName SAN"     Denied  "$(cr t23 $RA mcp-runtime-ca "$SESSION_USAGES" "$SESS" '' false directoryName)"
   check "T24 session certs cannot hide an otherName SAN"         Denied  "$(cr t24 $RA mcp-runtime-ca "$SESSION_USAGES" "$SESS" '' false otherName)"
   check "T25 a tenant cannot impersonate Traefik"                 Pending "$(cr t25 $IN mcp-runtime-ca '["digital signature","client auth"]' "$TRAEFIK" '')"
-  # mcp-workload-tls pins the two proxy URIs exactly and selects by issuer and
-  # requester only: it does not look at the namespace a request is made in
-  # (every request here is in "default", as for T9 and T18).
-  check "T26 cert-manager gets the central gateway identity"      Ready   "$(cr t26 $CM mcp-runtime-ca "$CENTRAL_USAGES" "$CENTRAL" '')"
+  check "T26 the gateway identity is refused in an unrelated namespace" Denied "$(cr t26 $CM mcp-runtime-ca "$CENTRAL_USAGES" "$CENTRAL" '')"
   check "T27 another platform ServiceAccount name is refused"     Denied  "$(cr t27 $CM mcp-runtime-ca "$CENTRAL_USAGES" 'spiffe://mcpruntime.org/ns/mcp-platform/sa/mcp-runtime-api' '')"
   check "T28 the gateway name in another namespace is refused"    Denied  "$(cr t28 $CM mcp-runtime-ca "$CENTRAL_USAGES" 'spiffe://mcpruntime.org/ns/default/sa/mcp-central-gateway' '')"
   check "T29 the gateway name in another trust domain is refused" Denied  "$(cr t29 $CM mcp-runtime-ca "$CENTRAL_USAGES" 'spiffe://evil.example/ns/mcp-platform/sa/mcp-central-gateway' '')"
@@ -244,15 +274,37 @@ run_matrix() {
   check "T31 runtime-api cannot get the central gateway identity" Denied  "$(cr t31 $RA mcp-runtime-ca "$SESSION_USAGES" "$CENTRAL" '')"
   check "T32 the central gateway identity cannot be a CA"         Denied  "$(cr t32 $CM mcp-runtime-ca "$CENTRAL_USAGES" "$CENTRAL" '' true)"
 
+  step "proxy identities by namespace"
+  check "T35 central gateway identity is issued in mcp-platform"     Ready   "$(REQUEST_NAMESPACE=mcp-platform cr t35 $CM mcp-runtime-ca "$CENTRAL_USAGES" "$CENTRAL" "$GATEWAY_DNS")"
+  check "T36 Traefik's identity is issued in mcp-platform"           Ready   "$(REQUEST_NAMESPACE=mcp-platform cr t36 $CM mcp-runtime-ca "$TRAEFIK_USAGES" "$TRAEFIK" '')"
+  check "T37 Traefik's identity is issued in a catalog namespace"    Ready   "$(REQUEST_NAMESPACE=mcp-servers-org cr t37 $CM mcp-runtime-ca "$TRAEFIK_USAGES" "$TRAEFIK" '')"
+  check "T38 Traefik's identity is issued in a team namespace"       Ready   "$(REQUEST_NAMESPACE=mcp-team-acme cr t38 $CM mcp-runtime-ca "$TRAEFIK_USAGES" "$TRAEFIK" '')"
+  check "T39 a server namespace cannot get the gateway identity"     Denied  "$(REQUEST_NAMESPACE=mcp-servers-org cr t39 $CM mcp-runtime-ca "$CENTRAL_USAGES" "$CENTRAL" '')"
+  check "T40 a server namespace name without the label is refused"   Denied  "$(REQUEST_NAMESPACE=mcp-servers-lookalike cr t40 $CM mcp-runtime-ca "$TRAEFIK_USAGES" "$TRAEFIK" '')"
+  check "T41 the label with another value is refused"                Denied  "$(REQUEST_NAMESPACE=mcp-team-unmanaged cr t41 $CM mcp-runtime-ca "$TRAEFIK_USAGES" "$TRAEFIK" '')"
+  check "T42 Traefik's identity cannot carry DNS names in a server namespace" Denied "$(REQUEST_NAMESPACE=mcp-servers-org cr t42 $CM mcp-runtime-ca "$TRAEFIK_USAGES" "$TRAEFIK" 'cully.mcp-servers-org.svc')"
+  check "T43 Traefik's identity cannot be a server certificate in a server namespace" Denied "$(REQUEST_NAMESPACE=mcp-servers-org cr t43 $CM mcp-runtime-ca "$CENTRAL_USAGES" "$TRAEFIK" '')"
+  check "T44 a tenant cannot impersonate Traefik in a server namespace" Pending "$(REQUEST_NAMESPACE=mcp-servers-org cr t44 $IN mcp-runtime-ca "$TRAEFIK_USAGES" "$TRAEFIK" '')"
+  check "T45 runtime-api cannot get the gateway identity in mcp-platform" Denied "$(REQUEST_NAMESPACE=mcp-platform cr t45 $RA mcp-runtime-ca "$SESSION_USAGES" "$CENTRAL" '')"
+  check "T46 a look-alike gateway identity is refused in mcp-platform" Denied "$(REQUEST_NAMESPACE=mcp-platform cr t46 $CM mcp-runtime-ca "$CENTRAL_USAGES" 'spiffe://mcpruntime.org/ns/mcp-platform/sa/mcp-central-gateway-2' '')"
+  check "T47 a server namespace still gets its gateway server certificate" Ready "$(REQUEST_NAMESPACE=mcp-servers-org cr t47 $CM mcp-runtime-ca "$SERVER_USAGES" '' 'cully,cully.mcp-servers-org,cully.mcp-servers-org.svc,cully.mcp-servers-org.svc.cluster.local')"
+  check "T48 the public issuer never issues a proxy identity"        Denied  "$(REQUEST_NAMESPACE=mcp-platform cr t48 $CM letsencrypt-prod "$CENTRAL_USAGES" "$CENTRAL" '')"
+
   step "Certificate resources, as the operator creates them"
   check "T17 gateway server certificate is issued"              Ready    "$(cert gw mcp-runtime-ca 'cully, cully.mcp-servers-org, cully.mcp-servers-org.svc, mcp.mcpruntime.org' '' '[digital signature, key encipherment, server auth]')"
-  check "T18 Traefik client identity is issued"                 Ready    "$(cert tc mcp-runtime-ca '' "$TRAEFIK" '[digital signature, key encipherment, client auth]')"
+  check "T18 Traefik client identity is NOT issued in an unrelated namespace" NotReady "$(cert tc mcp-runtime-ca '' "$TRAEFIK" "$TRAEFIK_CERT_USAGES")"
   check "T19 a forged session identity is NOT issued"           NotReady "$(cert forged mcp-runtime-ca '' "$SESS" '[digital signature, client auth]')"
   check "T20 a public host is issued"                           Ready    "$(cert pub letsencrypt-prod 'docs.mcpruntime.org' '' '[digital signature, key encipherment]')"
   check "T21 a foreign domain is NOT issued"                    NotReady "$(cert evil letsencrypt-prod 'evil.example' '' '[digital signature, key encipherment]')"
 
-  check "T33 central gateway certificate is issued"             Ready    "$(cert cg mcp-runtime-ca '' "$CENTRAL" '[digital signature, key encipherment, server auth, client auth]')"
+  check "T33 central gateway certificate is NOT issued in an unrelated namespace" NotReady "$(cert cg mcp-runtime-ca '' "$CENTRAL" "$PROXY_CERT_USAGES")"
   check "T34 a look-alike gateway identity is NOT issued"       NotReady "$(cert cgforged mcp-runtime-ca '' 'spiffe://mcpruntime.org/ns/mcp-platform/sa/mcp-central-gateway-2' '[digital signature, key encipherment, server auth, client auth]')"
+
+  # The certificates setup and the operator create for the proxy hops.
+  check "T49 setup's central gateway certificate is issued"     Ready    "$(REQUEST_NAMESPACE=mcp-platform cert mcp-central-gateway-tls mcp-runtime-ca "${GATEWAY_DNS//,/, }" "$CENTRAL" "$PROXY_CERT_USAGES")"
+  check "T50 setup's Traefik-to-gateway client certificate is issued" Ready "$(REQUEST_NAMESPACE=mcp-platform cert mcp-central-gateway-traefik-client-mtls mcp-runtime-ca '' "$TRAEFIK" "$TRAEFIK_CERT_USAGES")"
+  check "T51 the operator's per-server Traefik client certificate is issued (rollback mode)" Ready "$(REQUEST_NAMESPACE=mcp-team-acme cert cully-traefik-client mcp-runtime-ca '' "$TRAEFIK" "$TRAEFIK_CERT_USAGES")"
+  check "T52 the gateway identity is NOT issued in a server namespace" NotReady "$(REQUEST_NAMESPACE=mcp-team-acme cert cgteam mcp-runtime-ca '' "$CENTRAL" "$PROXY_CERT_USAGES")"
 
   step "renewal"
   kubectl -n default delete secret gw-tls >/dev/null

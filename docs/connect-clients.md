@@ -581,17 +581,39 @@ CSR, and its ClusterRole only grants `create` and `get` on `CertificateRequests`
 holds the hosted policy set. Turning off cert-manager's default approver is
 cluster-wide, so every request the platform makes needs a policy:
 
-| Policy | Requester | Issuer | Allows |
-|---|---|---|---|
-| `mcp-session-certificates` | `mcp-platform/mcp-runtime-api` | `mcp-runtime-ca` | one `spiffe://<trust-domain>/ns/*/session/*` URI, usages `digital signature` + `client auth`, no DNS names, not a CA |
-| `mcp-workload-tls` | `cert-manager/cert-manager` | `mcp-runtime-ca` | gateway/registry server certificates and the two proxy URIs only (Traefik and the central MCP gateway, `/ns/mcp-platform/sa/mcp-central-gateway`); never a session URI |
-| `mcp-public-acme` | `cert-manager/cert-manager` | `letsencrypt-prod` | `mcpruntime.org` and `*.mcpruntime.org` server certificates |
+| Policy | Requester | Issuer | Namespaces | Allows |
+|---|---|---|---|---|
+| `mcp-session-certificates` | `mcp-platform/mcp-runtime-api` | `mcp-runtime-ca` | any | one `spiffe://<trust-domain>/ns/*/session/*` URI, usages `digital signature` + `client auth`, no DNS names, not a CA |
+| `mcp-workload-tls` | `cert-manager/cert-manager` | `mcp-runtime-ca` | any | gateway/registry server certificates with DNS names only; no URI of any kind |
+| `mcp-workload-tls-platform-proxies` | `cert-manager/cert-manager` | `mcp-runtime-ca` | `mcp-platform` only | the two proxy URIs (Traefik and the central MCP gateway, `/ns/mcp-platform/sa/mcp-central-gateway`), with the gateway's DNS names |
+| `mcp-workload-tls-server-ingress` | `cert-manager/cert-manager` | `mcp-runtime-ca` | namespaces labelled `platform.mcpruntime.org/managed=true` | Traefik's URI only, as a client certificate with no DNS names; never the central gateway's URI |
+| `mcp-public-acme` | `cert-manager/cert-manager` | `letsencrypt-prod` | any | `mcpruntime.org` and `*.mcpruntime.org` server certificates |
+
+A request is approved when any policy its requester may use allows it, so a
+proxy URI must appear only in a policy with a namespace selector: the central
+gateway's identity can be requested only in `mcp-platform`, and Traefik's only
+there and in the catalog and team namespaces Runtime manages (`mcp-servers-*`,
+`mcp-team-*`). Runtime sets `platform.mcpruntime.org/managed=true` on those
+namespaces when `setup`, `update` and the runtime API create them; the operator
+needs Traefik's identity there only for the per-server client certificates of
+the `MCP_CENTRAL_GATEWAY=false` rollback. An `MCPServer` applied by hand to a
+namespace without that label gets no Traefik client certificate in rollback
+mode. A request for either proxy identity from any other namespace is denied.
+The policies use approver-policy's `spec.selector.namespace` (`matchNames`,
+`matchLabels`), present in the pinned v0.28.0
+[API](https://github.com/cert-manager/approver-policy/blob/v0.28.0/pkg/apis/policy/v1alpha1/types_certificaterequestpolicy.go)
+(reviewed 2026-12-28); every configured selector must match.
 
 Adjust the trust domain and the Traefik identity in the file to match
 `MCP_TRUST_DOMAIN` and `MCP_INGRESS_CONTROLLER_*`, and the public domain to your
-own. If your workload issuer is not `mcp-runtime-ca`, keep an equivalent policy
-for that issuer with both proxy URIs: a policy written before the central
-gateway existed lists only Traefik's, and `setup` then stops with
+own. Leave the label key `platform.mcpruntime.org/managed` as it is: it is a
+product label, not the trust domain. If your workload issuer is not
+`mcp-runtime-ca`, keep equivalent policies for that issuer. A hand-maintained
+policy that lists a proxy URI without a namespace selector lets a `Certificate`
+in any namespace obtain that identity: remove `spec.allowed.uris` from it, add
+the two namespace-scoped policies above for your issuer, and let
+`cert-manager/cert-manager` `use` them. A policy written before the central
+gateway existed lists only Traefik's URI, and `setup` then stops with
 `central gateway certificate mcp-central-gateway-tls is not Ready`. A request that no policy applies to is never approved and never issued; it
 stays pending.
 
@@ -625,7 +647,7 @@ Then, in this order, with the production kubeconfig passed explicitly:
    --version v0.28.0 -n cert-manager --wait`. Confirm its Deployment is ready.
    It changes no approval decisions while the default approver is still enabled.
 2. `kubectl apply -f config/cert-manager/approval-policies.yaml` and confirm all
-   three policies report `Ready=True`.
+   five policies report `Ready=True`.
 3. Add `--controllers=*,-certificaterequests-approver` to the `cert-manager`
    Deployment arguments. Keep a copy of the Deployment YAML first.
 4. Verify a gateway certificate and a session certificate still issue, and that

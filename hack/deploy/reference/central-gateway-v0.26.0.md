@@ -41,6 +41,8 @@ verified setup snapshot.
    URI; add `spiffe://mcpruntime.org/ns/mcp-platform/sa/mcp-central-gateway`
    to `spec.allowed.uris.values`, as
    `config/cert-manager/approval-policies.yaml` does for the bundled issuer.
+   Releases after v0.26.0 scope both proxy URIs by namespace; see the
+   [proxy identity approval note](proxy-identity-approval-namespaces.md).
    Without it `setup` stops at `analytics-deploy` with
    `central gateway certificate mcp-central-gateway-tls is not Ready`. If that
    already happened, delete the never-issued `mcp-central-gateway-tls`
