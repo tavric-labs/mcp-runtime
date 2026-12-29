@@ -15,6 +15,14 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
   `runtime_status.last_error` is still kept after recovery, but once the server
   is ready again it carries `resolved: true` and, when the recovery time is
   recorded, `resolved_at`. An error without `resolved` is a current failure.
+- Server list/get responses and `mcp-runtime server get` report why a live
+  inventory is missing as a stable `live_inventory_reason` beside the existing
+  `live_inventory_error` text
+  ([#1118](https://github.com/tavric-labs/mcp-runtime/issues/1118)): `pending`,
+  `unauthorized`, `unreachable`, `timeout`, `protocol_error`, `invalid_server`
+  or `unavailable`. The probe sends no credentials, so an OAuth or
+  adapter-certificate server that is serving traffic now reads `unauthorized`
+  instead of a bare `HTTP 401` or transport error string.
 
 ## [0.26.1] - 2026-12-28
 

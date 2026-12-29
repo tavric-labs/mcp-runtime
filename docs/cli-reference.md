@@ -546,7 +546,14 @@ is recorded, so only an error without `resolved` is a current failure.
 For viewers allowed to inspect server activity, it also reports the latest
 observed session and tool call. `live_inventory_error` explains why a live
 inventory is not available; it can be empty while the first probe is still
-running. Credential values and request payloads are never included.
+running. `live_inventory_reason` is the stable form of the same answer:
+`pending` (the probe is still running), `unauthorized` (the server answered 401
+or 403; the probe sends no credentials, so this is expected for an OAuth or
+adapter-certificate server and does not mean the server is down), `unreachable`
+(no HTTP response: DNS, connection, TLS or a NetworkPolicy), `timeout`,
+`protocol_error` (the endpoint answered, but not with a usable MCP response),
+`invalid_server` (the MCPServer spec could not be read) and `unavailable` (no
+probe can be made). Credential values and request payloads are never included.
 
 In explicit direct Kubernetes mode, use
 `server list --use-kube --namespace mcp-team-acme`. This requires operator

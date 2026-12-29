@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"mcp-runtime/pkg/transport/httptrace"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -30,6 +31,69 @@ const (
 	mcpProtocolHeader = "Mcp-Protocol-Version"
 	mcpSessionHeader  = "Mcp-Session-Id"
 )
+
+// Stable values of live_inventory_reason. live_inventory_error stays the
+// human-readable text; clients branch on these.
+const (
+	// No result yet: the first probe of this cache cycle is still running.
+	liveInventoryReasonPending = "pending"
+	// No probe can be made for this server (no prober, or no namespace/name).
+	liveInventoryReasonUnavailable = "unavailable"
+	// The MCPServer spec could not be read, so there is nothing to probe.
+	liveInventoryReasonInvalidServer = "invalid_server"
+	// The server answered 401 or 403. The probe sends no credentials, so this
+	// is the expected result for an OAuth or adapter-certificate server.
+	liveInventoryReasonUnauthorized = "unauthorized"
+	// No HTTP response: DNS, connection, TLS or a NetworkPolicy in the way.
+	liveInventoryReasonUnreachable = "unreachable"
+	// The probe did not finish within its deadline.
+	liveInventoryReasonTimeout = "timeout"
+	// The endpoint answered, but not with a usable MCP response.
+	liveInventoryReasonProtocolError = "protocol_error"
+)
+
+// errLiveInventoryNoEndpoint is returned when a server has no probe target.
+var errLiveInventoryNoEndpoint = errors.New("server namespace/name is required")
+
+// liveInventoryHTTPStatusError is a probe response with an error status. Its
+// text is unchanged from the plain error it replaces.
+type liveInventoryHTTPStatusError struct {
+	status  int
+	message string
+}
+
+func (e *liveInventoryHTTPStatusError) Error() string {
+	return fmt.Sprintf("HTTP %d: %s", e.status, e.message)
+}
+
+// liveInventoryFailureReason classifies a probe error.
+func liveInventoryFailureReason(err error) string {
+	if err == nil {
+		return ""
+	}
+	if errors.Is(err, errLiveInventoryNoEndpoint) {
+		return liveInventoryReasonUnavailable
+	}
+	var statusErr *liveInventoryHTTPStatusError
+	if errors.As(err, &statusErr) {
+		if statusErr.status == http.StatusUnauthorized || statusErr.status == http.StatusForbidden {
+			return liveInventoryReasonUnauthorized
+		}
+		return liveInventoryReasonProtocolError
+	}
+	var netErr net.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
+		return liveInventoryReasonTimeout
+	}
+	// http.Client wraps every failure to obtain a response in *url.Error;
+	// *net.OpError covers a connection lost while reading the body.
+	var urlErr *url.Error
+	var opErr *net.OpError
+	if errors.As(err, &urlErr) || errors.As(err, &opErr) {
+		return liveInventoryReasonUnreachable
+	}
+	return liveInventoryReasonProtocolError
+}
 
 type liveInventory struct {
 	FetchedAt       time.Time               `json:"fetched_at"`
@@ -84,8 +148,17 @@ type liveInventoryKey struct {
 
 type liveInventoryEntry struct {
 	inventory *liveInventory
-	reason    string
+	reason    string // human-readable, reported as live_inventory_error
+	code      string // stable, reported as live_inventory_reason
 	storedAt  time.Time
+}
+
+// liveInventoryResult is one read of the cache: an inventory, or why there is
+// none as both the human-readable message and its stable reason.
+type liveInventoryResult struct {
+	inventory *liveInventory
+	message   string
+	reason    string
 }
 
 type liveInventoryCache struct {
@@ -132,11 +205,19 @@ func newLiveInventoryCache(ttl time.Duration, prober liveInventoryProber) *liveI
 const liveInventoryInvalidServerReason = "live inventory unavailable: server spec could not be read"
 
 func (c *liveInventoryCache) getOrStart(ctx context.Context, server controlplane.ServerInfo) (*liveInventory, string) {
+	result := c.lookup(ctx, server)
+	return result.inventory, result.message
+}
+
+// lookup returns the cached result for the server and starts a probe when the
+// cache has none that is fresh.
+func (c *liveInventoryCache) lookup(ctx context.Context, server controlplane.ServerInfo) liveInventoryResult {
+	pending := liveInventoryResult{message: "live inventory pending", reason: liveInventoryReasonPending}
 	if c == nil || c.prober == nil {
-		return nil, "live inventory unavailable"
+		return liveInventoryResult{message: "live inventory unavailable", reason: liveInventoryReasonUnavailable}
 	}
 	if server.Status == controlplane.ServerStatusInvalid {
-		return nil, liveInventoryInvalidServerReason
+		return liveInventoryResult{message: liveInventoryInvalidServerReason, reason: liveInventoryReasonInvalidServer}
 	}
 	key := liveInventoryKey{
 		namespace:  strings.TrimSpace(server.Namespace),
@@ -145,24 +226,24 @@ func (c *liveInventoryCache) getOrStart(ctx context.Context, server controlplane
 		generation: server.Generation,
 	}
 	if key.namespace == "" || key.name == "" {
-		return nil, "live inventory endpoint unavailable"
+		return liveInventoryResult{message: "live inventory endpoint unavailable", reason: liveInventoryReasonUnavailable}
 	}
 
 	now := c.currentTime()
 	c.mu.Lock()
 	if entry, ok := c.entries[key]; ok && now.Sub(entry.storedAt) < c.ttl {
 		c.mu.Unlock()
-		return entry.inventory, entry.reason
+		return liveInventoryResult{inventory: entry.inventory, message: entry.reason, reason: entry.code}
 	}
 	if _, ok := c.inFlight[key]; ok {
 		c.mu.Unlock()
-		return nil, "live inventory pending"
+		return pending
 	}
 	c.inFlight[key] = struct{}{}
 	c.mu.Unlock()
 
 	go c.refresh(ctx, key, server)
-	return nil, "live inventory pending"
+	return pending
 }
 
 func (c *liveInventoryCache) refresh(parent context.Context, key liveInventoryKey, server controlplane.ServerInfo) {
@@ -177,14 +258,15 @@ func (c *liveInventoryCache) refresh(parent context.Context, key liveInventoryKe
 	}
 
 	inventory, err := c.prober.probe(ctx, server)
-	reason := ""
+	reason, code := "", ""
 	if err != nil {
 		inventory = nil
 		reason = shortLiveInventoryReason(err)
+		code = liveInventoryFailureReason(err)
 	}
 	now := c.currentTime()
 	c.mu.Lock()
-	c.entries[key] = liveInventoryEntry{inventory: inventory, reason: reason, storedAt: now}
+	c.entries[key] = liveInventoryEntry{inventory: inventory, reason: reason, code: code, storedAt: now}
 	delete(c.inFlight, key)
 	c.pruneLocked(now, key)
 	c.mu.Unlock()
@@ -341,7 +423,7 @@ func (p *mcpLiveInventoryProber) endpoint(server controlplane.ServerInfo) (strin
 	name := strings.TrimSpace(server.Name)
 	namespace := strings.TrimSpace(server.Namespace)
 	if name == "" || namespace == "" {
-		return "", errors.New("server namespace/name is required")
+		return "", errLiveInventoryNoEndpoint
 	}
 	if endpoint := liveInventoryPublicEndpoint(server.Endpoint); endpoint != "" {
 		return endpoint, nil
@@ -449,7 +531,7 @@ func (p *mcpLiveInventoryProber) rpc(ctx context.Context, client *http.Client, e
 		if detail := readSmallErrorBody(resp.Body); detail != "" {
 			message = detail
 		}
-		return nil, "", fmt.Errorf("HTTP %d: %s", resp.StatusCode, message)
+		return nil, "", &liveInventoryHTTPStatusError{status: resp.StatusCode, message: message}
 	}
 	responseBody, err := readMCPResponseBody(resp)
 	if err != nil {

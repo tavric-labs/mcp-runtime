@@ -553,7 +553,12 @@ Server list/get responses keep CRD `tools`, `prompts`, `mcpResources`, and
 `tasks` as governance metadata (tool entries use `required_trust`, `side_effect` and `risk_level`) and add `live_inventory` from the running MCP
 server when runtime-api's short-TTL gateway probe has completed. On a cold
 cache miss or probe failure, `live_inventory` is `null` and
-`live_inventory_error` contains a short reason. `runtime_status.last_error` is the
+`live_inventory_error` contains a short reason for people and
+`live_inventory_reason` one of `pending`, `unauthorized`, `unreachable`,
+`timeout`, `protocol_error`, `invalid_server` or `unavailable` for clients. The
+probe sends no credentials, so `unauthorized` (a 401 or 403 answer) is the
+expected result for an OAuth or adapter-certificate server that is otherwise
+healthy; `unreachable` means no HTTP response was received. `runtime_status.last_error` is the
 last error the operator observed and is kept after recovery; once the server is
 ready again it carries `resolved: true` and, when the recovery time is recorded,
 `resolved_at`. When the server advertises protocol
