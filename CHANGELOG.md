@@ -7,6 +7,15 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ## [Unreleased]
 
+### Fixed
+
+- `mcp-runtime server get` and the server API no longer present a recovered
+  server's old error as current
+  ([#1118](https://github.com/tavric-labs/mcp-runtime/issues/1118)).
+  `runtime_status.last_error` is still kept after recovery, but once the server
+  is ready again it carries `resolved: true` and, when the recovery time is
+  recorded, `resolved_at`. An error without `resolved` is a current failure.
+
 ## [0.26.1] - 2026-12-28
 
 Fixes and hardening found while moving the reference platform to v0.26.0 and

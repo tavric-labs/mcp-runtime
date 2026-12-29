@@ -540,6 +540,9 @@ probe has completed. When the server advertises protocol extensions,
 `live_inventory.extensions` lists each identifier with its settings unchanged.
 `runtime_status` reports transport, connection readiness,
 authentication source, the last observed error, and the most recent probe time.
+The last error is kept after the server recovers: `last_error.resolved` is
+`true` once the server is ready again, with `resolved_at` when the recovery time
+is recorded, so only an error without `resolved` is a current failure.
 For viewers allowed to inspect server activity, it also reports the latest
 observed session and tool call. `live_inventory_error` explains why a live
 inventory is not available; it can be empty while the first probe is still

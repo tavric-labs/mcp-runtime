@@ -72,11 +72,16 @@ type ServerCondition struct {
 	Message            string                 `json:"message"`
 }
 
-// ServerErrorEvent is the API view of the last observed server error.
+// ServerErrorEvent is the API view of the last observed server error. The
+// operator keeps the error after the server recovers, so Resolved says whether
+// it is history: it is set once the server is Ready again. ResolvedAt is the
+// condition transition that followed the error, when one is recorded.
 type ServerErrorEvent struct {
-	Reason     string      `json:"reason"`
-	Message    string      `json:"message"`
-	ObservedAt metav1.Time `json:"observed_at"`
+	Reason     string       `json:"reason"`
+	Message    string       `json:"message"`
+	ObservedAt metav1.Time  `json:"observed_at"`
+	Resolved   bool         `json:"resolved,omitempty"`
+	ResolvedAt *metav1.Time `json:"resolved_at,omitempty"`
 }
 
 // ServerEgressInfo summarizes spec.egress and its admin approval.

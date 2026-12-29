@@ -553,7 +553,10 @@ Server list/get responses keep CRD `tools`, `prompts`, `mcpResources`, and
 `tasks` as governance metadata (tool entries use `required_trust`, `side_effect` and `risk_level`) and add `live_inventory` from the running MCP
 server when runtime-api's short-TTL gateway probe has completed. On a cold
 cache miss or probe failure, `live_inventory` is `null` and
-`live_inventory_error` contains a short reason. When the server advertises protocol
+`live_inventory_error` contains a short reason. `runtime_status.last_error` is the
+last error the operator observed and is kept after recovery; once the server is
+ready again it carries `resolved: true` and, when the recovery time is recorded,
+`resolved_at`. When the server advertises protocol
 extensions in `capabilities.extensions`, `live_inventory.extensions` maps each
 identifier (for example `io.modelcontextprotocol/skills`) to its settings
 unchanged; the field is omitted when none are advertised. The Servers workspace combines
