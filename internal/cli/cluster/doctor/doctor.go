@@ -356,6 +356,7 @@ func doctorCheckSpecs(kubectl core.KubectlRunner, distro Distribution) []doctorC
 		{Name: "platform Grafana provisioning", Detail: "checking the mcp-server dashboard uid and Prometheus datasource uid are provisioned and mounted in Grafana", Run: func() DoctorCheck { return checkPlatformGrafanaProvisioning(kubectl) }},
 		{Name: "persistent volume claims", Detail: "checking that discovered PVCs are Bound", Run: func() DoctorCheck { return checkPersistentVolumeClaims(kubectl) }},
 		{Name: "runtime API Kubernetes API egress", Detail: "checking the runtime-api NetworkPolicy allows the cluster's actual Kubernetes API endpoint port", Run: func() DoctorCheck { return checkRuntimeAPIKubernetesAPIEgress(kubectl) }},
+		{Name: runtimeAPIIngressEgressCheckName, Detail: "checking a runtime-api NetworkPolicy lets live inventory probes reach the ingress controller pods", Run: func() DoctorCheck { return checkRuntimeAPIIngressControllerEgress(kubectl) }},
 		{Name: "cluster image architecture", Detail: "checking MCP_IMAGE_PLATFORM matches Kubernetes node architectures", Run: func() DoctorCheck { return checkClusterImageArchitecture(kubectl) }},
 		{Name: "DNS NetworkPolicy portability", Detail: "checking runtime-api egress matches the cluster's actual DNS pod labels", Run: func() DoctorCheck { return checkDNSNetworkPolicyPortability(kubectl) }},
 		{Name: "storage class readiness", Detail: "checking the configured StorageClass exists and is safe for the cluster topology", Run: func() DoctorCheck { return checkStorageClassReadiness(kubectl) }},

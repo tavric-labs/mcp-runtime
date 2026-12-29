@@ -90,6 +90,53 @@ spec:
         - protocol: TCP
           port: 53
 ---
+# runtime-api reads live inventory through each MCP server's public URL, the
+# same authenticated path a client uses. Where that host resolves in-cluster to
+# the ingress controller Service, a CNI that evaluates policy after Service DNAT
+# sees the Traefik pod and its TLS listener, which the 0.0.0.0/0:443 rule above
+# does not match. This names the supported Traefik placements; setup adds
+# mcp-runtime-api-ingress-controller-egress for any other live identity or port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mcp-runtime-api-ingress-egress
+  namespace: mcp-platform
+spec:
+  podSelector:
+    matchLabels:
+      app: mcp-runtime-api
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+          podSelector:
+            matchLabels:
+              app: traefik
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app: traefik
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - protocol: TCP
+          port: 8443
+---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

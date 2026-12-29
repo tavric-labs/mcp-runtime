@@ -158,6 +158,9 @@ var platformNetworkPolicies = map[string]bool{
 	"mcp-observability/mcp-scoped-observability-ingress":   true,
 	"mcp-platform/mcp-runtime-api-grafana-egress":          true,
 	"mcp-platform/mcp-runtime-api-resource-history-egress": true,
+	// Static Traefik placements only; setup owns the per-install
+	// mcp-runtime-api-ingress-controller-egress policy.
+	"mcp-platform/mcp-runtime-api-ingress-egress": true,
 }
 
 // PlatformObject identifies one object in a release's platform bundle.

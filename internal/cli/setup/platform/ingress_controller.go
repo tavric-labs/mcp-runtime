@@ -23,6 +23,9 @@ type ingressControllerIdentity struct {
 	Namespace      string
 	ServiceAccount string
 	PodLabels      map[string]string
+	// TLSPort is the container port of Traefik's websecure entry point, or 0
+	// when the Deployment does not name one.
+	TLSPort int32
 }
 
 // ingressControllerIdentityFromDeployment reads the identity from the Traefik
@@ -39,6 +42,13 @@ func ingressControllerIdentityFromDeployment(deployment *appsv1.Deployment) ingr
 	identity.ServiceAccount = strings.TrimSpace(deployment.Spec.Template.Spec.ServiceAccountName)
 	if identity.ServiceAccount == "" {
 		identity.ServiceAccount = "default"
+	}
+	for _, container := range deployment.Spec.Template.Spec.Containers {
+		for _, port := range container.Ports {
+			if port.Name == "websecure" && identity.TLSPort == 0 {
+				identity.TLSPort = port.ContainerPort
+			}
+		}
 	}
 	return identity
 }

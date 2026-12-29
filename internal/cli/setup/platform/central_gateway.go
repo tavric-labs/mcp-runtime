@@ -344,9 +344,7 @@ func centralGatewayIngressPolicyFor(identity ingressControllerIdentity) map[stri
 	if namespace == "" || len(identity.PodLabels) == 0 {
 		return nil
 	}
-	standardNamespace := namespace == "traefik" || namespace == "kube-system"
-	standardLabels := identity.PodLabels["app"] == "traefik" || identity.PodLabels["app.kubernetes.io/name"] == "traefik"
-	if standardNamespace && standardLabels {
+	if standardIngressControllerPlacement(identity) {
 		return nil
 	}
 	podLabels := map[string]any{}

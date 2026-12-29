@@ -22,6 +22,8 @@ platformObjects:
   - NetworkPolicy/mcp-platform/mcp-runtime-api-grafana-egress
   - NetworkPolicy/mcp-observability/kafka-client-ingress
   - NetworkPolicy/mcp-platform/mcp-runtime-api-resource-history-egress
+  # Live inventory probes reach the ingress controller's TLS listener (#1118).
+  - NetworkPolicy/mcp-platform/mcp-runtime-api-ingress-egress
   - ServiceAccount/mcp-platform/mcp-central-gateway
   - NetworkPolicy/mcp-platform/mcp-central-gateway-ingress
   - NetworkPolicy/mcp-platform/mcp-central-gateway-egress
