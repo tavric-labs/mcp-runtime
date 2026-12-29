@@ -73,6 +73,33 @@ ingress path. The gateway's named metrics listener accepts only Prometheus in
 `mcp-observability`. Standalone MCPServers retain their named HTTP listener for
 the configured ingress controller, same-namespace callers and runtime inventory.
 
+The runtime API reads live inventory through each server's public MCP URL
+(`status.url`), the same authenticated route a client uses, and falls back to
+the server's Service only when that URL is a loopback address, as on a local
+Kind install. Going through the public route keeps one path for plain gateway
+servers and adapter-certificate servers, whose gateway admits only the pinned
+proxy. The probe sends no credentials: an OAuth or adapter-certificate server
+answers `401`, reported as `live_inventory_reason: unauthorized`, and its
+declared inventory is shown instead.
+
+That route needs egress from runtime-api to the ingress controller. Where the
+MCP host resolves in-cluster to the ingress controller Service (for example a
+CoreDNS rewrite, or a hairpin through the node address), a CNI that applies
+policy after Service DNAT sees the Traefik pod and its TLS listener, not a
+public address on 443, and the `0.0.0.0/0` rule in
+`mcp-runtime-api-platform-egress` does not match.
+`NetworkPolicy/mcp-runtime-api-ingress-egress` allows runtime-api to reach
+Traefik pods in the `traefik` and `kube-system` namespaces (`app=traefik` or
+`app.kubernetes.io/name=traefik`) on TCP 8443 only; `mcp-runtime update`
+delivers it. For a Traefik that runs elsewhere, carries other labels or serves
+TLS on another `websecure` port, `mcp-runtime setup` reads the namespace, pod
+labels and port from the live Traefik Deployment and maintains
+`mcp-runtime-api-ingress-controller-egress` for exactly that identity.
+`mcp-runtime cluster doctor` reports `runtime API ingress controller egress`
+when neither policy is present; a blocked probe shows as
+`live_inventory_reason: unreachable` and in
+`mcp_runtime_api_live_inventory_probe_failures_total{reason="unreachable"}`.
+
 Namespace isolation is additive with those policies. `platform-default-deny`
 keeps all-pod ingress denied and retains the existing explicit egress rules.
 `platform-generic-workload-ingress` preserves the generic Deployment API's
@@ -657,6 +684,22 @@ and operation:
 histogram_quantile(0.50, sum by (le, service, operation) (rate(mcp_request_duration_seconds_bucket[5m])))
 histogram_quantile(0.95, sum by (le, service, operation) (rate(mcp_request_duration_seconds_bucket[5m])))
 histogram_quantile(0.99, sum by (le, service, operation) (rate(mcp_request_duration_seconds_bucket[5m])))
+```
+
+runtime-api also exports `mcp_runtime_api_live_inventory_probe_failures_total`
+with one `reason` label (`unauthorized`, `unreachable`, `timeout`,
+`protocol_error` or `unavailable`, the same values as `live_inventory_reason`).
+It counts a failed live inventory probe once per server per 30-second cache
+cycle, and only while something reads that server, so it follows servers that
+are being looked at rather than request volume. Each counted failure also writes
+one log line, `live inventory probe failed namespace=… server=… reason=…
+detail=…`; `detail` is the HTTP status or the transport error and never the
+URL or the response body. A steady `unauthorized` count is expected for OAuth
+and adapter-certificate servers; `unreachable` points at DNS, TLS or a
+NetworkPolicy between runtime-api and the ingress controller:
+
+```promql
+sum by (reason) (increase(mcp_runtime_api_live_inventory_probe_failures_total[15m]))
 ```
 
 ### Auth model

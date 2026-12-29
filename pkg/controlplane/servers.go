@@ -440,12 +440,35 @@ func serverRuntimeStatus(server mcpv1alpha1.MCPServer, status string) ServerRunt
 	if strings.TrimSpace(PublicMCPEndpoint(server)) == "" {
 		transport = "unknown"
 	}
+	lastError := serverErrorEvent(server.Status.LastError)
+	if lastError != nil && connectionState == "ready" {
+		// status.lastError outlives the failure. A Ready server (which also
+		// requires an operator phase other than Error) has reconciled since.
+		lastError.Resolved = true
+		lastError.ResolvedAt = readyTransitionAfter(server.Status.Conditions, lastError.ObservedAt)
+	}
 	return ServerRuntimeStatus{
 		Transport:       transport,
 		ConnectionState: connectionState,
 		AuthSource:      authSource,
-		LastError:       serverErrorEvent(server.Status.LastError),
+		LastError:       lastError,
 	}
+}
+
+// readyTransitionAfter returns the latest time a condition became True at or
+// after the given time, or nil when none is recorded. It never invents a time.
+func readyTransitionAfter(conditions []metav1.Condition, after metav1.Time) *metav1.Time {
+	var latest *metav1.Time
+	for i := range conditions {
+		transition := conditions[i].LastTransitionTime
+		if conditions[i].Status != metav1.ConditionTrue || transition.IsZero() || transition.Before(&after) {
+			continue
+		}
+		if latest == nil || latest.Before(&transition) {
+			latest = &transition
+		}
+	}
+	return latest
 }
 
 func serverAuthMode(spec mcpv1alpha1.MCPServerSpec) string {

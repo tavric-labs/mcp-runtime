@@ -7,6 +7,45 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
 
 ## [Unreleased]
 
+### Fixed
+
+- `mcp-runtime server get` and the server API no longer present a recovered
+  server's old error as current
+  ([#1118](https://github.com/tavric-labs/mcp-runtime/issues/1118)).
+  `runtime_status.last_error` is still kept after recovery, but once the server
+  is ready again it carries `resolved: true` and, when the recovery time is
+  recorded, `resolved_at`. An error without `resolved` is a current failure.
+- Server list/get responses and `mcp-runtime server get` report why a live
+  inventory is missing as a stable `live_inventory_reason` beside the existing
+  `live_inventory_error` text
+  ([#1118](https://github.com/tavric-labs/mcp-runtime/issues/1118)): `pending`,
+  `unauthorized`, `unreachable`, `timeout`, `protocol_error`, `invalid_server`
+  or `unavailable`. The probe sends no credentials, so an OAuth or
+  adapter-certificate server that is serving traffic now reads `unauthorized`
+  instead of a bare `HTTP 401` or transport error string.
+- runtime-api logs and counts a failed live inventory probe
+  ([#1118](https://github.com/tavric-labs/mcp-runtime/issues/1118)). Each
+  failure writes one `live inventory probe failed` line with the server
+  namespace, name and reason, and increments
+  `mcp_runtime_api_live_inventory_probe_failures_total{reason}`, once per server
+  per cache cycle. Before, the only trace was a string in one API response.
+- Live inventory can be read on an install where the public MCP host resolves
+  in-cluster to the ingress controller
+  ([#1118](https://github.com/tavric-labs/mcp-runtime/issues/1118)). There the
+  probe was dropped by runtime-api's own egress policy, which allowed public
+  addresses on 443 but not the Traefik pod's TLS listener that a CNI sees after
+  Service DNAT, so every server reported `connection refused`. The new
+  `NetworkPolicy/mcp-runtime-api-ingress-egress` allows runtime-api to reach
+  Traefik pods in the `traefik` and `kube-system` namespaces on TCP 8443 and is
+  delivered by `mcp-runtime update`. For a Traefik elsewhere, with other labels
+  or another TLS port, rerun `mcp-runtime setup` with the install's existing
+  options: it reads the live Traefik Deployment and maintains
+  `mcp-runtime-api-ingress-controller-egress` for that identity.
+  `mcp-runtime cluster doctor` gains a `runtime API ingress controller egress`
+  check. OAuth and adapter-certificate servers still answer the
+  unauthenticated probe with `401`; they now report `unauthorized` instead of
+  `unreachable`.
+
 ## [0.26.1] - 2026-12-28
 
 Fixes and hardening found while moving the reference platform to v0.26.0 and

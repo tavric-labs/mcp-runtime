@@ -828,10 +828,13 @@ func (s *RuntimeServer) handleRuntimeServerDelete(w http.ResponseWriter, r *http
 
 type serverInfo struct {
 	controlplane.ServerInfo
-	LiveInventory      *liveInventory              `json:"live_inventory"`
-	LiveInventoryError string                      `json:"live_inventory_error,omitempty"`
-	AccessJSON         map[string]any              `json:"access_json,omitempty"`
-	Observability      *observabilityLinksResponse `json:"observability,omitempty"`
+	LiveInventory      *liveInventory `json:"live_inventory"`
+	LiveInventoryError string         `json:"live_inventory_error,omitempty"`
+	// LiveInventoryReason is the stable, machine-readable form of
+	// LiveInventoryError; see the liveInventoryReason* constants.
+	LiveInventoryReason string                      `json:"live_inventory_reason,omitempty"`
+	AccessJSON          map[string]any              `json:"access_json,omitempty"`
+	Observability       *observabilityLinksResponse `json:"observability,omitempty"`
 }
 
 type serverDeploymentStatus = controlplane.ServerDeploymentStatus
@@ -888,11 +891,14 @@ func (s *RuntimeServer) serverInfoWithRuntimeData(ctx context.Context, info cont
 	cache := s.Inventory().liveInventory()
 	if cache == nil {
 		out.LiveInventoryError = "live inventory unavailable"
+		out.LiveInventoryReason = liveInventoryReasonUnavailable
 		return out
 	}
-	inventory, reason := cache.getOrStart(ctx, info)
+	result := cache.lookup(ctx, info)
+	inventory := result.inventory
 	out.LiveInventory = inventory
-	out.LiveInventoryError = reason
+	out.LiveInventoryError = result.message
+	out.LiveInventoryReason = result.reason
 	if inventory != nil && !inventory.FetchedAt.IsZero() {
 		out.RuntimeStatus.LastProbeTime = inventory.FetchedAt.UTC().Format(time.RFC3339Nano)
 	}
