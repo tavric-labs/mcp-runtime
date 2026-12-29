@@ -659,6 +659,22 @@ histogram_quantile(0.95, sum by (le, service, operation) (rate(mcp_request_durat
 histogram_quantile(0.99, sum by (le, service, operation) (rate(mcp_request_duration_seconds_bucket[5m])))
 ```
 
+runtime-api also exports `mcp_runtime_api_live_inventory_probe_failures_total`
+with one `reason` label (`unauthorized`, `unreachable`, `timeout`,
+`protocol_error` or `unavailable`, the same values as `live_inventory_reason`).
+It counts a failed live inventory probe once per server per 30-second cache
+cycle, and only while something reads that server, so it follows servers that
+are being looked at rather than request volume. Each counted failure also writes
+one log line, `live inventory probe failed namespace=… server=… reason=…
+detail=…`; `detail` is the HTTP status or the transport error and never the
+URL or the response body. A steady `unauthorized` count is expected for OAuth
+and adapter-certificate servers; `unreachable` points at DNS, TLS or a
+NetworkPolicy between runtime-api and the ingress controller:
+
+```promql
+sum by (reason) (increase(mcp_runtime_api_live_inventory_probe_failures_total[15m]))
+```
+
 ### Auth model
 
 | Service | Auth behavior |

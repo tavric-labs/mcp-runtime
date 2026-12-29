@@ -23,6 +23,12 @@ Earlier release notes remain available in [GitHub Releases](https://github.com/m
   or `unavailable`. The probe sends no credentials, so an OAuth or
   adapter-certificate server that is serving traffic now reads `unauthorized`
   instead of a bare `HTTP 401` or transport error string.
+- runtime-api logs and counts a failed live inventory probe
+  ([#1118](https://github.com/tavric-labs/mcp-runtime/issues/1118)). Each
+  failure writes one `live inventory probe failed` line with the server
+  namespace, name and reason, and increments
+  `mcp_runtime_api_live_inventory_probe_failures_total{reason}`, once per server
+  per cache cycle. Before, the only trace was a string in one API response.
 
 ## [0.26.1] - 2026-12-28
 

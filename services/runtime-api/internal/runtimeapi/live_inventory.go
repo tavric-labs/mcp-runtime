@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"mcp-runtime/pkg/transport/httptrace"
 	"net"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"mcp-runtime/pkg/controlplane"
 	"mcp-runtime/pkg/policy"
 )
@@ -64,6 +66,52 @@ type liveInventoryHTTPStatusError struct {
 
 func (e *liveInventoryHTTPStatusError) Error() string {
 	return fmt.Sprintf("HTTP %d: %s", e.status, e.message)
+}
+
+// liveInventoryMetrics counts failed probes. The only label is the bounded
+// reason; server names stay in the log line.
+type liveInventoryMetrics struct {
+	failures *prometheus.CounterVec
+}
+
+func newLiveInventoryMetrics(registerer prometheus.Registerer) *liveInventoryMetrics {
+	metrics := &liveInventoryMetrics{failures: prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "mcp_runtime_api_live_inventory_probe_failures_total",
+		Help: "Total failed live inventory probes of MCP servers, by reason. Counted once per server per cache cycle.",
+	}, []string{"reason"})}
+	if registerer != nil {
+		registerer.MustRegister(metrics.failures)
+	}
+	return metrics
+}
+
+var defaultLiveInventoryMetrics = sync.OnceValue(func() *liveInventoryMetrics {
+	return newLiveInventoryMetrics(prometheus.DefaultRegisterer)
+})
+
+// liveInventoryLogDetail is the part of a probe error that is safe to log: the
+// HTTP status, or the transport error without its URL. Response bodies,
+// JSON-RPC messages and URLs are left out.
+func liveInventoryLogDetail(err error) string {
+	var statusErr *liveInventoryHTTPStatusError
+	if errors.As(err, &statusErr) {
+		return "HTTP " + strconv.Itoa(statusErr.status)
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) && urlErr.Err != nil {
+		return shortLiveInventoryReason(urlErr.Err)
+	}
+	return ""
+}
+
+func (c *liveInventoryCache) reportFailure(key liveInventoryKey, err error) {
+	reason := liveInventoryFailureReason(err)
+	if c.metrics != nil {
+		c.metrics.failures.WithLabelValues(reason).Inc()
+	}
+	if c.logf != nil {
+		c.logf("live inventory probe failed namespace=%q server=%q reason=%s detail=%q", key.namespace, key.name, reason, liveInventoryLogDetail(err))
+	}
 }
 
 // liveInventoryFailureReason classifies a probe error.
@@ -165,6 +213,10 @@ type liveInventoryCache struct {
 	ttl    time.Duration
 	prober liveInventoryProber
 	now    func() time.Time
+	// metrics and logf report failed probes; refresh runs once per server per
+	// cache cycle, so neither is driven by request volume.
+	metrics *liveInventoryMetrics
+	logf    func(format string, args ...any)
 
 	maxEntries int
 	mu         sync.Mutex
@@ -182,6 +234,8 @@ func (s *InventoryService) liveInventory() *liveInventoryCache {
 			prober = &mcpLiveInventoryProber{client: &http.Client{Timeout: liveInventoryProbeTimeout, Transport: httptrace.TracedTransport(nil)}, access: s.access}
 		}
 		s.liveInventoryCache = newLiveInventoryCache(liveInventoryTTL, prober)
+		s.liveInventoryCache.metrics = defaultLiveInventoryMetrics()
+		s.liveInventoryCache.logf = log.Printf
 	})
 	return s.liveInventoryCache
 }
@@ -263,6 +317,7 @@ func (c *liveInventoryCache) refresh(parent context.Context, key liveInventoryKe
 		inventory = nil
 		reason = shortLiveInventoryReason(err)
 		code = liveInventoryFailureReason(err)
+		c.reportFailure(key, err)
 	}
 	now := c.currentTime()
 	c.mu.Lock()
